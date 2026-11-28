@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Orebit GeoSuite documentation — task-based guides, parameter reference and troubleshooting for drillhole preparation, exploratory analysis and mineral resource estimation. Offline-capable single file.">
-<title>Orebit GeoSuite Docs · v3.2.4</title>
+<title>Orebit GeoSuite Docs · v3.3.0</title>
 <link rel="canonical" href="https://geosuite.orebit.id/docs/">
 <meta name="theme-color" content="#0d9488">
 <!-- version-sync-guard consumer: keep this meta as the single version anchor for this page -->
-<meta name="docs-version" content="v3.2.4">
+<meta name="docs-version" content="v3.3.0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Orebit">
 <meta property="og:url" content="https://geosuite.orebit.id/docs/">
@@ -276,7 +276,7 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
     <img src="/images/geosuite/og-share.png" alt="" width="24" height="24">
     <span>GeoSuite <span class="sub">Docs</span></span>
   </a>
-  <span class="ver-pill" id="verPill">v3.2.4</span>
+  <span class="ver-pill" id="verPill">v3.3.0</span>
   <span class="topbar-spacer"></span>
   <button class="searchbtn" id="searchBtn">
     <span aria-hidden="true">⌕</span>
@@ -334,7 +334,7 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
   </div>
   <div class="foot-bot">
     © Orebit.id 2026 · <span class="l-en">GPL-3.0 · Source available</span><span class="l-id">GPL-3.0 · Kode sumber tersedia</span> ·
-    <span style="color:var(--teal); font-weight:600;">v3.2.4</span>
+    <span style="color:var(--teal); font-weight:600;">v3.3.0</span>
   </div>
 </footer>
 
@@ -361,7 +361,7 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
    A cell/label written as a plain string is language-neutral
    (parameter names, units, numbers) and is rendered as-is.
 ================================================================== */
-var VERSION = 'v3.2.4';
+var VERSION = 'v3.3.0';
 
 var DOCS = [
 /* ================================================================
@@ -370,6 +370,79 @@ var DOCS = [
 {
   id:'start', en:'Start here', id_:'Mulai di sini',
   pages:[
+
+  {
+    id:'quick-5-minutes',
+    en:'Quick estimate in 5 minutes', id_:'Estimasi cepat dalam 5 menit',
+    lede:{
+      en:'Four CSVs in, a screening tonnage and grade out — the four steps of Quick mode, in the order the app asks for them.',
+      id:'Empat CSV masuk, tonase dan kadar screening keluar — empat langkah mode Quick, dalam urutan yang diminta aplikasi.'
+    },
+    blocks:[
+      {t:'p',
+        en:'This is the shortest honest path: it gives you a screening result to look at, not a Mineral Resource. Everything below happens in <b>Quick</b> mode; switch to <b>Detailed</b> only when you need to change an assumption the quick path hid.',
+        id:'Ini jalur terpendek yang jujur: hasilnya angka screening untuk dilihat, bukan Sumber Daya Mineral. Semua di bawah terjadi di mode <b>Quick</b>; pindah ke <b>Detailed</b> hanya saat Anda perlu mengubah asumsi yang disembunyikan jalur cepat.'},
+
+      {t:'h', en:'Step 1 · Add data', id:'Langkah 1 · Tambah data'},
+      {t:'steps', items:[
+        {en:'Open <b>Core</b> and press <b>Add data</b> in the left rail, then <b>Import your data</b>.',
+         id:'Buka <b>Core</b> dan tekan <b>Add data</b> di rel kiri, lalu <b>Import your data</b>.'},
+        {en:'Drop in four CSVs — collar, survey, assay, geology. Measured survey is validated; if your file already carries verified X/Y/Z you can say so and survey is not demanded.',
+         id:'Masukkan empat CSV — collar, survey, assay, geologi. Survey terukur tetap divalidasi; bila file Anda sudah membawa X/Y/Z terverifikasi Anda bisa menyatakannya dan survey tidak diminta.'}
+      ]},
+      {t:'fig', src:'/docs/screenshots/docs/quick-01-add-data.jpg',
+        en:'Step 1 — Add data: the import screen where the four CSVs enter.',
+        id:'Langkah 1 — Tambah data: layar impor tempat empat CSV masuk.'},
+
+      {t:'h', en:'Step 2 · Check', id:'Langkah 2 · Check'},
+      {t:'p',
+        en:'Core answers one question: can this dataset be estimated? <b>Data check</b> lists the rows, the blocking findings and the warnings. Every blocker opens the actual cell, or the import/mapping control that can fix it — the software never invents a missing measurement.',
+        id:'Core menjawab satu pertanyaan: apakah dataset ini bisa diestimasi? <b>Data check</b> mencantumkan jumlah baris, temuan yang memblokir dan peringatan. Setiap blokir membuka sel yang sebenarnya, atau kontrol impor/pemetaan yang bisa memperbaikinya — perangkat lunak tidak pernah mengarang pengukuran yang hilang.'},
+      {t:'steps', items:[
+        {en:'Press <b>Open Validation</b> and open a finding. Correct the cell, or use <b>Add verified source record</b> when the ID has no row at all.',
+         id:'Tekan <b>Open Validation</b> dan buka satu temuan. Perbaiki selnya, atau pakai <b>Add verified source record</b> bila ID tersebut belum punya baris sama sekali.'},
+        {en:'Press <b>Apply changes & revalidate</b>. You are returned to <b>Data check</b> with the new findings already listed; the audit records the correction.',
+         id:'Tekan <b>Terapkan perubahan & validasi ulang</b>. Anda dikembalikan ke <b>Data check</b> dengan temuan terbaru sudah tercantum; audit mencatat koreksinya.'},
+        {en:'Returning without editing changes nothing. <b>Undo</b> discards an unapplied record; once you apply, the change belongs to the project and is recorded.',
+         id:'Kembali tanpa menyunting tidak mengubah apa pun. <b>Undo</b> membuang record yang belum di-Apply; sesudah Apply, perubahan itu milik proyek dan tercatat.'}
+      ]},
+      {t:'fig', src:'/docs/screenshots/docs/quick-02-check.jpg',
+        en:'Step 2 — Data check: rows read, blocking findings, and the one repair action.',
+        id:'Langkah 2 — Data check: baris terbaca, temuan yang memblokir, dan satu aksi perbaikan.'},
+
+      {t:'h', en:'Step 3 · Estimate', id:'Langkah 3 · Estimate'},
+      {t:'p',
+        en:'The estimate runs on the settings the summary lists — element, population, treatment, domain, composite, method, model, block, density, support basis, search and cutoff. Read them once; they are the whole assumption set.',
+        id:'Estimasi berjalan dengan setelan yang tercantum di ringkasan — unsur, populasi, perlakuan, domain, komposit, metode, model, blok, densitas, basis support, pencarian dan cutoff. Baca sekali; itulah seluruh asumsi.'},
+      {t:'steps', items:[
+        {en:'In <b>Resource</b>, press <b>Estimate with these settings</b>. Continuity, blocks, estimation and validation run in order and you can cancel.',
+         id:'Di <b>Resource</b>, tekan <b>Estimate with these settings</b>. Kontinuitas, blok, estimasi dan validasi berjalan berurutan dan bisa dibatalkan.'}
+      ]},
+      {t:'fig', src:'/docs/screenshots/docs/quick-03-estimate.jpg',
+        en:'Step 3 — the summary states what the run will use before it starts.',
+        id:'Langkah 3 — ringkasan menyatakan apa yang akan dipakai sebelum dijalankan.'},
+
+      {t:'h', en:'Step 4 · Result', id:'Langkah 4 · Result'},
+      {t:'steps', items:[
+        {en:'Read the headline: tonnage, grade and contained metal, with the estimated block count and coverage beside it.',
+         id:'Baca headline: tonase, kadar dan logam tercontain, dengan jumlah blok terestimasi dan cakupannya di samping.'},
+        {en:'The Grade-Tonnage curve on the same card comes from the same accepted result. <b>Export PDF</b> writes that result, its settings and the audit trail.',
+         id:'Kurva Grade-Tonnage di kartu yang sama berasal dari hasil terterima yang sama. <b>Export PDF</b> menulis hasil itu, setelannya, dan jejak audit.'},
+        {en:'A partial or empty result says so instead of showing a number you cannot defend, and offers the settings that caused it.',
+         id:'Hasil parsial atau kosong menyatakannya, bukan menampilkan angka yang tidak bisa Anda pertanggungjawabkan, dan menawarkan setelan penyebabnya.'}
+      ]},
+      {t:'fig', src:'/docs/screenshots/docs/quick-04-result.jpg',
+        en:'Step 4 — the result: headline, coverage, Grade-Tonnage and the export action.',
+        id:'Langkah 4 — hasil: headline, cakupan, Grade-Tonnage dan aksi ekspor.'},
+
+      {t:'note', k:'warn',
+        en:'Quick mode hides assumptions, it does not remove them. Before anyone acts on these numbers, read <a href="#/start/quickstart">the detailed walkthrough</a> and validate: a screening tonnage is not a classified Mineral Resource.',
+        id:'Mode Quick menyembunyikan asumsi, bukan menghapusnya. Sebelum ada yang bertindak atas angka ini, baca <a href="#/start/quickstart">panduan Detailed</a> dan validasi: tonase screening bukan Sumber Daya Mineral terklasifikasi.'},
+      {t:'fig', src:'/docs/screenshots/docs/quick-05-phone-check.jpg',
+        en:'The same four steps on a 375 px phone: the rail stays one line and every target stays tappable.',
+        id:'Empat langkah yang sama di ponsel 375 px: rel tetap satu baris dan semua target tetap bisa disentuh.'}
+    ]
+  },
 
   {
     id:'overview',
@@ -385,10 +458,6 @@ var DOCS = [
       {t:'p',
         en:'Start in Core to validate and desurvey the drillholes, explore grades in Assay, then interpret geological domains in Core when required. Review the population and composites in Assay before importing the estimation data into Resource. Preserve exports and review the assumptions at every handoff.',
         id:'Mulai di Core untuk validasi dan desurvey data bor, lalu eksplorasi kadar di Assay. Bila diperlukan, interpretasikan domain geologi di Core. Tinjau populasi dan komposit di Assay sebelum mengimpor data estimasi ke Resource. Simpan hasil ekspor dan tinjau asumsi pada setiap serah-terima.'},
-      {t:'note', k:'info',
-        en:'The hosted web app, documentation, public source and Windows downloads can be updated at different times. A version label alone does not prove that a newer web build and an older Windows EXE contain the same source. Check the build shown in each application and the <a href="https://github.com/ghoziankarami/geosuite/releases/latest">Windows release</a> before comparing results.',
-        id:'Aplikasi web, dokumentasi, source publik, dan unduhan Windows dapat diperbarui pada waktu berbeda. Nomor versi saja belum membuktikan build web terbaru dan EXE Windows lama berisi source yang sama. Periksa build di masing-masing aplikasi dan <a href="https://github.com/ghoziankarami/geosuite/releases/latest">rilis Windows</a> sebelum membandingkan hasil.'},
-
       {t:'table',
         head:[{en:'Tool',id:'Alat'},{en:'Use it when you need to…',id:'Pakai saat Anda perlu…'},{en:'You end up with',id:'Hasil akhirnya'}],
         rows:[
@@ -666,28 +735,26 @@ var DOCS = [
       {t:'steps', items:[
         {en:'On Core\u2019s export, click <b>Continue in Assay →</b>: Assay opens with the merged file already loaded. (Or upload the merged CSV you exported — it is the same import.)',
          id:'Di ekspor Core, klik <b>Lanjut di Assay →</b>: Assay terbuka dengan file gabungan sudah termuat. (Atau unggah CSV gabungan yang Anda ekspor — impornya sama.)'},
-        {en:'Go to <b>Stats</b>. Look at the histogram and the coefficient of variation. A CV above roughly 1.5 tells you outliers will drive the estimate and a top-cut needs thinking about.',
-         id:'Masuk ke <b>Stats</b>. Perhatikan histogram dan koefisien variasi. CV di atas kira-kira 1,5 menandakan pencilan akan mendominasi estimasi dan top-cut perlu dipikirkan.'},
-        {en:'Go to <b>Top-Cut</b>. Compare the P98 and P99 candidates and see how much metal each one removes. Choose one and note why.',
-         id:'Masuk ke <b>Top-Cut</b>. Bandingkan kandidat P98 dan P99 dan lihat berapa banyak logam yang dihapus masing-masing. Pilih satu dan catat alasannya.'},
-        {en:'Go to <b>Spacing</b> to see your real drill spacing. You will need this number when you choose a block size and a search radius.',
-         id:'Masuk ke <b>Spacing</b> untuk melihat spasi bor Anda yang sebenarnya. Angka ini Anda butuhkan saat memilih ukuran blok dan radius pencarian.'},
-        {en:'Go to <b>Domain</b> and assign domains — by lithology if your deposit has real geological control.',
-         id:'Masuk ke <b>Domain</b> dan tetapkan domain — berdasarkan litologi kalau endapan Anda punya kontrol geologi nyata.'}
+        {en:'Check <b>Data</b> and <b>QA/QC</b> first if you have standards, blanks or duplicates. Then open <b>Stats</b> to inspect the histogram and CV (a CV above roughly 1.5 tells you outliers will drive the estimate).',
+         id:'Periksa <b>Data</b> dan <b>QA/QC</b> dahulu bila ada standar, blank atau duplikat. Lalu buka <b>Stats</b> untuk meninjau histogram dan CV (CV di atas kira-kira 1,5 menandakan pencilan akan mendominasi estimasi).'},
+        {en:'Open optional checks as needed: <b>Top-Cut</b> (P98/P99 metal-loss trade-off) and <b>Spacing</b> (real drill spacing for block size and search radius).',
+         id:'Buka pemeriksaan opsional sesuai kebutuhan: <b>Top-Cut</b> (trade-off kehilangan logam P98/P99) dan <b>Spacing</b> (spasi bor nyata untuk ukuran blok dan radius pencarian).'},
+        {en:'Open <b>Domain Statistics</b> to review domain boundaries, then go to <b>Composite</b> to build final domain-constrained estimation composites.',
+         id:'Buka <b>Domain Statistics</b> untuk meninjau batas domain, lalu ke <b>Composite</b> untuk membangun komposit estimasi final sesuai batas domain.'}
       ]},
 
       {t:'h', en:'Part 3 — Resource (about 5 minutes)', id:'Bagian 3 — Resource (sekitar 5 menit)'},
       {t:'steps', items:[
-        {en:'In Assay\u2019s <b>Composite</b> or <b>Domain</b> tab, click <b>Continue in Resource →</b> (or upload Assay\u2019s master composite CSV — composites, not Core\u2019s raw intervals). In <b>Setup</b> choose the element, the domain and the grade unit.',
-         id:'Di tab <b>Composite</b> atau <b>Domain</b> Assay, klik <b>Lanjut di Resource →</b> (atau unggah CSV master komposit dari Assay — komposit, bukan interval mentah dari Core). Di <b>Setup</b> pilih unsur, domain, dan satuan kadar.'},
-        {en:'Go to <b>Variography</b>. Start omnidirectional, fit a model, and read off nugget, sill and range. Do not fight for a perfect fit on the first pass.',
-         id:'Masuk ke <b>Variography</b>. Mulai omnidirectional, cocokkan model, dan baca nugget, sill, dan range. Jangan berjuang mengejar kecocokan sempurna di percobaan pertama.'},
-        {en:'Go to <b>Block Model</b>. As a starting rule set the block size to roughly one third to one half of your drill spacing, then build.',
-         id:'Masuk ke <b>Block Model</b>. Sebagai aturan awal tetapkan ukuran blok sekitar sepertiga sampai setengah spasi bor Anda, lalu bangun.'},
+        {en:'In Assay\u2019s <b>Report</b> tab, click <b>Continue in Resource →</b> (or upload Assay\u2019s master composite CSV from <b>Composite</b> / <b>Report</b> — composites, not Core\u2019s raw intervals). In <b>Setup</b> choose the element, the domain and the grade unit.',
+         id:'Di tab <b>Report</b> Assay, klik <b>Lanjut di Resource →</b> (atau unggah CSV master komposit Assay dari <b>Composite</b> / <b>Report</b> — komposit, bukan interval mentah Core). Di <b>Setup</b> pilih unsur, domain, dan satuan kadar.'},
+        {en:'Go to <b>Continuity</b> (variography). Start omnidirectional, fit a model, and read off nugget, sill and range. Do not fight for a perfect fit on the first pass.',
+         id:'Masuk ke <b>Continuity</b> (variografi). Mulai omnidirectional, cocokkan model, dan baca nugget, sill, dan range. Jangan mengejar kecocokan sempurna di percobaan pertama.'},
+        {en:'Go to <b>Block &amp; support</b>. As a starting rule set the block size to roughly one third to one half of your drill spacing, then generate the grid.',
+         id:'Masuk ke <b>Block &amp; support</b>. Sebagai aturan awal tetapkan ukuran blok sekitar sepertiga sampai setengah spasi bor Anda, lalu buat grid.'},
         {en:'Go to <b>Estimation</b>, leave <b>Keep blocks inside the domain</b> on, and run ordinary kriging. Read the status line: how many blocks were estimated, and how many the domain boundary left out. A low reach with many blocks left out by the boundary is the domain doing its job; a low reach with few left out means the search is too small — read the troubleshooting entry.',
          id:'Masuk ke <b>Estimation</b>, biarkan <b>Batasi blok di dalam domain</b> aktif, lalu jalankan ordinary kriging. Baca baris status: berapa blok terestimasi, dan berapa yang dikeluarkan batas domain. Jangkauan rendah dengan banyak blok dikeluarkan batas berarti domain bekerja sebagaimana mestinya; jangkauan rendah dengan sedikit blok dikeluarkan berarti pencarian terlalu kecil — baca entri pemecahan masalah.'},
-        {en:'Go to <b>Cross-Val</b> and <b>Swath</b> to validate. Then read the <b>Grade-Tonnage</b> curve.',
-         id:'Masuk ke <b>Cross-Val</b> dan <b>Swath</b> untuk validasi. Lalu baca kurva <b>Grade-Tonnage</b>.'}
+        {en:'Go to <b>Validation &amp; report</b> (Cross-Val, Swath, Preliminary Confidence (screening), then <b>Grade-Tonnage</b>).',
+         id:'Masuk ke <b>Validation &amp; report</b> (Cross-Val, Swath, Preliminary Confidence (screening), lalu <b>Grade-Tonnage</b>).'}
       ]},
       {t:'fig', src:'/docs/screenshots/docs/resource-doc-tonnage-grade.jpg',
         en:'The grade-tonnage curve — the end point of the quickstart.',
@@ -1243,7 +1310,7 @@ var DOCS = [
       {"t": "p", "en": "In Core Domain Plan, set a custom azimuth clockwise from North and click a numbered section line to open it; the selected list row and status identify the same plane. XS+00 is centred on the displayed data; signed steps are perpendicular to azimuth, with spacing2×half-width. These are view-family numbers, not hole or permanent body IDs. Saved rings keep their physical origin and azimuth when the view changes. Arbitrary origins/irregular section networks are not provided by these controls.", "id": "Pada Plan Core Domain, atur azimuth kustom searah jarum jam dari Utara dan klik garis bernomor untuk membuka penampang; baris daftar terpilih dan status menunjukkan bidang sama. XS+00 berpusat pada data tampilan; langkah bertanda tegak lurus azimuth, dengan jarak2×setengah-lebar. Ini nomor keluarga tampilan, bukan ID lubang atau tubuh permanen. Ring tersimpan mempertahankan origin dan azimuth fisiknya saat view berubah. Kontrol ini tidak menyediakan origin bebas/jaringan penampang tak beraturan."},
       {"t": "p", "en": "For section loft, digitize and close one ring on each of at least two parallel sections for the same body. Loft orders rings by physical station, not click order. Open rings, invalid geometry and nonparallel planes must be resolved; review the end rule and ground check before acceptance. Multi-body branching, cavities and arbitrary multishell ownership are not implied. Assay separately reviews the estimation population; a geological solid is not automatic resource classification or professional sign-off.", "id": "Untuk section loft, digitasi dan tutup satu ring pada sedikitnya dua penampang sejajar untuk tubuh sama. Loft mengurutkan ring berdasarkan station fisik, bukan urutan klik. Ring terbuka, geometri tidak valid dan bidang tidak sejajar harus diselesaikan; tinjau aturan ujung dan ground sebelum penerimaan. Ini bukan dukungan otomatis branching, cavity atau kepemilikan multishell bebas. Assay meninjau populasi estimasi secara terpisah; solid geologi bukan klasifikasi sumber daya atau persetujuan profesional otomatis."},
 
-      {t:'h', en:'Orebit Assay — 12 tabs', id:'Orebit Assay — 12 tab'},
+      {t:'h', en:'Orebit Assay — 13 tabs', id:'Orebit Assay — 13 tab'},
       {t:'table',
         head:['#', {en:'Tab',id:'Tab'}, {en:'Purpose',id:'Fungsi'}],
         rows:[
@@ -1253,12 +1320,13 @@ var DOCS = [
           ['4','Bivariate',{en:'Scatter and regression between any two elements, optionally coloured by lithology.',id:'Sebar dan regresi antara dua unsur mana pun, opsional diwarnai menurut litologi.'}],
           ['5','Multivariate',{en:'Correlation matrix and principal component analysis across all elements.',id:'Matriks korelasi dan analisis komponen utama pada seluruh unsur.'}],
           ['6','Spacing',{en:'Nearest-neighbour drill spacing analysis — the number you need for block size and search radii.',id:'Analisis spasi bor tetangga terdekat — angka yang Anda butuhkan untuk ukuran blok dan radius pencarian.'}],
-          ['7','Composite',{en:'Composite length sensitivity, from 0.5 m to 10 m.',id:'Sensitivitas panjang komposit, dari 0,5 m sampai 10 m.'}],
+          ['7','Composite',{en:'Domain-constrained composite sensitivity (0.5 m to 10 m) and Resource composite export.',id:'Sensitivitas komposit pada batas domain (0,5 m sampai 10 m) dan ekspor komposit Resource.'}],
           ['8','Stats',{en:'Descriptive statistics, histogram, log-probability plot and coefficient of variation.',id:'Statistik deskriptif, histogram, plot log-probabilitas, dan koefisien variasi.'}],
           ['9','Top-Cut',{en:'Capping analysis at P90, P95, P98, P99 or a custom value, showing metal removed.',id:'Analisis pembatasan pada P90, P95, P98, P99, atau nilai kustom, menampilkan logam yang dihapus.'}],
           ['10','Litho',{en:'Grade distribution by lithology, with optional interquartile-range outlier treatment.',id:'Distribusi kadar per litologi, dengan opsi penanganan pencilan berbasis rentang interkuartil.'}],
-          ['11','Domain',{en:'Domain assignment by one of four methods. See the domain method reference.',id:'Penetapan domain dengan salah satu dari empat metode. Lihat referensi metode domain.'}],
-          ['12','Report',{en:'Professional handoff report collecting the EDA record.',id:'Laporan serah-terima profesional yang mengumpulkan catatan EDA.'}]
+          ['11','Domain Statistics',{en:'Review geological domain populations, boundaries and validation before compositing.',id:'Tinjau populasi domain geologi, batas dan validasinya sebelum compositing.'}],
+          ['12','QAQC',{en:'Standards (CRM), blanks and duplicates — lab accuracy and precision before statistical interpretation.',id:'Standar (CRM), blank dan duplikat — akurasi dan presisi lab sebelum interpretasi statistik.'}],
+          ['13','Report',{en:'Professional handoff report collecting the EDA record and Resource handoff.',id:'Laporan serah-terima profesional yang mengumpulkan catatan EDA dan serah-terima Resource.'}]
         ]},
 
       {t:'h', en:'Orebit Resource — 12 tabs', id:'Orebit Resource — 12 tab'},
@@ -1266,14 +1334,14 @@ var DOCS = [
         head:['#', {en:'Tab',id:'Tab'}, {en:'Purpose',id:'Fungsi'}],
         rows:[
           ['1','Dashboard',{en:'Project state — what has been set up, estimated and validated so far.',id:'Status proyek — apa yang sudah disiapkan, diestimasi, dan divalidasi sejauh ini.'}],
-          ['2','Upload',{en:'Load the merged CSV and map the grade column and its unit.',id:'Memuat CSV gabungan dan memetakan kolom kadar beserta satuannya.'}],
+          ['2','Data',{en:'Load the merged CSV and map the grade column and its unit.',id:'Memuat CSV gabungan dan memetakan kolom kadar beserta satuannya.'}],
           ['3','Setup',{en:'Choose element, domain and grade unit; set the declustering cell size and an optional top-cut.',id:'Memilih unsur, domain, dan satuan kadar; menetapkan ukuran sel deklastering dan top-cut opsional.'}],
-          ['4','Variography',{en:'Experimental variograms, model fitting, directional scan, downhole variogram and variogram map.',id:'Variogram eksperimental, pencocokan model, pemindaian arah, variogram downhole, dan peta variogram.'}],
-          ['5','Block Model',{en:'Block dimensions, extent mode, buffer and density.',id:'Dimensi blok, mode extent, buffer, dan densitas.'}],
+          ['4','Continuity',{en:'Experimental variograms, model fitting, directional scan, downhole variogram and variogram map (Variography).',id:'Variogram eksperimental, pencocokan model, pemindaian arah, variogram downhole, dan peta variogram (Variografi).'}],
+          ['5','Block & support',{en:'Block dimensions, extent mode, buffer, support envelope and density.',id:'Dimensi blok, mode extent, buffer, envelope support, dan densitas.'}],
           ['6','Estimation',{en:'Search ellipsoid, sample limits and the kriging run itself.',id:'Elipsoid pencarian, batas sampel, dan proses kriging itu sendiri.'}],
           ['7','Cross-Val',{en:'Leave-one-out cross-validation with regression statistics.',id:'Validasi silang leave-one-out dengan statistik regresi.'}],
           ['8','Swath',{en:'Swath plots comparing sample and block means in slices along each axis.',id:'Plot swath yang membandingkan rata-rata sampel dan blok dalam irisan sepanjang tiap sumbu.'}],
-          ['9',{en:'Preliminary Confidence',id:'Preliminary Confidence'},{en:'Three-criterion confidence screen and optional cut-off. Not a classification — see the reference page.',id:'Penyaring keyakinan tiga kriteria dan cut-off opsional. Bukan klasifikasi — lihat halaman referensinya.'}],
+          ['9',{en:'Preliminary Confidence (screening)',id:'Preliminary Confidence (screening)'},{en:'Three-criterion confidence screen and optional cut-off. Not a classification — see the reference page.',id:'Penyaring keyakinan tiga kriteria dan cut-off opsional. Bukan klasifikasi — lihat halaman referensinya.'}],
           ['10','Grade-Tonnage',{en:'Tonnes and grade against cut-off, optionally filtered to the higher-confidence blocks.',id:'Ton dan kadar terhadap cut-off, opsional difilter ke blok berkeyakinan lebih tinggi.'}],
           ['11','3D View',{en:'Interactive 3D block model, coloured by grade or by confidence class.',id:'Model blok 3D interaktif, diwarnai menurut kadar atau kelas keyakinan.'}],
           ['12',{en:'Handoff Report',id:'Handoff Report'},{en:'PDF report structured against KCMI 2017 Section 1 headings.',id:'Laporan PDF terstruktur mengikuti judul KCMI 2017 Bagian 1.'}]
@@ -2411,6 +2479,16 @@ var DOCS = [
     },
     blocks:[
       {t:'sx', items:[
+
+      {key:'versions-and-builds',
+       q:{en:'The web app, the documentation and the Windows download disagree about the version',
+          id:'Aplikasi web, dokumentasi dan unduhan Windows tidak sama versinya'},
+       a:[
+        {t:'p',en:'They are published separately, so they can be updated at different times. A version label alone does not prove that a newer web build and an older Windows EXE contain the same source.',
+                id:'Ketiganya diterbitkan terpisah, jadi bisa diperbarui pada waktu berbeda. Nomor versi saja belum membuktikan build web terbaru dan EXE Windows lama berisi source yang sama.'},
+        {t:'p',en:'Check the build shown inside each application, then the <a href="https://github.com/ghoziankarami/geosuite/releases/latest">Windows release</a>, before comparing results across them. If a number differs between two builds, re-run it in the newer one rather than reconciling the reports.',
+                id:'Periksa build yang tampil di masing-masing aplikasi, lalu <a href="https://github.com/ghoziankarami/geosuite/releases/latest">rilis Windows</a>, sebelum membandingkan hasil antar keduanya. Kalau angkanya berbeda antar build, jalankan ulang di build terbaru alih-alih merekonsiliasi laporannya.'}
+       ]},
 
       {key:'columns-not-detected',
        q:{en:'My columns were not detected, or a grade column is missing from the dropdowns',

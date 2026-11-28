@@ -132,6 +132,24 @@ def _stamp_macos_version(app: Path) -> None:
         plistlib.dump(meta, f)
 
 
+def _select_built(out: Path, exe: str, windows: bool | None = None) -> Path:
+    """The artifact the release publishes, chosen from what PyInstaller produced.
+
+    A windowed macOS build puts the binary inside the bundle, so the bundle is
+    what gets published and stamped -- never the bare executable beside it.
+    """
+    if os.name == "nt" if windows is None else windows:
+        built = out / (exe + ".exe")
+        if not built.is_file():
+            sys.exit(f"ERROR: PyInstaller did not produce {built}")
+        return built
+    app = out / (exe + ".app")
+    built = app if app.is_dir() else out / exe
+    if not (built.is_file() or built.is_dir()):
+        sys.exit(f"ERROR: PyInstaller did not produce {built}")
+    return built
+
+
 def build_single() -> Path:
     """One artifact carrying Core, Assay and Resource on a single origin.
 
@@ -151,12 +169,16 @@ def build_single() -> Path:
         # uncaught EvalError under the web CSP, which the app then shows to the
         # user. The packaged app is offline and serves only its own bundle, so the
         # desktop copy allows eval; the web pages keep the strict policy.
-        text = page.read_text(encoding="utf-8").replace(
-            "script-src 'self' 'unsafe-inline'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-        ).replace(
-            "script-src-elem 'self' 'unsafe-inline'",
-            "script-src-elem 'self' 'unsafe-inline' 'unsafe-eval'",
+        text = (
+            page.read_text(encoding="utf-8")
+            .replace(
+                "script-src 'self' 'unsafe-inline'",
+                "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+            )
+            .replace(
+                "script-src-elem 'self' 'unsafe-inline'",
+                "script-src-elem 'self' 'unsafe-inline' 'unsafe-eval'",
+            )
         )
         target.write_text(text, encoding="utf-8", newline="")
         staged.append(target)
@@ -192,15 +214,7 @@ def build_single() -> Path:
     finally:
         for target in staged:
             target.unlink(missing_ok=True)
-    if os.name == "nt":
-        built = OUT / (exe + ".exe")
-    else:
-        # A windowed macOS build carries the binary *inside* the bundle; publish
-        # and stamp the bundle, not the bare executable beside it.
-        app = OUT / (exe + ".app")
-        built = app if app.is_dir() else OUT / exe
-    if not (built.is_file() or built.is_dir()):
-        sys.exit(f"ERROR: PyInstaller did not produce {built}")
+    built = _select_built(OUT, exe)
     if built.suffix == ".app":
         _stamp_macos_version(built)
     print(f"  {built.name}: {built.stat().st_size:,} bytes\n", flush=True)

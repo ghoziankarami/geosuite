@@ -44,10 +44,6 @@
   <!-- Explains why the dashboard, desurvey and export report different hole
        counts. Filled by updateDashboard() via holeCountNote(); empty when the
        counts agree. -->
-  <div id="dashHoleRecon"></div>
-  <!-- Itemised breakdown of the Data quality tile (and the header DQ badge),
-       filled by renderRichDashboard(). -->
-  <div id="dashQualityBreakdown"></div>
   <div class="ux-next-step" id="uxNextStepCore" role="status">
     <div class="ux-step-copy"><span class="ux-eyebrow" data-i18n="ux.next.eyebrow">Next step</span><strong data-i18n="ux.core.title">Import drillhole tables</strong><span class="ux-step-detail" data-i18n="ux.core.detail">Load collar, survey, assay and geology CSVs before validation.</span></div>
     <button class="btn" type="button" onclick="showTab(2)" data-i18n="ux.core.action">Open Import</button>
@@ -55,39 +51,52 @@
   <!-- hidden survey/geology counts retained for compatibility -->
   <div style="display:none;"><span id="dashSurveyCount">0</span><span id="dashGeologyCount">0</span></div>
 
-  <!-- First-run dashboard: collar table + lithology + validation -->
-  <!-- CHANGED 2026-07-28: mobile responsive — stack columns on narrow screens -->
-  <div id="dashRichGrid" style="display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:16px;margin-bottom:16px;align-items:start;" class="dash-rich-grid">
-    <div class="card">
-      <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
-        <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-        <span id="dashCollarTitle" data-i18n="dash.collarTitle">Recent collar entries</span>
-      </h3>
-      <div style="font-size:12px;color:var(--fg-mute);margin-bottom:10px;" id="dashCollarHint">—</div>
-      <div id="dashCollarTable"></div>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:16px;">
-      <div class="card">
-        <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
-          <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          <span id="dashLithTitle" data-i18n="dash.lithTitle">Lithology profile</span>
-        </h3>
-        <div style="font-size:12px;color:var(--fg-mute);margin-bottom:10px;" id="dashLithHint">—</div>
-        <div id="dashLithBars"></div>
-      </div>
-      <div class="card">
-        <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
-          <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14 9 11"/></svg>
-          <span id="dashValTitle" data-i18n="dash.valTitle">Validation status</span>
-        </h3>
-        <div id="dashValChecks"></div>
-      </div>
-    </div>
-  </div>
+  <div id="coreQuickMoreWrap" class="card core-quick-more-wrap" style="margin-top:14px;">
+    <button id="coreQuickMoreBtn" type="button" class="btn secondary core-quick-more-btn" aria-expanded="false" aria-controls="coreQuickMoreStats" onclick="var s=document.getElementById('coreQuickMoreStats'),o=this.getAttribute('aria-expanded')==='true';this.setAttribute('aria-expanded',String(!o));if(s)s.hidden=o;" data-i18n="core.dash.moreStats">More data &amp; statistics</button>
+    <div id="coreQuickMoreStats" hidden>
+    <div id="dashHoleRecon"></div>
+    <!-- Itemised breakdown of the Data quality tile (and the header DQ badge),
+         filled by renderRichDashboard(). -->
+    <div id="dashQualityBreakdown"></div>
 
-  <!-- Export sits with the related links and notes, not between the purpose and the result (SPEC 7.1). -->
-  <div style="display:flex;justify-content:flex-end;margin:0 0 12px;">
-    <button class="btn png-export-hide" id="dashExportPngBtn" data-export-png="dashboard" aria-label="Export Dashboard as PNG" onclick="exportPanelPNG('dashboard', event)" style="flex-shrink:0;" title="Export a fixed-size PNG for marketing/docs, independent of your window size or screen" data-i18n-attr="title:btn.exportPngTitle" data-i18n="btn.exportPng">Export PNG</button>
+    <!-- First-run dashboard: collar table + lithology + validation -->
+    <!-- CHANGED 2026-07-28: mobile responsive — stack columns on narrow screens -->
+    <div id="dashRichGrid" style="display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:16px;margin-bottom:16px;align-items:start;" class="dash-rich-grid">
+      <div class="card">
+        <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
+          <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span id="dashCollarTitle" data-i18n="dash.collarTitle">Recent collar entries</span>
+        </h3>
+        <div style="font-size:12px;color:var(--fg-mute);margin-bottom:10px;" id="dashCollarHint">—</div>
+        <div id="dashCollarTable"></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
+            <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span id="dashLithTitle" data-i18n="dash.lithTitle">Lithology profile</span>
+          </h3>
+          <div style="font-size:12px;color:var(--fg-mute);margin-bottom:10px;" id="dashLithHint">—</div>
+          <div id="dashLithBars"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0;display:flex;align-items:center;gap:8px;">
+            <svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px;color:var(--accent);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14 9 11"/></svg>
+            <span id="dashValTitle" data-i18n="dash.valTitle">Validation status</span>
+          </h3>
+          <div id="dashValChecks"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export sits with the related links and notes, not between the purpose and the result (SPEC 7.1). -->
+    <div style="display:flex;justify-content:flex-end;margin:0 0 12px;">
+      <button class="btn png-export-hide" id="dashExportPngBtn" data-export-png="dashboard" aria-label="Export Dashboard as PNG" onclick="exportPanelPNG('dashboard', event)" style="flex-shrink:0;" title="Export a fixed-size PNG for marketing/docs, independent of your window size or screen" data-i18n-attr="title:btn.exportPngTitle" data-i18n="btn.exportPng">Export PNG</button>
+    </div>
+
+    <!-- Activity Panel (Session Log) -->
+    <div id="activityPanel" style="margin-top:16px;"></div>
+    </div>
   </div>
 
   <!-- Workflow guide &amp; reference — Core drillhole preparation (collapsed by default) -->
@@ -100,18 +109,8 @@
     <li><strong><span data-i18n="core.wf.s2">2. Review</span></strong> — <span data-i18n="core.wf.d2">Check Collar, Survey, Assay, Geology tabs.</span> <em style="color:var(--fg-mute);"><span data-i18n="core.wf.g2">Gate: auto-validation: duplicates, gaps, mismatches</span></em></li>
     <li><strong><span data-i18n="core.wf.s3">3. Validate</span></strong> — <span data-i18n="core.wf.d3">Run validation and fix errors to zero issues.</span> <em style="color:var(--fg-mute);"><span data-i18n="core.wf.g3">Gate: JORC Table 1 §1 compliance</span></em></li>
     <li><strong><span data-i18n="core.wf.s4">4. Desurvey</span></strong> — <span data-i18n="core.wf.d4">Minimum Curvature → real X/Y/Z per interval.</span> <em style="color:var(--fg-mute);"><span data-i18n="core.wf.g4">Gate: no gaps or overlaps (KCMI Ch1 §1)</span></em></li>
-    <li><strong><span data-i18n="core.wf.s5">5. Export</span></strong> — <span data-i18n="core.wf.d5">Download master interval CSV.</span> <em style="color:var(--fg-mute);"><span data-i18n="core.wf.g5">Gate: composite-ready CSV for Assay EDA</span></em></li>
+    <li><strong><span data-i18n="core.wf.s5">5. Domain &amp; Export</span></strong> — <span data-i18n="core.wf.d5">Interpret geological domain (optional) and download merged interval CSV.</span> <em style="color:var(--fg-mute);"><span data-i18n="core.wf.g5">Gate: merged CSV ready for Assay EDA</span></em></li>
   </ol>
   </div>
 </details>
-
-  
-
-  
-
-  <!-- Sample Data Info (collapsed — parity with Assay/Resource; drives refreshDemoBanner) -->
-  
-
-  <!-- Activity Panel (Session Log) -->
-  <div id="activityPanel" style="margin-top:16px;"></div>
 </div>

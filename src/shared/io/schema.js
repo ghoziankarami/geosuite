@@ -80,9 +80,12 @@ function parseColumnsHeaderLine(line) {
     columns.push({ header, role, unit });
   });
   if (!columns.length) return null;
-  const byRole = {};
+  const byRole = Object.create(null);
   (typeof COLUMN_ROLES !== 'undefined' ? COLUMN_ROLES : []).forEach(r => { byRole[r] = []; });
-  columns.forEach(c => { (byRole[c.role] || (byRole[c.role] = [])).push(c.header); });
+  columns.forEach(c => {
+    if (!Object.prototype.hasOwnProperty.call(byRole, c.role)) byRole[c.role] = [];
+    byRole[c.role].push(c.header);
+  });
   return { columns, byRole };
 }
 

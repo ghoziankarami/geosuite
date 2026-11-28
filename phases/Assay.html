@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Assay — GeoSuite v3.2.4
+Orebit Assay — GeoSuite v3.3.0
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: assay-v3.2.4-source
+Build: assay-v3.3.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="assay-v3.2.4-source";</script>
+<script>window.OREBIT_BUILD_ID="assay-v3.3.0-source";</script>
+
 
 
 
@@ -30,11 +31,12 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.2.4"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.3.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Assay">
 <meta name="product-stage" content="Assay">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://orebit.id https://geosuite.orebit.id; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self';">
+<noscript><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://orebit.id https://geosuite.orebit.id; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self';"></noscript>
+<script>(function(){var b="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://orebit.id https://geosuite.orebit.id; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self';",o=null;try{if(localStorage.getItem("orebit.aiChat.enabled.v1")==="1"){var r=String(localStorage.getItem("orebit.aiChat.cspOrigin.v1")||"").trim();if(r&&!/[\s;,*'\"\\]/.test(r)){var u=new URL(r);if(!u.username&&!u.password&&u.origin&&u.origin!=="null"&&u.origin===r&&(u.protocol==="https:"||(u.protocol==="http:"&&(u.hostname==="127.0.0.1"||u.hostname==="localhost")))){o=u.origin;}}}}catch(e){}try{Object.defineProperty(window,"__OREBIT_CSP_CHAT_ORIGIN__",{value:o,writable:false,configurable:false,enumerable:true});}catch(e){window.__OREBIT_CSP_CHAT_ORIGIN__=o;}var c=o?b.replace(/(\bconnect-src\s+[^;]*)/,function(m){return m+" "+o;}):b;var m=document.createElement("meta");m.httpEquiv="Content-Security-Policy";m.content=c;document.head.appendChild(m);})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Orebit Assay</title>
 <!-- Privacy: no external font load. Use system font stack. -->
@@ -522,6 +524,8 @@ let DATA = EMBEDDED_DATA;
 /* @orebit-inline: shared/io/domain-report.js */
 /* @orebit-inline: shared/ui/journey.js */
 /* @orebit-inline: shared/ui/quick-run.js */
+/* @orebit-inline: shared/ui/commands.js */
+/* @orebit-inline: shared/ui/chat-panel.js */
 // Quick run pass-through: forward the dataset Core handed over with the same
 // export the Report stage sends. No treatment, top-cut or population is applied.
 OrebitQuickRun.on('Assay', async function () {
@@ -721,7 +725,7 @@ function orebitConfirm(message, opts) {
     box.appendChild(msg); box.appendChild(btnRow);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
-    openModalDialog(box, {overlay, label:message, close:()=>done(false), initialFocus:ok});
+    openModalDialog(box, {overlay, label:message, close:()=>done(false), initialFocus:(opts.destructive || opts.initialFocus === 'cancel') ? cancel : ok});
   });
 }
 
@@ -730,7 +734,8 @@ function orebitConfirm(message, opts) {
 
 
 
-async function dbPut(record) {
+async function dbPut(record, opts) {
+  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -1140,6 +1145,7 @@ const COL_ALIASES = {
 
 let _p2ProjectName = null;
 let _p2SaveStatus = 'idle';
+let _assayUploadSeq = 0;
 
 function buildBundle(projectName) {
   return {
@@ -1223,6 +1229,7 @@ function _serialiseTreatments() {
 //   (which does NOT call parseCSV) clears it at its own call site -- D19.
 function setActiveDataset(input, opts) {
   const o = opts || {};
+  _assayUploadSeq++;
   // A revision Update re-imports the same source through this one entry point.
   const refresh = window.__orebitHandoffRefresh === true;
   window.__orebitHandoffRefresh = false;
@@ -1240,6 +1247,7 @@ function setActiveDataset(input, opts) {
   if (typeof refreshDemoBanner === 'function') refreshDemoBanner();
   if (typeof OrebitHandoff === 'object') OrebitHandoff.activated(input, DATA, o.parentContexts, o.projectDomain);
   if (carried) window.OrebitAssayWorkflow.resume(carried);
+  if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   return DATA;
 }
 
@@ -1262,7 +1270,13 @@ function _clearPendingDomainValidation() {
 //                  a legacy bundle whose record was never captured (marked unknown)
 //   projectName -- the project this data belongs to, or null for unsaved data
 function _resetDatasetState(treatments, projectName) {
+  clearTimeout(AutoSave._timer);
   if (window.OrebitAssayWorkflow) window.OrebitAssayWorkflow.reset();
+  if (window.OrebitScreeningWorkflow?.reset) window.OrebitScreeningWorkflow.reset();
+  if (window.OrebitScreeningReport?.reset) window.OrebitScreeningReport.reset();
+  _compositeCache = null;
+  window._pendingImport = null;
+  window._lastImportReport = null;
   window._domainTagged = null;
   window._domainProposal = null;
   window._domainApplied = null;
@@ -1296,14 +1310,14 @@ function _restoreTreatments(tr) {
   // nothing was applied — but its grades may already be capped. Saying "nothing has
   // been applied" would be a claim we cannot support, so the two cases are separated.
   window._treatmentRecordUnknown = !tr;
-  window._gradePipeline = {};
-  window._capLog = {};
-  window._treatmentDecisions = {};
+  window._gradePipeline = Object.create(null);
+  window._capLog = Object.create(null);
+  window._treatmentDecisions = Object.create(null);
   window._treatmentDecisionHistory = [];
-  window._exclLog = {};
-  window._logXform = {};
-  window._nscore = {};
-  window._bvRatios = {};
+  window._exclLog = Object.create(null);
+  window._logXform = Object.create(null);
+  window._nscore = Object.create(null);
+  window._bvRatios = Object.create(null);
   window._pcSaved = null;
   window._mvClusters = null;
   if (!tr) return;
@@ -1315,7 +1329,7 @@ function _restoreTreatments(tr) {
     window._capLog[col] = Object.assign({}, tr.caps[col], { original: base ? base.raw : [] });
   });
   const decisionKinds=new Set(['cap','no-cap','descriptive-log','cap-undo']);
-  window._treatmentDecisions={};
+  window._treatmentDecisions=Object.create(null);
   Object.entries(tr.decisions&&typeof tr.decisions==='object'?tr.decisions:{}).forEach(([col,row])=>{
     if(!col||!row||row.element!==col||!decisionKinds.has(row.kind)||typeof row.at!=='string')return;
     window._treatmentDecisions[col]={...row,reviewReason:typeof row.reviewReason==='string'?row.reviewReason.slice(0,1000):'',
@@ -1365,8 +1379,10 @@ function _coreBundleToAssay(bundle) {
 }
 
 async function applyBundle(bundle) {
+  const datasetAtStart = DATA, seqAtStart = _assayUploadSeq;
   const capsuleCheck = await validateProjectCapsule(bundle);
   if (capsuleCheck.legacy) await sealProjectCapsule(bundle, bundle?.phase1 ? 'Core' : 'Assay');
+  if (DATA !== datasetAtStart || _assayUploadSeq !== seqAtStart) throw Error('PROJECT_SOURCE_CHANGED');
   if (!bundle) { toast(t('asy.applyBundle.invalidBundleFile'), 'bad'); return; }
   // Cross-phase: accept Core bundles (phase1 CSV) and convert to {rows, cols}
   if (bundle.phase1) {
@@ -1378,7 +1394,7 @@ async function applyBundle(bundle) {
       toast(t('asy.applyBundle.invalidBundleFileNoUsable'), 'bad');
       return;
     }
-    bundle = Object.assign({}, bundle, { data: conv });
+    bundle = { ...bundle, data: conv };
   }
   if (!bundle.data) {
     toast(t('asy.applyBundle.invalidBundleFile'), 'bad');
@@ -1472,11 +1488,27 @@ async function saveCurrentProject() {
   
 // Default name is unique to the second: projects are keyed by name, so a date-only
 // default made two unnamed saves on the same day write into one record.
-const projectName = _p2ProjectName || ('EDA-Project-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-'));
+let projectName = _p2ProjectName || ('EDA-Project-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-'));
   toast((t('asy.applyBundle.saving')) + projectName, 'info');
   if (!projectName) return;
+  let expectedVersion = typeof OrebitProjectStore !== 'undefined' ? OrebitProjectStore.expected(projectName) : null;
+  if (expectedVersion == null) {
+    const existing = await dbGet(projectName).catch(() => null);
+    if (existing && (existing.data?.rows?.length ?? null) !== (DATA?.rows?.length ?? null)) {
+      const base = projectName;
+      let n = 2;
+      do { projectName = `${base} (${n})`; n++; } while (await dbGet(projectName).catch(() => null));
+    }
+  }
   const bundle = await sealProjectCapsule(buildBundle(projectName));
-  await dbPut(bundle);
+  try {
+    await dbPut(bundle, expectedVersion != null ? { expectedVersion } : undefined);
+  } catch (err) {
+    if (err && err.code === 'PROJECT_MULTITAB_CONFLICT') {
+      toast(t('rev.multiTabConflict').replace('{name}', projectName), 'warn');
+    }
+    throw err;
+  }
   try {
     if (typeof window._recordExport === 'function') {
       const _b = JSON.stringify(bundle);
@@ -1554,21 +1586,23 @@ async function loadProjectFromDB(name) {
   const project = await dbGet(name);
   if (!project) { toast(t('asy.applyBundle.projectNotFound'), 'bad'); return; }
   await applyBundle(project);
-  document.getElementById('projectManagerModal').remove();
+  if (typeof OrebitProjectStore !== 'undefined') OrebitProjectStore.track(name, project.latest || 0);
+  document.getElementById('projectManagerModal')?.remove();
 }
 
 async function exportProjectFromDB(name) {
   const project = await dbGet(name);
   if (!project) { toast(t('asy.applyBundle.projectNotFound'), 'bad'); return; }
   const json = JSON.stringify(project, null, 2);
-  const fname = `${name}.orebit`;
+  const safeName = String(name || 'project').trim().split(/[\\/]/).pop().replace(/\.\./g, '_') || 'project';
+  const fname = safeName.endsWith('.orebit') ? safeName : `${safeName}.orebit`;
   const _saved = await orebitSaveFile(fname, json, 'application/json');
   if (_saved && typeof toast === 'function') toast(t('asy.exportProjectFromDB.exported').replace('{name}', name), 'good');
   if (typeof window._recordExport === 'function') window._recordExport('PROJECT', 'Orebit Assay — Project Export', { filename: fname, mime: 'application/json', content: json });
 }
 
 async function deleteProjectFromDB(name) {
-  if (!await orebitConfirm(t('asy.deleteProjectFromDB.confirmDelete').replace('{name}', name))) return;
+  if (!await orebitConfirm(t('asy.deleteProjectFromDB.confirmDelete').replace('{name}', name), { destructive: true })) return;
   await dbDelete(name);
   if (_p2ProjectName === name) {
     _p2ProjectName = null;
@@ -1616,13 +1650,16 @@ async function showProjectHistoryP2(name) {
     <div style="background:var(--bg);border-radius:12px;padding:24px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
         <h2 style="margin:0;">${ICONS.clipboard} Version History — ${escapeHtml(name)}</h2>
-        <button onclick="document.getElementById('historyModalP2').remove()" style="background:none;border:none;font-size:24px;cursor:pointer;">&times;</button>
+        <button aria-label="${t('aria.close')}" onclick="document.getElementById('historyModalP2').remove()" style="background:none;border:none;font-size:24px;cursor:pointer;">&times;</button>
       </div>
       <div style="font-size:13px;color:var(--fg-mute);margin-bottom:12px;">Current: ${currentInfo} (keeps last 3 saves)</div>
       ${versionRows}
     </div>`;
   document.body.appendChild(modal);
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+  if (typeof openModalDialog === 'function') {
+    openModalDialog(modal.firstElementChild, { overlay: modal, label: 'Version History — ' + name, close: () => modal.remove() });
+  }
 }
 
 async function restoreProjectVersionP2(name, versionNum) {
@@ -1630,12 +1667,12 @@ async function restoreProjectVersionP2(name, versionNum) {
   if (!project || !project.versions) { toast(t('asy.applyBundle.projectNotFoundNoVersions'), 'bad'); return; }
   const ver = project.versions.find(v => v.version === versionNum);
   if (!ver || !ver.data) { toast(t('asy.applyBundle.versionNotFound'), 'bad'); return; }
-  if (!await orebitConfirm(t('asy.restoreProjectVersionP2.confirmRestore').replace('{n}', versionNum))) return;
+  if (!await orebitConfirm(t('asy.restoreProjectVersionP2.confirmRestore').replace('{n}', versionNum), { destructive: true })) return;
   await applyBundle(ver.data);
   const historyModal = document.getElementById('historyModalP2');
   if (historyModal) historyModal.remove();
   const pmModal = document.getElementById('projectManagerModal');
-  if (pmModal) { pmModal.remove(); openProjectManager(); }
+  if (pmModal) { const opener = pmModal.__dialogOpener; pmModal.remove(); openProjectManager(opener); }
   toast(t('asy.restoreProjectVersionP2.restored').replace('{n}', versionNum).replace('{name}', name), 'good');
 }
 
@@ -1646,15 +1683,21 @@ function importBundle() {
   input.onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (typeof OREBIT_PROJECT_MAX_BYTES === 'number' && file.size > OREBIT_PROJECT_MAX_BYTES) {
+      toast((t('asy.importBundle.invalidOrebitFile')) + 'PROJECT_TOO_LARGE', 'bad');
+      return;
+    }
+    const dsAtRead = DATA, seqAtRead = _assayUploadSeq;
     const text = await file.text();
+    if (DATA !== dsAtRead || _assayUploadSeq !== seqAtRead) return;
     try {
-      let bundle = JSON.parse(text);
+      let bundle = typeof parseProjectBundleText === 'function' ? parseProjectBundleText(text) : JSON.parse(text);
       const capsuleCheck = await validateProjectCapsule(bundle);
       if (capsuleCheck.legacy) await sealProjectCapsule(bundle, bundle?.phase1 ? 'Core' : 'Assay');
       if (bundle.phase1 && typeof _coreBundleToAssay === 'function') {
         const converted = _coreBundleToAssay(bundle);
         if (!converted) throw new Error('Core bundle has no usable assay CSV');
-        bundle = Object.assign({}, bundle, { data: converted });
+        bundle = { ...bundle, data: converted };
       }
       if (!bundle.data) throw new Error('Unsupported project bundle format');
       if (await applyBundle(bundle) !== true) return;
@@ -1670,6 +1713,7 @@ function importBundle() {
 }
 
 async function exportBundle() {
+  if (typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return;
   const projectName = _p2ProjectName || ('Assay-Export-' + new Date().toISOString().slice(0,10));
   const bundle = await sealProjectCapsule(buildBundle(projectName));
   const json = JSON.stringify(bundle, null, 2);
@@ -1683,7 +1727,8 @@ async function exportBundle() {
   const defaultName = projectName.trim().replace(/[^a-zA-Z0-9_\- ]/g, '_').replace(/\s+/g, '_') + '-Assay.orebit';
   const userInput = await promptBundleFilename(defaultName);
   if (userInput === null) return; // user cancelled
-  const fileName = userInput.trim().endsWith('.orebit') ? userInput.trim() : userInput.trim() + '.orebit';
+  const baseInput = userInput.trim().split(/[\\/]/).pop().replace(/\.\./g, '_') || defaultName;
+  const fileName = baseInput.endsWith('.orebit') ? baseInput : baseInput + '.orebit';
   downloadFile(fileName, json, 'application/json');
   toast(t('asy.exportBundle.exported').replace('{file}', fileName).replace('{size}', (json.length / 1024).toFixed(0)), 'good');
 }
@@ -1703,7 +1748,15 @@ const AutoSave = {
     clearTimeout(this._timer);
     this._timer = setTimeout(async () => {
       if (!_p2ProjectName || !DATA) return;
-      try { await dbPut(await sealProjectCapsule(buildBundle(_p2ProjectName))); } catch(e) { console.error('Auto-save failed:', e); }
+      try {
+        const expectedVersion = typeof OrebitProjectStore !== 'undefined' ? OrebitProjectStore.expected(_p2ProjectName) : null;
+        await dbPut(await sealProjectCapsule(buildBundle(_p2ProjectName)), expectedVersion != null ? { expectedVersion } : undefined);
+      } catch(e) {
+        if (e && e.code === 'PROJECT_MULTITAB_CONFLICT' && typeof toast === 'function') {
+          toast(t('rev.multiTabConflict').replace('{name}', _p2ProjectName), 'warn');
+        }
+        console.error('Auto-save failed:', e);
+      }
     }, 2000);
   }
 };
@@ -1908,8 +1961,9 @@ function showTab(n) {
   _activateTab(n);
   currentTab = n;
 
-  // Overview renders even with no data so the empty-state import CTA can show.
+  // Overview and QA/QC empty state render even before data is loaded so panels are never blank.
   if (n === 1) { safeRender(t('tab.dashboard'), () => renderAssayDashboard()); }
+  if (n === 12) { safeRender(t('tab.qaqc'), () => renderQAQC()); }
 
   if (!DATA) return;
   // NOTE: tab 2 has no render call because its panel is static markup — CSV/bundle upload,
@@ -2167,6 +2221,7 @@ function handleUpload(event) {
   // Retain the File objects, then allow the same corrected filenames to be selected again.
   event.target.value='';
   if (!files.length) return;
+  const uploadSeq = ++_assayUploadSeq;
   // File.text() is asynchronous. Stop pending work for the current dataset as
   // soon as a replacement upload starts, before reading potentially large files.
   _clearPendingDomainValidation();
@@ -2174,8 +2229,9 @@ function handleUpload(event) {
   status.innerHTML = `<div class="hint">${ICONS.clock} ${assayMsg('assay.upload.reading', {n: files.length})}</div>`;
 
   Promise.all(files.map(f => f.text().then(t => ({ name: f.name, text: t }))))
-    .then(results => processUploadedFiles(results))
+    .then(results => { if (uploadSeq !== _assayUploadSeq) return; processUploadedFiles(results); })
     .catch(err => {
+      if (uploadSeq !== _assayUploadSeq) return;
       status.innerHTML = `<div class="hint bad">${ICONS.error} ${escapeHtml(assayMsg('assay.upload.error', {message: err.message}))}</div>`;
     });
 }
@@ -2303,6 +2359,9 @@ function cancelPendingImport() {
 function _activateImport(merged, report) {
   const status = document.getElementById('uploadStatus');
   setActiveDataset(merged, {source: DATASET_SOURCE.UPLOAD, treatments: {}, projectName: null});
+  // setActiveDataset() -> _resetDatasetState() clears _lastImportReport; this report belongs to
+  // the dataset just activated, so it is the last import again (the test contract reads it).
+  window._lastImportReport = report;
   // The old inline `DATA.columns = DATA.columns || DATA.cols || DATA.headers || []`
   // block (and its `DATA.cols = DATA.columns; DATA.headers = DATA.columns;` mirrors)
   // is now redundant: createDataset() inside setActiveDataset() does the same
@@ -2354,7 +2413,7 @@ function _renderSchemaBanner() {
   if (assumed.length) {
     parts.push(`<div style="margin-top:6px;"><strong>⚠ ${escapeHtml(t('asy.unitAssumedPct'))}</strong> ${assumed.map(a => `<code>${escapeHtml(a)}</code>`).join(', ')}<div style="font-size:12px;">${escapeHtml(t('asy.unitAssumedPctHint'))}</div></div>`);
   }
-  return `<div class="hint" style="background:var(--accent-bg,#fef3c7);border-left:3px solid var(--accent,#d97706);margin-top:8px;">${parts.join('')}</div>`;
+  return `<div class="hint" style="background:var(--warn-soft);border-left:3px solid var(--warn-ink);color:var(--fg);margin-top:8px;">${parts.join('')}</div>`;
 }
 
 // ============= DATA PROVENANCE PANEL (Improvement 5) =============
@@ -2865,7 +2924,12 @@ function resetToSample() {
 
 /* ---------- Demo banner (sticky, dismissable) ---------- */
 // Sample-banner helpers are inlined from shared/ui.
-window.__isSampleData = function() { return isSampleDataset(DATA); };
+window.__isSampleData = function() {
+  // A sample that arrived through the handoff keeps its provenance: the CSV copy
+  // is no longer the sample dataset itself, so ask the handoff owner as well.
+  return isSampleDataset(DATA) ||
+    !!(window.OrebitHandoff && window.OrebitHandoff.fromSample && window.OrebitHandoff.fromSample(DATA));
+};
 
 /* ---------- Glossary + abbr() helper for tooltips ---------- */
 // Each entry carries both languages. These used to be single strings written in
@@ -2923,7 +2987,43 @@ const EDA_GLOSSARY_BILINGUAL = {
     id: 'Subset sampel yang diperlakukan sebagai satu populasi statistik untuk estimasi — biasanya satuan geologi. Mengestimasi melintasi batas domain mengaburkan kadar antar populasi yang seharusnya dipisah.' },
   NN_dist: {
     en: 'Nearest Neighbor distance — distance to the closest sample (a proxy for data spacing).',
-    id: 'Nearest Neighbor distance — jarak ke sampel terdekat (proksi spasi data).' }
+    id: 'Nearest Neighbor distance — jarak ke sampel terdekat (proksi spasi data).' },
+  histogram: {
+    en: 'Histogram — frequency distribution of assay grades showing modality, skewness, and extreme tail values.',
+    id: 'Histogram — distribusi frekuensi kadar assay untuk melihat modalitas, kemencengan (skewness), dan nilai ekor ekstrem.' },
+  QQ_plot: {
+    en: 'Quantile-Quantile plot — compares sample quantiles against normal or log-normal distributions to check normality and population mixtures.',
+    id: 'Plot Kuantil-Kuantil — membandingkan kuantil sampel terhadap distribusi normal atau log-normal untuk mengecek normalitas dan campuran populasi.' },
+  boxplot: {
+    en: 'Box plot — displays median, IQR (P25–P75), whiskers, and outliers across lithologies or domains.',
+    id: 'Box plot — menampilkan median, IQR (P25–P75), whisker, dan pencilan di setiap litologi atau domain.' },
+  CRM: {
+    en: 'Certified Reference Material (standard) — sample of known grade inserted into lab batches to check analytical accuracy/bias.',
+    id: 'Certified Reference Material (standar) — sampel dengan kadar tersertifikasi yang disisipkan ke batch lab untuk menguji akurasi/bias analisis.' },
+  blank: {
+    en: 'Barren control sample inserted after high-grade intervals to detect sample carry-over contamination in preparation or assay.',
+    id: 'Sampel kontrol tanpa kadar yang disisipkan setelah interval kadar tinggi untuk mendeteksi kontaminasi bawaan saat preparasi atau assay.' },
+  duplicate: {
+    en: 'Field, coarse crush, or pulp repeat sample used to measure sampling and analytical precision (HARD / RPD).',
+    id: 'Sampel pengulangan lapangan, crush kasar, atau pulp untuk mengukur presisi pengambilan sampel dan analisis (HARD / RPD).' },
+  HARD: {
+    en: 'Half Absolute Relative Difference — QA/QC pair precision metric: |A − B| / (A + B). Field duplicates typically target ≤20–30%.',
+    id: 'Half Absolute Relative Difference — metrik presisi pasangan QA/QC: |A − B| / (A + B). Duplikat lapangan umumnya ditargetkan ≤20–30%.' },
+  lithology: {
+    en: 'Logged rock or weathering unit (e.g. limonite, saprolite, bedrock) governing metallurgical and grade continuity.',
+    id: 'Unit batuan atau zona pelapukan hasil logging (mis. limonit, saprolit, batuan dasar) yang mengontrol kontinuitas kadar dan metalurgi.' },
+  compositing_length: {
+    en: 'Target uniform interval length (typically 1–2 m or bench height) so downstream variography and estimation receive equal support.',
+    id: 'Panjang interval seragam target (umumnya 1–2 m atau tinggi jenjang) agar variografi dan estimasi berikutnya memiliki support yang setara.' },
+  KMeans: {
+    en: 'Automated unsupervised clustering on grade + lithology indicators to propose candidate statistical domains for geologist review.',
+    id: 'Pengelompokan otomatis pada kadar + indikator litologi untuk mengusulkan kandidat domain statistik sebelum ditinjau geologis.' },
+  Pearson_Spearman: {
+    en: 'Pearson r measures linear correlation; Spearman ρ measures monotonic rank correlation (robust to grade outliers).',
+    id: 'Pearson r mengukur korelasi linear; Spearman ρ mengukur korelasi peringkat monotonik (tahan terhadap outlier kadar).' },
+  contact_analysis: {
+    en: 'Compares average grades versus distance to a geological boundary to judge whether domain boundaries are hard or soft.',
+    id: 'Membandingkan rata-rata kadar terhadap jarak ke batas geologi untuk menilai apakah batas domain bersifat tegas (hard) atau gradasional (soft).' }
 };
 // Flattened view in the active language, rebuilt whenever the language changes.
 function _buildGlossary() {
@@ -3459,7 +3559,7 @@ function nextPage() {
 }
 function exportTableCSV() {
   const rows = getFilteredRows();
-  const lines = [DATA.columns.join(',')];
+  const lines = [DATA.columns.map(csvHeaderCell).join(',')];
   rows.forEach(r => lines.push(r.map(v => csvSafeCell(v)).join(',')));
   const today = new Date().toISOString().split('T')[0];
   // See Core.html's addCSVWatermark for why this is no longer a TODO: build-ID
@@ -3853,21 +3953,52 @@ function _assayHoleRows(rows, holeIndex) {
 
 function runValidationChecks() {
   const checks = [];
-  const grouped = _assayHoleRows(DATA.rows, colIdx('hole_id'));
+  const rows = DATA.rows, n = rows.length;
+  const hi = colIdx('hole_id'), fi = colIdx('from_m'), ti = colIdx('to_m');
+  const li = colIdx('lithology'), mi = colIdx('midx'), myi = colIdx('midy');
+  const primaryCol = primaryElement();
+  const pi = primaryCol ? colIdx(primaryCol) : -1;
+  const grouped = _assayHoleRows(rows, hi);
   const holes = grouped.holes.filter(Boolean);
 
+  let missHole = 0, missFrom = 0, missTo = 0, missPrimary = 0, missLitho = 0;
+  const seenKey = new Set();
+  let duplicates = 0;
+  let hasX = false, hasY = false, xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+  const checkXY = mi >= 0 && myi >= 0;
+
+  for (let rIdx = 0; rIdx < n; rIdx++) {
+    const r = rows[rIdx];
+    const hv = hi >= 0 ? r[hi] : undefined;
+    const fv = fi >= 0 ? r[fi] : undefined;
+    const tv = ti >= 0 ? r[ti] : undefined;
+    if (hi >= 0 && (hv === null || hv === undefined || hv === '')) missHole++;
+    if (fi >= 0 && (fv === null || fv === undefined || fv === '')) missFrom++;
+    if (ti >= 0 && (tv === null || tv === undefined || tv === '')) missTo++;
+    if (pi >= 0) {
+      const pv = r[pi];
+      if (pv === null || pv === undefined || isNaN(parseFloat(pv))) missPrimary++;
+    }
+    if (li >= 0 && !r[li]) missLitho++;
+    const k = `${hv}|${fv}|${tv}`;
+    if (seenKey.has(k)) duplicates++;
+    else seenKey.add(k);
+    if (checkXY) {
+      const vx = r[mi], vy = r[myi];
+      if (typeof vx === 'number') { hasX = true; if (vx < xMin) xMin = vx; if (vx > xMax) xMax = vx; }
+      if (typeof vy === 'number') { hasY = true; if (vy < yMin) yMin = vy; if (vy > yMax) yMax = vy; }
+    }
+  }
+
   // Critical fields completeness
-  const critical = ['hole_id','from_m','to_m'];
-  critical.forEach(f => {
-    const i = colIdx(f);
+  [['hole_id', hi, missHole], ['from_m', fi, missFrom], ['to_m', ti, missTo]].forEach(([f, i, missing]) => {
     if (i < 0) {
       checks.push({ name: `Field <code>${f}</code>`, value: 'absent', detail: 'Required field missing from dataset', severity: 'fail' });
     } else {
-      const missing = DATA.rows.filter(r => r[i] === null || r[i] === undefined || r[i] === '').length;
-      const pct = ((1 - missing/DATA.rows.length) * 100).toFixed(1);
+      const pct = ((1 - missing / n) * 100).toFixed(1);
       checks.push({
         name: `Completeness <code>${f}</code>`,
-        value: `${pct}% (${DATA.rows.length - missing}/${DATA.rows.length})`,
+        value: `${pct}% (${n - missing}/${n})`,
         detail: missing === 0 ? 'No missing values' : `${missing} rows have missing ${f}`,
         severity: missing === 0 ? 'pass' : 'fail'
       });
@@ -3875,26 +4006,21 @@ function runValidationChecks() {
   });
 
   // Primary commodity
-  const primaryCol = primaryElement();
   if (primaryCol) {
-    const i = colIdx(primaryCol);
-    const missing = DATA.rows.filter(r => r[i] === null || r[i] === undefined || isNaN(parseFloat(r[i]))).length;
-    const pct = ((1 - missing/DATA.rows.length) * 100).toFixed(1);
+    const pct = ((1 - missPrimary / n) * 100).toFixed(1);
     checks.push({
       name: `Primary commodity <code>${primaryCol}</code>`,
       value: `${pct}% complete`,
-      detail: missing === 0 ? 'All assays present' : `${missing} samples missing assay value`,
-      severity: missing === 0 ? 'pass' : (missing/DATA.rows.length < 0.05 ? 'warn' : 'fail')
+      detail: missPrimary === 0 ? 'All assays present' : `${missPrimary} samples missing assay value`,
+      severity: missPrimary === 0 ? 'pass' : (missPrimary / n < 0.05 ? 'warn' : 'fail')
     });
   } else {
     checks.push({ name: 'Primary commodity', value: 'none', detail: 'No assay column found (au/cu/ni/ag)', severity: 'fail' });
   }
 
   // Lithology
-  if (colIdx('lithology') >= 0) {
-    const i = colIdx('lithology');
-    const missing = DATA.rows.filter(r => !r[i]).length;
-    const pct = ((1 - missing/DATA.rows.length) * 100).toFixed(1);
+  if (li >= 0) {
+    const pct = ((1 - missLitho / n) * 100).toFixed(1);
     checks.push({
       name: 'Lithology coverage',
       value: `${pct}% logged`,
@@ -3906,13 +4032,6 @@ function runValidationChecks() {
   }
 
   // Duplicate intervals
-  const seenKey = new Map();
-  let duplicates = 0;
-  DATA.rows.forEach((r,idx) => {
-    const k = `${r[colIdx('hole_id')]}|${r[colIdx('from_m')]}|${r[colIdx('to_m')]}`;
-    if (seenKey.has(k)) duplicates++;
-    else seenKey.set(k, idx);
-  });
   checks.push({
     name: 'Duplicate intervals',
     value: duplicates === 0 ? '0 duplicates' : `${duplicates} dup found`,
@@ -3921,19 +4040,21 @@ function runValidationChecks() {
   });
 
   // Gaps & overlaps
-  const fi = colIdx('from_m'), ti = colIdx('to_m');
   let gaps = 0, overlaps = 0, invertedDepths = 0;
-  holes.forEach(h => {
-    const intervals = (grouped.byHole.get(h) || []).map(r => ({ from: r[fi], to: r[ti] })).sort((a,b) => a.from - b.from);
+  for (let hIdx = 0; hIdx < holes.length; hIdx++) {
+    const holeRows = grouped.byHole.get(holes[hIdx]) || [];
+    const intervals = new Array(holeRows.length);
+    for (let k = 0; k < holeRows.length; k++) intervals[k] = { from: holeRows[k][fi], to: holeRows[k][ti] };
+    intervals.sort((a, b) => a.from - b.from);
     for (let k = 0; k < intervals.length; k++) {
       if (intervals[k].to <= intervals[k].from) invertedDepths++;
       if (k > 0) {
-        const gap = intervals[k].from - intervals[k-1].to;
+        const gap = intervals[k].from - intervals[k - 1].to;
         if (gap > 0.5) gaps++;
         if (gap < -0.01) overlaps++;
       }
     }
-  });
+  }
   checks.push({
     name: 'Depth gaps (>0.5m)',
     value: `${gaps} gaps`,
@@ -3954,19 +4075,15 @@ function runValidationChecks() {
   });
 
   // Spatial extent
-  if (colIdx('midx') >= 0 && colIdx('midy') >= 0) {
-    const xs = DATA.rows.map(r => r[colIdx('midx')]).filter(v => typeof v === 'number');
-    const ys = DATA.rows.map(r => r[colIdx('midy')]).filter(v => typeof v === 'number');
-    if (xs.length && ys.length) {
-      const xRange = (xs.reduce((a,b) => Math.max(a,b), -Infinity) - xs.reduce((a,b) => Math.min(a,b), Infinity)).toFixed(0);
-      const yRange = (ys.reduce((a,b) => Math.max(a,b), -Infinity) - ys.reduce((a,b) => Math.min(a,b), Infinity)).toFixed(0);
-      checks.push({
-        name: 'Spatial extent',
-        value: `X: ${xRange}m × Y: ${yRange}m`,
-        detail: `${holes.length} holes covering area`,
-        severity: 'pass'
-      });
-    }
+  if (checkXY && hasX && hasY) {
+    const xRange = (xMax - xMin).toFixed(0);
+    const yRange = (yMax - yMin).toFixed(0);
+    checks.push({
+      name: 'Spatial extent',
+      value: `X: ${xRange}m × Y: ${yRange}m`,
+      detail: `${holes.length} holes covering area`,
+      severity: 'pass'
+    });
   }
 
   // Hole count
@@ -4384,9 +4501,9 @@ function renderBivariate() {
       <h3>${t('asy.bv.mkRatio')}</h3>
       <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('asy.bv.mkRatioShort')}</p>
       <div class="row-controls" style="gap:8px;align-items:center;flex-wrap:wrap;">
-        <select id="ratioNum">${cols.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(plotLabel(c.label))}</option>`).join('')}</select>
+        <select id="ratioNum" aria-label="Numerator element">${cols.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(plotLabel(c.label))}</option>`).join('')}</select>
         <span style="font-size:14px;">/</span>
-        <select id="ratioDen">${cols.map((c, k) => `<option value="${escapeHtml(c.name)}" ${k === 1 ? 'selected' : ''}>${escapeHtml(plotLabel(c.label))}</option>`).join('')}</select>
+        <select id="ratioDen" aria-label="Denominator element">${cols.map((c, k) => `<option value="${escapeHtml(c.name)}" ${k === 1 ? 'selected' : ''}>${escapeHtml(plotLabel(c.label))}</option>`).join('')}</select>
         <button class="btn small" onclick="createRatioColumn(document.getElementById('ratioNum').value, document.getElementById('ratioDen').value)">${t('asy.bv.ratioCreate')}</button>
       </div>
       <details style="margin-top:6px;">
@@ -5260,8 +5377,9 @@ function _refreshDomainScopeSelectors() {
 
 function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, cacheResult = true) {
   if (!DATA) return null;
-  const fi = colIdx('from_m'), ti = colIdx('to_m'), li = colIdx('lithology'), di = colIdx('domain');
+  const hi = colIdx('hole_id'), fi = colIdx('from_m'), ti = colIdx('to_m'), li = colIdx('lithology'), di = colIdx('domain');
   const elemCols = availableElements();
+  const elemIndices = elemCols.map(e => colIdx(e));
   // D11: length-weighted density, same overlap-weighting as elemCols below, so a
   // measured SG/density column (COL_ALIASES.density) reaches Resource's tonnage
   // instead of being silently dropped at the composite step. densIdx < 0 (no
@@ -5271,8 +5389,9 @@ function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, 
 
   const composites = [];
   const sourceIndexByRow = new WeakMap();
-  DATA.rows.forEach((row,index)=>sourceIndexByRow.set(row,index));
-  const grouped = _assayHoleRows(DATA.rows, colIdx('hole_id'));
+  const allRows = DATA.rows;
+  for (let index = 0; index < allRows.length; index++) sourceIndexByRow.set(allRows[index], index);
+  const grouped = _assayHoleRows(allRows, hi);
   const holes = grouped.holes;
   let droppedTailLength = 0, gapLength = 0, overlapCount = 0;
   // I1 (docs/PLAN-domain-aware-dan-dokumentasi.md): a hole whose only raw
@@ -5285,31 +5404,20 @@ function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, 
   // zero *raw* intervals in range and a hole whose only interval was too
   // short are both caught the same way.
   const holesWithComposites = new Set();
-  holes.forEach(h => {
-    const intervals = (grouped.byHole.get(h) || [])
-      .filter(r => typeof r[fi] === 'number' && typeof r[ti] === 'number')
-      .sort((a,b) => a[fi] - b[fi]);
-    if (!intervals.length) return;
+  const nElems = elemCols.length;
+  const elemSums = new Float64Array(nElems);
+  const elemWeights = new Float64Array(nElems);
+  for (let hIdx = 0; hIdx < holes.length; hIdx++) {
+    const h = holes[hIdx];
+    const rawHole = grouped.byHole.get(h) || [];
+    const intervals = [];
+    for (let k = 0; k < rawHole.length; k++) {
+      const r = rawHole[k];
+      if (typeof r[fi] === 'number' && typeof r[ti] === 'number') intervals.push(r);
+    }
+    if (!intervals.length) continue;
+    intervals.sort((a, b) => a[fi] - b[fi]);
 
-    // T7: with breakAtLitho, the compositing grid restarts at every
-    // lithology change instead of running once from the first to the last
-    // raw interval -- a composite window is then never able to straddle a
-    // contact and blend two rock types under one litho_dominant label. Runs
-    // are joined purely by lithology match, NOT by depth adjacency: a small
-    // gap between two intervals of the SAME unit stays one run (gaps inside
-    // a run just show up as low coverage in whatever window they fall into,
-    // same as always -- see T4), only an actual lithology CHANGE splits it.
-    //
-    // B3 (docs/PLAN-domain-aware-dan-dokumentasi.md, I2): domain breaking
-    // works the same way, but is UNCONDITIONAL whenever a domain column
-    // exists -- not gated behind breakAtLitho's checkbox. Measured before
-    // this fix: 14 of 384 composites straddled a domain contact and carried
-    // 3.000 m into Resource under whichever domain happened to sit at the
-    // composite's MIDPOINT, silently mislabelling the other side. Domain is
-    // the unit Resource actually estimates; blending two domains into one
-    // composite is a correctness defect, not a style choice the way
-    // litho-blending arguably is. A segment breaks at EITHER an active
-    // lithology change OR any domain change.
     let segments;
     const breakAtDomain = di >= 0;
     if ((breakAtLitho && li >= 0) || breakAtDomain) {
@@ -5334,58 +5442,63 @@ function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, 
       segments = [{ from: intervals[0][fi], to: intervals[intervals.length - 1][ti] }];
     }
 
-    segments.forEach(seg => {
+    let minActive = 0, prevMaxDepth = -Infinity;
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+    const seg = segments[sIdx];
+    if (seg.from < prevMaxDepth) minActive = 0;
     const maxDepth = seg.to;
+    prevMaxDepth = maxDepth;
     let cFrom = seg.from;
     while (cFrom < maxDepth) {
       const cTo = Math.min(cFrom + length, maxDepth);
       const cLen = cTo - cFrom;
-      // Length-weighted average for each element. Computed BEFORE the
-      // minLength gate below (not after, as it used to be) so a discarded
-      // tail's real sampled content is known and can be reported instead of
-      // vanishing with no trace -- see droppedTailLength.
-      const sums = {}, weights = {};
+      while (minActive < intervals.length && intervals[minActive][ti] <= cFrom) minActive++;
+      elemSums.fill(0);
+      elemWeights.fill(0);
       let densSum = 0, densWeight = 0, sgSum = 0, sgWeight = 0;
-      const lithoTally = {};
-      // B3: domain tally, same length-weighted-overlap method as lithology.
-      // With domain-breaking now unconditional above, a composite spanning
-      // more than one raw domain value should not occur when a domain column
-      // exists -- this tally is the honest measurement that proves it,
-      // rather than an assumption.
-      const domainTally = {};
-      // P4.04: retain every raw parent and its actual overlap with this window.
-      // This is provenance, not a new assay observation; the parent grade remains
-      // attached to its stable source row and its contribution is length-weighted.
-      const parentContributions = new Map();
-      // totalWeight = raw-interval length in the window (overlap detection);
-      // informedWeight = the part of it that was actually assayed (at least one
-      // numeric grade). Coverage used to count totalWeight, so a window inside
-      // a long unassayed interval -- 61 % of the Babbitt core was never
-      // assayed -- reported coverage 1.0 with every grade blank. 2026-09-25.
+      let lithoTally = null, lithoFirstKey = null, lithoFirstVal = 0;
+      let domainTally = null, domainFirstKey = null, domainFirstVal = 0;
+      let firstParent = null, parentContributions = null;
       let totalWeight = 0, informedWeight = 0;
-      intervals.forEach(r => {
+      for (let j = minActive; j < intervals.length; j++) {
+        const r = intervals[j];
         const f = r[fi], t = r[ti];
-        if (t <= cFrom || f >= cTo) return;
+        if (f >= cTo) break;
+        if (t <= cFrom) continue;
         const overlap = Math.min(t, cTo) - Math.max(f, cFrom);
-        if (overlap <= 0) return;
+        if (overlap <= 0) continue;
         totalWeight += overlap;
-        const sourceIndex=sourceIndexByRow.get(r);
-        const parentObservationId=['assay',sourceIndex,String(r[colIdx('hole_id')]),String(r[fi]),String(r[ti])].join(':');
-        let contribution=parentContributions.get(parentObservationId);
-        if(!contribution){contribution={parentObservationId,supportLength:0,elements:{}};parentContributions.set(parentObservationId,contribution);}
-        contribution.supportLength+=overlap;
+        const sourceIndex = sourceIndexByRow.get(r);
+        const parentObservationId = `assay:${sourceIndex}:${r[hi]}:${f}:${t}`;
+        let contribution;
+        if (firstParent === null) {
+          firstParent = { parentObservationId, supportLength: 0, elements: {} };
+          contribution = firstParent;
+        } else if (!parentContributions && firstParent.parentObservationId === parentObservationId) {
+          contribution = firstParent;
+        } else {
+          if (!parentContributions) {
+            parentContributions = new Map();
+            parentContributions.set(firstParent.parentObservationId, firstParent);
+          }
+          contribution = parentContributions.get(parentObservationId);
+          if (!contribution) { contribution = { parentObservationId, supportLength: 0, elements: {} }; parentContributions.set(parentObservationId, contribution); }
+        }
+        contribution.supportLength += overlap;
         let assayed = false;
-        elemCols.forEach(e => {
-          const v = r[colIdx(e)];
+        for (let ei = 0; ei < nElems; ei++) {
+          const v = r[elemIndices[ei]];
           if (typeof v === 'number') {
-            sums[e] = (sums[e] || 0) + v * overlap;
-            weights[e] = (weights[e] || 0) + overlap;
-            if(!contribution.elements[e])contribution.elements[e]={supportLength:0,weightedValue:0};
-            contribution.elements[e].supportLength+=overlap;
-            contribution.elements[e].weightedValue+=v*overlap;
+            elemSums[ei] += v * overlap;
+            elemWeights[ei] += overlap;
+            const e = elemCols[ei];
+            let ce = contribution.elements[e];
+            if (!ce) { ce = { supportLength: 0, weightedValue: 0 }; contribution.elements[e] = ce; }
+            ce.supportLength += overlap;
+            ce.weightedValue += v * overlap;
             assayed = true;
           }
-        });
+        }
         if (assayed) informedWeight += overlap;
         if (densIdx >= 0) {
           const dv = r[densIdx];
@@ -5393,68 +5506,96 @@ function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, 
         }
         if (sgIdx >= 0 && typeof r[sgIdx] === 'number') { sgSum += r[sgIdx] * overlap; sgWeight += overlap; }
         if (li >= 0 && r[li]) {
-          const lk = r[li];
-          lithoTally[lk] = (lithoTally[lk] || 0) + overlap;
+          const lk = String(r[li]);
+          if (lithoFirstKey === null) { lithoFirstKey = lk; lithoFirstVal = overlap; }
+          else if (!lithoTally && lithoFirstKey === lk) { lithoFirstVal += overlap; }
+          else {
+            if (!lithoTally) { lithoTally = Object.create(null); lithoTally[lithoFirstKey] = lithoFirstVal; }
+            lithoTally[lk] = (lithoTally[lk] || 0) + overlap;
+          }
         }
         if (di >= 0 && r[di] != null && r[di] !== '') {
-          const dk = r[di];
-          domainTally[dk] = (domainTally[dk] || 0) + overlap;
+          const dk = String(r[di]);
+          if (domainFirstKey === null) { domainFirstKey = dk; domainFirstVal = overlap; }
+          else if (!domainTally && domainFirstKey === dk) { domainFirstVal += overlap; }
+          else {
+            if (!domainTally) { domainTally = Object.create(null); domainTally[domainFirstKey] = domainFirstVal; }
+            domainTally[dk] = (domainTally[dk] || 0) + overlap;
+          }
         }
-      });
+      }
       if (cLen < minLength) {
-        // Real sampled material inside a too-short tail is discarded here.
-        // Report what was actually lost (totalWeight), not the window's
-        // nominal width -- a mostly-empty tail isn't "lost data" the same
-        // way a fully-sampled one is.
         droppedTailLength += informedWeight;
         cFrom = cTo;
         continue;
       }
       if (totalWeight > 0) {
-        const dominantLitho = Object.keys(lithoTally).sort((a,b) => lithoTally[b]-lithoTally[a])[0] || null;
-        // B3: dominant domain, alongside dominant lithology -- domain-breaking
-        // above makes this ordinarily unanimous (one value at 100% weight)
-        // when a domain column exists; the tally-and-sort still resolves it
-        // honestly for the one case breaking cannot cover (a domain-less
-        // gap inside an otherwise domain-tagged interval run).
-        const dominantDomain = Object.keys(domainTally).sort((a,b) => domainTally[b]-domainTally[a])[0] || null;
-        // Overlapping raw intervals (a data error, not expected in valid
-        // drillhole exports) would make totalWeight exceed cLen. Flag it
-        // rather than silently clamping coverage to a falsely-reassuring 1.
+        const dominantLitho = (lithoTally
+          ? Object.keys(lithoTally).sort((a, b) => lithoTally[b] - lithoTally[a])[0]
+          : lithoFirstKey) || null;
+        const dominantDomain = (domainTally
+          ? Object.keys(domainTally).sort((a, b) => domainTally[b] - domainTally[a])[0]
+          : domainFirstKey) || null;
         const overlap = totalWeight > cLen + 1e-6;
         if (overlap) overlapCount++;
+        const elemSupport = {};
+        for (let ei = 0; ei < nElems; ei++) {
+          if (elemWeights[ei]) elemSupport[elemCols[ei]] = elemWeights[ei];
+        }
         const comp = {
           hole_id: h, comp_from: +cFrom.toFixed(3), comp_to: +cTo.toFixed(3), comp_length: +cLen.toFixed(3), litho_dominant: dominantLitho,
           domain_dominant: dominantDomain,
           informed_length: +informedWeight.toFixed(3), coverage: +(informedWeight / cLen).toFixed(3), overlap,
         };
-        comp._elementSupport = {...weights}; // per-element informed support; not all grades cover the same intervals
-        const contributions=[...parentContributions.values()].map(parent=>({
-          parentObservationId:parent.parentObservationId,supportLength:+parent.supportLength.toFixed(6),
-          elements:Object.fromEntries(Object.entries(parent.elements).map(([name,value])=>[name,{supportLength:+value.supportLength.toFixed(6),
-            weightedValue:+value.weightedValue.toFixed(10),mean:value.supportLength?+(value.weightedValue/value.supportLength).toFixed(10):null}]))
-        }));
-        comp.parent_support_m=+contributions.reduce((sum,parent)=>sum+parent.supportLength,0).toFixed(6);
-        comp.parent_observation_ids=JSON.stringify(contributions.map(parent=>parent.parentObservationId));
-        comp.parent_contributions=JSON.stringify(contributions);
-        elemCols.forEach(e => {
-          comp[e + '_comp'] = weights[e] ? +(sums[e]/weights[e]).toFixed(4) : null;
-        });
+        comp._elementSupport = elemSupport;
+        const formatParent = parent => {
+          const supportLength = +parent.supportLength.toFixed(6);
+          const elemsOut = {};
+          const elemKeys = Object.keys(parent.elements);
+          for (let ek = 0; ek < elemKeys.length; ek++) {
+            const name = elemKeys[ek], val = parent.elements[name];
+            elemsOut[name] = {
+              supportLength: +val.supportLength.toFixed(6),
+              weightedValue: +val.weightedValue.toFixed(10),
+              mean: val.supportLength ? +(val.weightedValue / val.supportLength).toFixed(10) : null
+            };
+          }
+          return { parentObservationId: parent.parentObservationId, supportLength, elements: elemsOut };
+        };
+        const contributions = [];
+        const contribIds = [];
+        let parentSupportSum = 0;
+        if (parentContributions) {
+          for (const parent of parentContributions.values()) {
+            const fp = formatParent(parent);
+            parentSupportSum += fp.supportLength;
+            contribIds.push(fp.parentObservationId);
+            contributions.push(fp);
+          }
+        } else if (firstParent) {
+          const fp = formatParent(firstParent);
+          parentSupportSum = fp.supportLength;
+          contribIds.push(fp.parentObservationId);
+          contributions.push(fp);
+        }
+        comp.parent_support_m = +parentSupportSum.toFixed(6);
+        comp.parent_observation_ids = JSON.stringify(contribIds);
+        comp.parent_contributions = JSON.stringify(contributions);
+        for (let ei = 0; ei < nElems; ei++) {
+          const w = elemWeights[ei];
+          comp[elemCols[ei] + '_comp'] = w ? +(elemSums[ei] / w).toFixed(4) : null;
+        }
         if (densIdx >= 0) comp.density_comp = densWeight ? +(densSum / densWeight).toFixed(4) : null;
         if (sgIdx >= 0) comp.specific_gravity_comp = sgWeight ? +(sgSum / sgWeight).toFixed(4) : null;
         composites.push(comp);
         holesWithComposites.add(h);
       } else {
-        // Genuine gap: no raw interval covers this depth range at all --
-        // not "discarded" data, since nothing was ever sampled here, but a
-        // reader assuming continuous collar-to-EOH coverage from the
-        // composite table alone has no way to see it otherwise.
         gapLength += cLen;
       }
       cFrom = cTo;
     }
-    });
-  });
+    }
+  }
   // Any hole present in the input that produced NOT ONE composite row --
   // whether because its only interval(s) were too short (see minLength
   // above) or because it never had a valid from/to at all. Both are the same
@@ -5670,23 +5811,16 @@ function renderCompositing() {
   document.getElementById('cmp').innerHTML = `
     <div class="card">
       <h3>${t('asy.renderCompositing.compositingParameters')}</h3>
+      <div class="row-controls" style="margin-bottom:8px;">
+        <button id="compRecomputeBtn" class="btn secondary" onclick="renderCompositing();renderCompositeSensitivity()">${t('asy.renderCompositing.reCompute')}</button>
+        <span style="font-size:12px;color:var(--fg-mute);">${t('asy.renderCompositing.medianRawInterval')}: <strong>${medianRawLen.toFixed(2)}m</strong> · ${rawLengths.length} ${t('asy.renderCompositing.intervals')}${breakAtLitho ? ` · ${t('asy.cmp.breakAtLithoActiveNote').replace('{n}', composites.length.toLocaleString('en-US'))}` : ''}</span>
+      </div>
       <details id="assayCompositeOptions" data-workflow-options><summary>${t('flow.options')} · ${compositeLen}m</summary>
       <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('asy.cmp.previewNature')}</p>
       <div class="row-controls">
-        <label>${t('asy.renderCompositing.lengthM')}: <input type="number" id="compLength" value="${compositeLen}" step="0.5" min="0.5" max="10" onchange="renderCompositing()"></label>
-        <label title="${hasLitho ? '' : t('asy.cmp.breakAtLithoNoColumn')}"><input type="checkbox" id="compBreakLitho" ${breakAtLitho ? 'checked' : ''} ${hasLitho ? '' : 'disabled'} onchange="renderCompositing()"> ${t('asy.cmp.breakAtLitho')}</label>
-        <button class="btn secondary" onclick="renderCompositing()">${t('asy.renderCompositing.reCompute')}</button>
+        <label>${t('asy.renderCompositing.lengthM')}: <input type="number" id="compLength" value="${compositeLen}" step="0.5" min="0.5" max="10" onchange="renderCompositing();renderCompositeSensitivity()"></label>
+        <label title="${hasLitho ? '' : t('asy.cmp.breakAtLithoNoColumn')}"><input type="checkbox" id="compBreakLitho" ${breakAtLitho ? 'checked' : ''} ${hasLitho ? '' : 'disabled'} onchange="renderCompositing();renderCompositeSensitivity()"> ${t('asy.cmp.breakAtLitho')}</label>
         </div></details>
-      <div class="row-controls">
-        <button class="btn secondary" onclick="exportComposites()">${ICONS.download} ${t('asy.renderCompositing.exportCompositeCsv')}</button>
-        ${OrebitHandoff.available() ? `<button class="btn" data-handoff="Resource" onclick="sendResourceHandoff()" title="${escapeHtml(t('handoff.toResourceTitle'))}">${t('handoff.toResource')}</button>` : ''}
-      </div>
-      <div class="hint" style="margin-top:10px;"><strong>${t('asy.prep.boundaryTitle')}</strong><br>${t('asy.prep.boundaryHint')}
-        <div style="margin-top:7px"><button class="btn secondary" onclick="previewReviewedBoundaryPreparation()">${t('asy.prep.boundaryAction')}</button>
-          <button class="btn" onclick="exportReviewedBoundaryComposites()">${t('asy.prep.boundaryExport')}</button></div>
-        <div id="assayBoundaryPrepStatus" role="status" aria-live="polite" style="margin-top:6px;"></div>
-      </div>
-      <p style="font-size:12px;color:var(--fg-mute);margin-top:8px;">${t('asy.renderCompositing.medianRawInterval')}: <strong>${medianRawLen.toFixed(2)}m</strong> · ${rawLengths.length} ${t('asy.renderCompositing.intervals')}${breakAtLitho ? ` · ${t('asy.cmp.breakAtLithoActiveNote').replace('{n}', composites.length.toLocaleString('en-US'))}` : ''}</p>
       ${advisory}
       ${coverageHtml}
     </div>
@@ -5704,6 +5838,19 @@ function renderCompositing() {
         <tr><td>SD</td><td>${sR.sd.toFixed(3)}</td><td>${sC.sd.toFixed(3)}</td><td>${((sC.sd-sR.sd)/sR.sd*100).toFixed(1)}%</td></tr>
         <tr><td>CV</td><td>${sR.cv.toFixed(2)}</td><td>${sC.cv.toFixed(2)} ${cvVerdict}</td><td>${(cvDelta*100).toFixed(1)}%</td></tr>
       </table>
+    </div>
+    <div id="compositeSensitivity"></div>
+    <div class="card" id="cmpFooter">
+      <div class="row-controls">
+        <button class="btn secondary" onclick="exportComposites()">${ICONS.download} ${t('asy.renderCompositing.exportCompositeCsv')}</button>
+        <button class="btn secondary" onclick="exportCompositeCSV()">${t('asy.dm.compositeCsv')}</button>
+        ${OrebitHandoff.available() ? `<button class="btn" data-handoff="Resource" onclick="sendResourceHandoff()" title="${escapeHtml(t('handoff.toResourceTitle'))}">${t('handoff.toResource')}</button>` : ''}
+      </div>
+      <div class="hint" style="margin-top:10px;"><strong>${t('asy.prep.boundaryTitle')}</strong><br>${t('asy.prep.boundaryHint')}
+        <div style="margin-top:7px"><button class="btn secondary" onclick="previewReviewedBoundaryPreparation()">${t('asy.prep.boundaryAction')}</button>
+          <button class="btn" onclick="exportReviewedBoundaryComposites()">${t('asy.prep.boundaryExport')}</button></div>
+        <div id="assayBoundaryPrepStatus" role="status" aria-live="polite" style="margin-top:6px;"></div>
+      </div>
     </div>`;
 
   // Histogram comparison
@@ -5773,6 +5920,7 @@ async function buildReviewedBoundaryMasterFile(opts){
     return {name:filename,text:metadata+'\n'+out.join('\n'),result,isCurrent:current};
 }
 async function exportReviewedBoundaryComposites(opts){
+  if (!opts?._allowStale && typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return false;
   const mount=document.getElementById('assayBoundaryPrepStatus');
   try{
     const file=await buildReviewedBoundaryMasterFile(opts);
@@ -5784,6 +5932,7 @@ async function exportReviewedBoundaryComposites(opts){
 }
 async function sendResourceHandoff(quiet,sameWindow,panel){
   if(!DATA?.rows?.length)return false;
+  if (quiet !== true && typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return false;
   if(typeof OrebitRevision!=='undefined')OrebitRevision.register('Resource',()=>sendResourceHandoff(true));
   const dataset=DATA,geology=OrebitHandoff.domain(),key=_assayHandoffSourceKey(),reviewKey=JSON.stringify(window.OrebitAssayWorkflow?.serialise().estimationSpec);
   let pendingWindow;
@@ -5792,7 +5941,7 @@ async function sendResourceHandoff(quiet,sameWindow,panel){
     const spec=window.OrebitAssayWorkflow?.serialise().estimationSpec;
     // A stale/invalid approved review must block, never silently fall back to
     // the wider legacy population. No review retains the screening export.
-    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(exportMasterForEstimation);
+    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(()=>exportMasterForEstimation({_allowStale:true}));
     if(!file)throw Error('HANDOFF_EXPORT_UNAVAILABLE');
     const current=()=>DATA===dataset&&OrebitHandoff.domain()===geology&&_assayHandoffSourceKey()===key&&JSON.stringify(OrebitAssayWorkflow.serialise().estimationSpec)===reviewKey;
     if(!current())throw Error('HANDOFF_SOURCE_CHANGED');
@@ -5809,12 +5958,13 @@ async function sendResourceHandoff(quiet,sameWindow,panel){
   }
 }
 
-function exportComposites() {
+function exportComposites(opts) {
+  if (!opts?._allowStale && typeof OrebitRevision !== 'undefined' && !OrebitRevision.guardSyncExport(() => exportComposites({ ...(opts || {}), _allowStale: true }))) return;
   // Recalculate against the current data/settings, just as the master export does.
   computeComposites(_reportCompositeLength(), 0.5, _compBreakAtLitho());
   if (!_compositeCache) return;
   const cols = Object.keys(_compositeCache.composites[0] || {}).filter(k=>!k.startsWith('_'));
-  const lines = [cols.join(',')];
+  const lines = [cols.map(csvHeaderCell).join(',')];
   _compositeCache.composites.forEach(c => lines.push(cols.map(k => csvSafeCell(c[k] ?? '')).join(',')));
   const c = _compositeCache;
   let header = `# Generated by Orebit GeoSuite ${window.OREBIT_VERSION} · ${new Date().toISOString().replace('T',' ').slice(0,19)} · orebit.id\n# https://orebit.id\n#\n` + _treatmentCsvHeader();
@@ -5986,6 +6136,18 @@ function percentile(sorted, p) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
+function _statsMeanCv(values) {
+  const n = values.length;
+  if (!n) return null;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += values[i];
+  const mean = sum / n;
+  let sq = 0;
+  for (let i = 0; i < n; i++) { const d = values[i] - mean; sq += d * d; }
+  const sd = Math.sqrt(sq / n);
+  return { n, mean, sd, cv: mean ? sd / mean : 0 };
+}
+
 function statsSummary(values) {
   const sorted = [...values].sort((a,b) => a-b);
   const n = sorted.length;
@@ -6018,6 +6180,7 @@ function detectLowEndPileup(vals) {
 
 function renderStats() {
   if (!DATA) return;
+  const transformOptionsOpen = document.getElementById('assayTransformOptions')?.open === true;
   const elems = availableElements();
   if (!elems.length) {
     document.getElementById('st').innerHTML = '<div class="hint warn">No assay column found.</div>';
@@ -6052,9 +6215,9 @@ function renderStats() {
     const isActive = e === elemCol;
     const cvClass = ss.cv > 3 ? 'bad' : ss.cv > 1.5 ? 'warn' : 'good';
     return `<div class="card compact" style="border-left:3px solid ${m.color};${isActive ? 'background:'+m.bg+';' : 'cursor:pointer;'}"
-              onclick="setStatsElement('${escapeHtml(e)}')">
+              data-element="${escapeHtml(e)}" onclick="setStatsElement(this.dataset.element)">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;">
-        <h4 style="margin:0;color:var(--fg);">${colorSwatch(m.color)}${m.label} <span style="font-weight:400;font-size:11px;color:var(--fg-mute);">(${m.unit})</span></h4>
+        <h4 style="margin:0;color:var(--fg);">${colorSwatch(m.color)}${escapeHtml(m.label)} <span style="font-weight:400;font-size:11px;color:var(--fg-mute);">(${escapeHtml(m.unit)})</span></h4>
         <span class="badge ${cvClass}" style="font-size:11px;">CV ${ss.cv.toFixed(2)}</span>
       </div>
       <div style="font-size:11px;color:var(--fg-mute);line-height:1.5;">
@@ -6099,7 +6262,7 @@ function renderStats() {
   const maxMinRatio = s.min > 0 ? `${(s.max / s.min).toFixed(0)}×` : t('qi.range.minZero');
   const qiPanel = `
     <div class="quick-insight">
-       <h3>${ICONS.zap} ${t('asy.qi.statsTitle')} ${meta.label} (${meta.unit})</h3>
+       <h3>${ICONS.zap} ${t('asy.qi.statsTitle')} ${escapeHtml(meta.label)} (${escapeHtml(meta.unit)})</h3>
       <div class="qi-row">
         <div><strong>${abbr('CV','CV')}:</strong> ${s.cv.toFixed(2)} — <span class="${cvV.cls}">${cvV.label}</span></div>
         <div><strong data-i18n="asy.distribution">Distribution:</strong> ${skewLine}</div>
@@ -6109,18 +6272,21 @@ function renderStats() {
         <div><strong data-i18n="asy.sampleSize">Sample size:</strong> ${sampleSizeV}</div>
       </div>
       <div class="qi-row">
-        <div><strong data-i18n="asy.range">Range:</strong> ${s.min.toFixed(4)} – ${s.max.toFixed(4)} ${meta.unit} (max/min = ${maxMinRatio})</div>
+        <div><strong data-i18n="asy.range">Range:</strong> ${s.min.toFixed(4)} – ${s.max.toFixed(4)} ${escapeHtml(meta.unit)} (max/min = ${maxMinRatio})</div>
       </div>
       ${pileup.isPileup ? `<div class="qi-row"><div><span class="qi-mid">${ICONS.warn} ${t('qi.bdl.detected')}</span> ${pileup.count.toLocaleString('en-US')} ${t('qi.bdl.samplesAt')} ${pileup.value} — ${t('qi.bdl.biasLow')}</div></div>` : ''}
     </div>
   `;
 
   document.getElementById('st').innerHTML = `
+    ${_domainScopeBadge()}
+    ${(window._domainScope === 'All' && !window.OrebitAssayWorkflow?.reviewedEDAStatus?.() && _domainValues().length > 1) ? '<div class="hint warn">' + ICONS.warn + ' ' + t('asy.scope.mixedWarn').replace('{n}', _domainValues().length) + '</div>' : ''}
+    ${qiPanel}
     <div class="grid-2">
       <div class="card">
         <h3 data-i18n="asy.histogram">Histogram</h3>
         <details id="assayDistributionOptions" data-workflow-options><summary>${t('flow.options')}</summary>
-          <label><input type="checkbox" id="logScale" onchange="renderStatsCharts('${escapeHtml(elemCol)}')"> ${t('asy.st.logScale')}</label>
+          <label><input type="checkbox" id="logScale" data-element="${escapeHtml(elemCol)}" onchange="renderStatsCharts(this.dataset.element)"> ${t('asy.st.logScale')}</label>
         </details>
         <div id="statHist" style="height:340px;"></div>
       </div>
@@ -6137,47 +6303,50 @@ function renderStats() {
       <div class="card">
         <h3 data-i18n="asy.logNormalQq">Log-Normal QQ Plot</h3>
         <p style="font-size:12px;color:var(--fg-mute);">${t('asy.st.qqHint')}</p>
-        <div id="statQQ" style="height:340px;"></div>
-        <div class="row-controls" style="margin-top:8px;align-items:center;">
-          <label>${t('asy.treatment.reason')}: <input type="text" id="logTransformReason" maxlength="1000" aria-label="${escapeHtml(t('asy.treatment.reason'))}" placeholder="${escapeHtml(t('asy.treatment.transformReason'))}"></label>
-          <button class="btn small" onclick="applyLogTransformReviewed('${escapeHtml(elemCol)}')" title="${t('asy.renderStats.createNonDestructiveLnX')}">${ICONS.zap || '✓'} ${t('asy.st.logTransformBtn')}</button>
-          <span id="logXformStatus" style="font-size:11px;color:var(--fg-mute);margin-left:8px;">${
-            window._logXform && window._logXform[elemCol]
-              ? t('asy.st.logXformStatus')
-                  .replace('{col}', window._logXform[elemCol].col)
-                  .replace('{n}', window._logXform[elemCol].n.toLocaleString('en-US'))
-              : ''}</span>
-        </div>
-        <details style="margin-top:6px;">
-          <summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${t('asy.st.whatIsThis')}</summary>
-          <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
-            ${t('asy.logXformHelp').replace('{col}', '<code>log_' + escapeHtml(elemCol) + '</code>')}
-          </p>
+        <div id="statQQ" style="min-height:380px;"></div>
+        <details class="workflow-inspection" id="assayTransformOptions" data-workflow-options${transformOptionsOpen?' open':''}>
+          <summary>${t('flow.options')} · ${t('asy.st.logTransformBtn')} / ${t('asy.st.nscoreBtn')}</summary>
+          <div class="row-controls" style="margin-top:8px;align-items:center;">
+            <label>${t('asy.treatment.reason')}: <input type="text" id="logTransformReason" maxlength="1000" aria-label="${escapeHtml(t('asy.treatment.reason'))}" placeholder="${escapeHtml(t('asy.treatment.transformReason'))}"></label>
+            <button class="btn small" data-element="${escapeHtml(elemCol)}" onclick="applyLogTransformReviewed(this.dataset.element)" title="${t('asy.renderStats.createNonDestructiveLnX')}">${ICONS.zap || '✓'} ${t('asy.st.logTransformBtn')}</button>
+            <span id="logXformStatus" style="font-size:11px;color:var(--fg-mute);margin-left:8px;">${
+              window._logXform && window._logXform[elemCol]
+                ? t('asy.st.logXformStatus')
+                    .replace('{col}', escapeHtml(window._logXform[elemCol].col))
+                    .replace('{n}', window._logXform[elemCol].n.toLocaleString('en-US'))
+                : ''}</span>
+          </div>
+          <details style="margin-top:6px;">
+            <summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${t('asy.st.whatIsThis')}</summary>
+            <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
+              ${t('asy.logXformHelp').replace('{col}', '<code>log_' + escapeHtml(elemCol) + '</code>')}
+            </p>
+          </details>
+          <div class="row-controls" style="margin-top:10px;align-items:center;">
+            <button class="btn small" data-element="${escapeHtml(elemCol)}" onclick="applyNormalScore(this.dataset.element)">${t('asy.st.nscoreBtn')}</button>
+            <span style="font-size:11px;color:var(--fg-mute);margin-left:8px;">
+              ${window._nscore && window._nscore[elemCol]
+                ? t('asy.st.nscoreStatus')
+                    .replace('{col}', escapeHtml(window._nscore[elemCol].col))
+                    .replace('{n}', window._nscore[elemCol].n.toLocaleString('en-US'))
+                    .replace('{pairs}', window._nscore[elemCol].table.length.toLocaleString('en-US'))
+                : ''}
+            </span>
+          </div>
+          <details style="margin-top:6px;">
+            <summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${t('asy.st.whatIsThis')}</summary>
+            <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
+              ${t('asy.st.nscoreHelp').replace('{col}', '<code>ns_' + escapeHtml(elemCol) + '</code>')}
+            </p>
+            <p style="font-size:11px;color:var(--fg-mute);margin-top:4px;line-height:1.5;">${t('asy.derivedExportNote')}</p>
+          </details>
+          ${window._nscore && window._nscore[elemCol] && window._nscore[elemCol].tied > 0
+            ? `<details style="margin-top:4px;"><summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${
+                  t('asy.st.nscoreTiesShort').replace('{tied}', window._nscore[elemCol].tied.toLocaleString('en-US'))
+               }</summary><p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">${
+                  t('asy.st.nscoreTies').replace('{tied}', window._nscore[elemCol].tied.toLocaleString('en-US'))
+               }</p></details>` : ''}
         </details>
-        <div class="row-controls" style="margin-top:10px;align-items:center;">
-          <button class="btn small" onclick="applyNormalScore('${escapeHtml(elemCol)}')">${t('asy.st.nscoreBtn')}</button>
-          <span style="font-size:11px;color:var(--fg-mute);margin-left:8px;">
-            ${window._nscore && window._nscore[elemCol]
-              ? t('asy.st.nscoreStatus')
-                  .replace('{col}', window._nscore[elemCol].col)
-                  .replace('{n}', window._nscore[elemCol].n.toLocaleString('en-US'))
-                  .replace('{pairs}', window._nscore[elemCol].table.length.toLocaleString('en-US'))
-              : ''}
-          </span>
-        </div>
-        <details style="margin-top:6px;">
-          <summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${t('asy.st.whatIsThis')}</summary>
-          <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
-            ${t('asy.st.nscoreHelp').replace('{col}', '<code>ns_' + escapeHtml(elemCol) + '</code>')}
-          </p>
-          <p style="font-size:11px;color:var(--fg-mute);margin-top:4px;line-height:1.5;">${t('asy.derivedExportNote')}</p>
-        </details>
-        ${window._nscore && window._nscore[elemCol] && window._nscore[elemCol].tied > 0
-          ? `<details style="margin-top:4px;"><summary style="font-size:11px;color:var(--fg-mute);cursor:pointer;">${
-                t('asy.st.nscoreTiesShort').replace('{tied}', window._nscore[elemCol].tied.toLocaleString('en-US'))
-             }</summary><p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">${
-                t('asy.st.nscoreTies').replace('{tied}', window._nscore[elemCol].tied.toLocaleString('en-US'))
-             }</p></details>` : ''}
       </div>
     </div>
     <div class="card" style="display:none" aria-hidden="true">
@@ -6185,9 +6354,6 @@ function renderStats() {
       <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('asy.overlayNote')}</p>
       <div id="statOverlay" style="height:380px;"></div>
     </div>
-    ${_domainScopeBadge()}
-    ${(window._domainScope === 'All' && !window.OrebitAssayWorkflow?.reviewedEDAStatus?.() && _domainValues().length > 1) ? '<div class="hint warn">' + ICONS.warn + ' ' + t('asy.scope.mixedWarn').replace('{n}', _domainValues().length) + '</div>' : ''}
-    ${qiPanel}
     <div class="card">
       <h3 data-i18n="asy.multiElementCompare">Multi-Element Comparison</h3>
       <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('asy.st.compareHint')}</p>
@@ -6196,18 +6362,18 @@ function renderStats() {
 
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
-        <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${meta.label} (${meta.unit}) — ${t('asy.st.detailStats')}</h3>
+        <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${escapeHtml(meta.label)} (${escapeHtml(meta.unit)}) — ${t('asy.st.detailStats')}</h3>
         <select id="statsElementSelect" onchange="renderStats()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
-      <p style="font-size:13px;color:var(--fg-mute);margin:8px 0 12px 0;line-height:1.5;">${document.documentElement.lang === 'id' ? meta.desc.id : meta.desc.en}</p>
+      <p style="font-size:13px;color:var(--fg-mute);margin:8px 0 12px 0;line-height:1.5;">${escapeHtml(document.documentElement.lang === 'id' ? meta.desc.id : meta.desc.en)}</p>
       ${pileup.isPileup ? `
         <div class="hint warn" style="margin:0 0 12px 0;font-size:13px;">
           <strong>${ICONS.warn} ${t('asy.bdlDetectedTitle')}</strong>
           ${pileup.count.toLocaleString('en-US')} / ${pileup.total.toLocaleString('en-US')} samples
           (${pileup.pct.toFixed(1)}%)
-          ${t('asy.bdlNote').replace('{value}', '<code>' + pileup.value + '</code>').replace('{unit}', meta.unit)}
+          ${t('asy.bdlNote').replace('{value}', '<code>' + pileup.value + '</code>').replace('{unit}', escapeHtml(meta.unit))}
         </div>` : ''}
       <div class="grid-2">
         <div>
@@ -6551,7 +6717,7 @@ function renderTopCut() {
         <td>${lossPct.toFixed(2)}%</td>
         <td>${lg.source === 'autoclean' ? t('asy.tc.srcAuto') : t('asy.tc.srcManual')}</td>
         <td style="font-size:11px;color:var(--fg-mute);">${escapeHtml(when)}</td>
-        <td><button class="btn small secondary" onclick="undoTopCut('${escapeHtml(col)}')">${t('asy.tc.undo')}</button></td>
+        <td><button class="btn small secondary" data-element="${escapeHtml(col)}" onclick="undoTopCut(this.dataset.element)">${t('asy.tc.undo')}</button></td>
       </tr>`;
     }).join('');
     return `<div class="card">
@@ -6651,7 +6817,7 @@ function renderTopCut() {
       <td>${cutVal.toFixed(4)}</td>
       <td>${affected} (${(affected/vals.length*100).toFixed(2)}%)</td>
       <td>${metalLossPct.toFixed(2)}%</td>
-      <td>−${deltaMeanAbs.toFixed(4)} ${meta.unit}</td>
+      <td>−${deltaMeanAbs.toFixed(4)} ${escapeHtml(meta.unit)}</td>
       <td>${newMean.toFixed(4)}</td>
     </tr>`;
   };
@@ -6669,13 +6835,13 @@ function renderTopCut() {
   const recommendedPreset = cv > 3 ? 95 : cv > 1.5 ? 98 : 99;
   const recommendedCut = recommendedPreset === 95 ? s.p95 : recommendedPreset === 98 ? s.p98 : s.p99;
   const recAction = cv > 3
-    ? `<span class="qi-warn">${t('asy.tc.reviewP').replace('{p}', '95').replace('{v}', recommendedCut.toFixed(3)).replace('{u}', meta.unit)}</span>`
+    ? `<span class="qi-warn">${t('asy.tc.reviewP').replace('{p}', '95').replace('{v}', recommendedCut.toFixed(3)).replace('{u}', escapeHtml(meta.unit))}</span>`
       : cv > 1.5
-      ? `<span class="qi-mid">${t('asy.tc.reviewP').replace('{p}', '98').replace('{v}', recommendedCut.toFixed(3)).replace('{u}', meta.unit)}</span>`
+      ? `<span class="qi-mid">${t('asy.tc.reviewP').replace('{p}', '98').replace('{v}', recommendedCut.toFixed(3)).replace('{u}', escapeHtml(meta.unit))}</span>`
       : `<span class="qi-ok">${t('asy.tc.reviewP99Only')}</span>`
   const qiPanelTC = `
     <div class="quick-insight">
-      <h3>${ICONS.zap} ${t('asy.qi.topcutTitle')} ${meta.label}</h3>
+      <h3>${ICONS.zap} ${t('asy.qi.topcutTitle')} ${escapeHtml(meta.label)}</h3>
       <div class="qi-row">
         <div><strong>${abbr('CV','CV')}:</strong> ${cv.toFixed(2)} — <span class="${cvVerdict.cls}">${cvVerdict.label}</span></div>
         <div><strong data-i18n="asy.recommendation">Recommendation:</strong> ${recAction}</div>
@@ -6684,7 +6850,7 @@ function renderTopCut() {
         <div><strong>${t('asy.tc.impactP99')}</strong> ${p99Affected} (${p99Pct.toFixed(2)}%) ${t('asy.tc.capped')} ${meanLossPctP99.toFixed(2)}%</div>
       </div>
       <div class="qi-row">
-        <div><strong data-i18n="asy.range">Range:</strong> ${t('asy.tc.rangeOutlierRatio').replace('{min}', s.min.toFixed(4)).replace('{max}', s.max.toFixed(4)).replace('{u}', meta.unit).replace('{r}', (s.max/p99).toFixed(1))}</div>
+        <div><strong data-i18n="asy.range">Range:</strong> ${t('asy.tc.rangeOutlierRatio').replace('{min}', s.min.toFixed(4)).replace('{max}', s.max.toFixed(4)).replace('{u}', escapeHtml(meta.unit)).replace('{r}', (s.max/p99).toFixed(1))}</div>
       </div>
     </div>
   `;
@@ -6719,8 +6885,8 @@ function renderTopCut() {
     beforeAfterPanel = `
     <div class="card" style="border-left:4px solid var(--good);background:linear-gradient(90deg,rgba(16,185,129,0.04),transparent);">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
-        <h3 style="margin:0;">${ICONS.zap} Before / After — ${meta.label} capped @ ${_cap.cut.toFixed(4)} ${meta.unit}</h3>
-        <button class="btn small secondary" onclick="undoTopCut('${escapeHtml(elemCol)}')">${ICONS.undo || '↺'} Undo cap</button>
+        <h3 style="margin:0;">${ICONS.zap} Before / After — ${escapeHtml(meta.label)} capped @ ${_cap.cut.toFixed(4)} ${escapeHtml(meta.unit)}</h3>
+        <button class="btn small secondary" data-element="${escapeHtml(elemCol)}" onclick="undoTopCut(this.dataset.element)">${ICONS.undo || '↺'} Undo cap</button>
       </div>
       <p style="font-size:12px;color:var(--fg-mute);margin:6px 0;">
         ${cappedCount.toLocaleString('en-US')} sample di-cap · ${metalLossPct.toFixed(2)}% metal trimmed · CV ${cvImprove >= 0 ? 'turun' : 'naik'} ${Math.abs(cvImprove).toFixed(2)} (variance ${cvImprove >= 0 ? 'stabilised' : 'increased'})
@@ -6742,90 +6908,8 @@ function renderTopCut() {
     </div>`;
   }
 
-  // Keep the review-only treatment action near the scope/quick insight while
-  // leaving the plots and complete impact matrices as supporting detail below.
-  // It remains a native collapsed disclosure; this changes only findability.
-  const topCutOptions = `
-    <details class="card workflow-inspection" id="assayTopCutOptions" data-workflow-options${optionsWereOpen?' open':''}>
-      <summary>${t('flow.options')} · ${t('asy.renderTopCut.customThreshold')}</summary>
-      <div class="row-controls">
-        <label>${t('asy.renderTopCut.cutValue')}: <input type="number" id="customCut" value="${escapeHtml(topCutDraft.cut??s.p99.toFixed(4))}" step="0.001" min="0" oninput="setTopCutDraft('${escapeHtml(elemCol)}','cut',this.value);renderTopCutCustom('${escapeHtml(elemCol)}')"></label>
-        <label>${t('asy.treatment.reason')}: <input type="text" id="topcutDecisionReason" maxlength="1000" aria-label="${escapeHtml(t('asy.treatment.reason'))}" value="${escapeHtml(topCutDraft.reason??window._treatmentDecisions?.[elemCol]?.reviewReason??window._capLog?.[elemCol]?.reviewReason??'')}" oninput="setTopCutDraft('${escapeHtml(elemCol)}','reason',this.value)"></label>
-        <button class="btn small" onclick="applyTopCutReviewed('${escapeHtml(elemCol)}')">${t('asy.renderTopCut.applyCut')}</button>
-        <button class="btn small secondary" onclick="recordNoCapDecision('${escapeHtml(elemCol)}')" ${window._capLog?.[elemCol]?.cut!=null?'disabled':''}>${t('asy.treatment.recordNoCap')}</button>
-      </div>
-      <div id="customResult" style="font-size:13px;margin-top:8px;"></div>
-    </details>`;
-
-  document.getElementById('tc').innerHTML = `
-    <p class="hint">${t('asy.tc.applyScope')}</p>
-    ${_domainScopeBadge()}
-    ${(window._domainScope === 'All' && !window.OrebitAssayWorkflow?.reviewedEDAStatus?.() && _domainValues().length > 1) ? '<div class="hint warn">' + ICONS.warn + ' ' + t('asy.scope.mixedWarn').replace('{n}', _domainValues().length) + '</div>' : ''}
-    ${topCutOptions}
-    ${qiPanelTC}
-    ${capRecord}
-    ${beforeAfterPanel}
-    <details class="card workflow-inspection" id="assayTopCutMatrix"><summary>${t('flow.inspect')} · ${t('asy.topCutMatrix')}</summary>
-      <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">
-        ${t('asy.tc.perElement')}
-        ${t('asy.tc.clickRowSelect')}
-        ${t('asy.tc.topcutRequiredCv')}
-      </p>
-      <div style="overflow-x:auto;">
-      <table>
-        <tr>
-          <th data-i18n="asy.element">Element</th><th>n</th><th>${abbr('CV','CV')}</th>
-          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P95</th>
-          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P98</th>
-          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P99 ★</th>
-        </tr>
-        <tr style="font-size:11px;">
-          <th></th><th></th><th></th>
-          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
-          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
-          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
-        </tr>
-        ${matrix.map(m => {
-          const isActive = m.col === elemCol;
-          const cvBadge = m.cv > 3 ? 'bad' : m.cv > 1.5 ? 'warn' : 'good';
-          return `<tr style="cursor:pointer;${isActive ? 'background:'+m.bg : ''}" onclick="setTopCutElement('${escapeHtml(m.col)}')">
-            <td><span style="display:inline-block;width:10px;height:10px;background:${m.color};border-radius:2px;margin-right:6px;vertical-align:middle;"></span><strong>${m.label}</strong> <span style="color:var(--fg-mute);font-size:11px;">(${m.unit})</span></td>
-            <td>${m.n.toLocaleString('en-US')}</td>
-            <td><span class="badge ${cvBadge}">${m.cv.toFixed(2)}</span></td>
-            <td>${m.p95.toFixed(4)}</td>
-            <td>${m.i95.metalLossPct.toFixed(2)}</td>
-            <td>${m.p98.toFixed(4)}</td>
-            <td>${m.i98.metalLossPct.toFixed(2)}</td>
-            <td><strong>${m.p99.toFixed(4)}</strong></td>
-            <td>${m.i99.metalLossPct.toFixed(2)}</td>
-          </tr>`;
-        }).join('')}
-      </table>
-      </div>
-      <button class="btn secondary" style="margin-top:10px;" onclick="exportTopCutMatrix()">${ICONS.download} ${t('asy.tc.exportMatrix')}</button>
-    </details>
-
-    <div class="card" style="border-left:4px solid ${meta.color};">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
-        <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.tc.detailTitle').replace('{e}', meta.label).replace('{u}', meta.unit)}</h3>
-        <select id="tcElementSelect" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
-          ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
-        </select>
-      </div>
-      <table style="margin-top:10px;">
-        <tr><th data-i18n="asy.threshold">Threshold</th><th data-i18n="asy.value">Value</th><th data-i18n="asy.samplesAffected">Samples affected</th><th data-i18n="asy.metalLoss">Loss logam %</th><th>${t('asy.tc.deltaMeanAbs')}</th><th data-i18n="asy.newMean">New mean</th></tr>
-        ${impactRow(s.p90, 'P90')}
-        ${impactRow(s.p95, 'P95')}
-        ${impactRow(s.p98, 'P98')}
-        ${impactRow(s.p99, 'P99 ★')}
-      </table>
-      <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
-        <strong data-i18n="asy.noteLabel">Note:</strong> ${t('asy.tc.metalLossNote')}
-      </p>
-    </div>
-    <div class="grid-2">
-      <div class="card">
-        <div id="tcBox" style="height:240px;margin-top:10px;"></div>
+  // Visible Decision Card (cap / no cap / exclude with reason) placed BELOW tail & cap-impact evidence (D5).
+  const exclusionPanel = `
         <hr style="border:none;border-top:1px solid var(--border);margin:14px 0 10px;">
         <h4 style="font-size:13px;margin:0 0 4px;">${t('asy.tc.exclTitle')}</h4>
         <p style="font-size:11px;color:var(--fg-mute);margin:0 0 8px;">${t('asy.tc.exclHint')}</p>
@@ -6841,7 +6925,7 @@ function renderTopCut() {
             <div style="margin-top:4px;"><em>${escapeHtml(lg.reason)}</em></div>
             <div style="margin-top:6px;">${t('asy.tc.exclFlagNote').replace('{col}', '<code>' + escapeHtml(lg.flagCol) + '</code>')}</div>
             <button class="btn small secondary" style="margin-top:8px;"
-              onclick="undoExclusion('${escapeHtml(elemCol)}')">${t('asy.tc.exclUndo')}</button>
+              data-element="${escapeHtml(elemCol)}" onclick="undoExclusion(this.dataset.element)">${t('asy.tc.exclUndo')}</button>
           </div>`;
         })() : `
           <div class="row-controls" style="gap:8px;flex-wrap:wrap;">
@@ -6851,7 +6935,7 @@ function renderTopCut() {
             <label style="font-size:12px;flex:1;min-width:220px;">${t('asy.tc.exclReasonLbl')}
               <input type="text" id="exclReason" style="width:100%;"
                 placeholder="${t('asy.tc.exclReasonPlaceholder')}"></label>
-            <button class="btn small" onclick="applyExclusion('${escapeHtml(elemCol)}')">${t('asy.tc.exclApply')}</button>
+            <button class="btn small" data-element="${escapeHtml(elemCol)}" onclick="applyExclusion(this.dataset.element)">${t('asy.tc.exclApply')}</button>
           </div>
           <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;">${t('asy.tc.exclIndicator')
             .replace('{thr}', (tcDiag && tcDiag.disintegration ? tcDiag.disintegration.value : s.p99).toFixed(4))
@@ -6864,13 +6948,53 @@ function renderTopCut() {
               const c = tcDiag && tcDiag.disintegration ? tcDiag.disintegration.value : s.p99;
               return (vals.filter(v => v > c).reduce((a, b) => a + b, 0) / totalMetal * 100).toFixed(2);
             })())}</p>
-        `}
+        `}`;
+
+  const topCutDecisionCard = `
+    <section class="card workflow-decision-card" id="assayTopCutOptions">
+      <h3 style="margin-top:0;">${t('asy.tc.decisionTitle')}</h3>
+      <div class="row-controls">
+        <label>${t('asy.renderTopCut.cutValue')}: <input type="number" id="customCut" value="${escapeHtml(topCutDraft.cut??s.p99.toFixed(4))}" step="0.001" min="0" data-element="${escapeHtml(elemCol)}" oninput="setTopCutDraft(this.dataset.element,'cut',this.value);renderTopCutCustom(this.dataset.element)"></label>
+        <label style="flex:1;min-width:220px;">${t('asy.treatment.reason')}: <input type="text" id="topcutDecisionReason" maxlength="1000" style="width:100%;" aria-label="${escapeHtml(t('asy.treatment.reason'))}" value="${escapeHtml(topCutDraft.reason??window._treatmentDecisions?.[elemCol]?.reviewReason??window._capLog?.[elemCol]?.reviewReason??'')}" data-element="${escapeHtml(elemCol)}" oninput="setTopCutDraft(this.dataset.element,'reason',this.value)"></label>
       </div>
-      <details class="card workflow-inspection" id="assayTopCutImpact"><summary>${t('flow.inspect')} · ${t('asy.renderTopCut.impactCurves')}</summary>
-        <p style="font-size:12px;color:var(--fg-mute);">${t('asy.renderTopCut.xCutThresholdP80P99')}</p>
-        <div id="tcCurve" style="height:340px;"></div>
-      </details>
+      <div class="row-controls" style="margin-top:8px;">
+        <button class="btn small" data-element="${escapeHtml(elemCol)}" onclick="applyTopCutReviewed(this.dataset.element)">${t('asy.renderTopCut.applyCut')}</button>
+        <button class="btn small secondary" data-element="${escapeHtml(elemCol)}" onclick="recordNoCapDecision(this.dataset.element)" ${window._capLog?.[elemCol]?.cut!=null?'disabled':''}>${t('asy.treatment.recordNoCap')}</button>
+      </div>
+      <div id="customResult" style="font-size:13px;margin-top:8px;"></div>
+      ${exclusionPanel}
+    </section>`;
+
+  document.getElementById('tc').innerHTML = `
+    <p class="hint">${t('asy.tc.applyScope')}</p>
+    ${_domainScopeBadge()}
+    ${(window._domainScope === 'All' && !window.OrebitAssayWorkflow?.reviewedEDAStatus?.() && _domainValues().length > 1) ? '<div class="hint warn">' + ICONS.warn + ' ' + t('asy.scope.mixedWarn').replace('{n}', _domainValues().length) + '</div>' : ''}
+    ${qiPanelTC}
+    ${capRecord}
+    ${beforeAfterPanel}
+    <div class="card" style="border-left:4px solid ${meta.color};">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
+        <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.tc.detailTitle').replace('{e}', escapeHtml(meta.label)).replace('{u}', escapeHtml(meta.unit))}</h3>
+        <select id="tcElementSelect" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
+          ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
+        </select>
+      </div>
+      <table style="margin-top:10px;">
+        <tr><th data-i18n="asy.threshold">Threshold</th><th data-i18n="asy.value">Value</th><th data-i18n="asy.samplesAffected">Samples affected</th><th data-i18n="asy.metalLoss">Loss logam %</th><th>${t('asy.tc.deltaMeanAbs')}</th><th data-i18n="asy.newMean">New mean</th></tr>
+        ${impactRow(s.p90, 'P90')}
+        ${impactRow(s.p95, 'P95')}
+        ${impactRow(s.p98, 'P98')}
+        ${impactRow(s.p99, 'P99 ★')}
+      </table>
+      <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;line-height:1.5;">
+        <strong data-i18n="asy.noteLabel">Note:</strong> ${t('asy.tc.metalLossNote')}
+      </p>
+      <div id="tcBox" style="height:240px;margin-top:10px;"></div>
     </div>
+    <details class="card workflow-inspection" id="assayTopCutImpact"><summary>${t('flow.inspect')} · ${t('asy.renderTopCut.impactCurves')}</summary>
+      <p style="font-size:12px;color:var(--fg-mute);">${t('asy.renderTopCut.xCutThresholdP80P99')}</p>
+      <div id="tcCurve" style="height:340px;"></div>
+    </details>
     <details class="card workflow-inspection" id="assayTopCutDiagnostics"><summary>${t('flow.advanced')} · ${t('asy.tc.diagTitle')}</summary>
       <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('asy.tc.diagHint')}</p>
       ${tcDiag ? `
@@ -6908,8 +7032,47 @@ function renderTopCut() {
         <div id="tcCumMetal" style="height:300px;"></div>
         <p style="font-size:11px;color:var(--fg-mute);margin-top:8px;">${t('asy.tc.diagNotApproved')}</p>
       ` : `<div class="hint">${t('asy.tc.tooFewForCurves').replace('{n}', vals.length).replace('{min}', 30)}</div>`}
+    </details>
+    ${topCutDecisionCard}
+    <details class="card workflow-inspection" id="assayTopCutMatrix" data-workflow-options${optionsWereOpen?' open':''}><summary>${t('flow.inspect')} · ${t('asy.topCutMatrix')}</summary>
+      <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">
+        ${t('asy.tc.perElement')}
+        ${t('asy.tc.clickRowSelect')}
+        ${t('asy.tc.topcutRequiredCv')}
+      </p>
+      <div style="overflow-x:auto;">
+      <table>
+        <tr>
+          <th data-i18n="asy.element">Element</th><th>n</th><th>${abbr('CV','CV')}</th>
+          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P95</th>
+          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P98</th>
+          <th colspan="2" style="text-align:center;border-bottom:2px solid var(--accent);">P99 ★</th>
+        </tr>
+        <tr style="font-size:11px;">
+          <th></th><th></th><th></th>
+          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
+          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
+          <th>${t('asy.tc.threshShort')}</th><th>${t('asy.tc.lossShort')}</th>
+        </tr>
+        ${matrix.map(m => {
+          const isActive = m.col === elemCol;
+          const cvBadge = m.cv > 3 ? 'bad' : m.cv > 1.5 ? 'warn' : 'good';
+          return `<tr style="cursor:pointer;${isActive ? 'background:'+m.bg : ''}" data-element="${escapeHtml(m.col)}" onclick="setTopCutElement(this.dataset.element)">
+            <td><span style="display:inline-block;width:10px;height:10px;background:${m.color};border-radius:2px;margin-right:6px;vertical-align:middle;"></span><strong>${escapeHtml(m.label)}</strong> <span style="color:var(--fg-mute);font-size:11px;">(${escapeHtml(m.unit)})</span></td>
+            <td>${m.n.toLocaleString('en-US')}</td>
+            <td><span class="badge ${cvBadge}">${m.cv.toFixed(2)}</span></td>
+            <td>${m.p95.toFixed(4)}</td>
+            <td>${m.i95.metalLossPct.toFixed(2)}</td>
+            <td>${m.p98.toFixed(4)}</td>
+            <td>${m.i98.metalLossPct.toFixed(2)}</td>
+            <td><strong>${m.p99.toFixed(4)}</strong></td>
+            <td>${m.i99.metalLossPct.toFixed(2)}</td>
+          </tr>`;
+        }).join('')}
+      </table>
+      </div>
+      <button class="btn secondary" style="margin-top:10px;" onclick="exportTopCutMatrix()">${ICONS.download} ${t('asy.tc.exportMatrix')}</button>
     </details>`;
-  window.OrebitAssayWorkflow?.positionTopCutOptions?.();
 
   // Impact curves
   // Impact curves — left axis: loss logam %, right axis: absolute Δ-mean (grade units)
@@ -7089,9 +7252,9 @@ function renderTopCutCustom(elemCol) {
 // point fixes a real bug: capping at 5 then re-applying 10 used to no-op because
 // the column was already floored at 5 (min(5,10)=5). Capping from the snapshot
 // makes any new threshold authoritative.
-window._capLog = window._capLog || {};
+window._capLog = window._capLog || Object.create(null);
 
-window._treatmentDecisions=window._treatmentDecisions||{};
+window._treatmentDecisions=window._treatmentDecisions||Object.create(null);
 window._treatmentDecisionHistory=window._treatmentDecisionHistory||[];
 function _recordTreatmentDecision(elemCol,kind,reason,details,reviewed) {
   const event={element:elemCol,kind,reviewReason:String(reason||'').trim(),reviewed:!!reviewed,
@@ -7171,6 +7334,8 @@ function undoTopCut(elemCol) {
     window._treatmentDecisions[elemCol]=null;
   }
   delete window._capLog[elemCol];
+  if (typeof AutoSave !== 'undefined') AutoSave.schedule();
+  if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   if (typeof showTab === 'function') showTab(typeof currentTab !== 'undefined' ? currentTab : 9);
   const meta = typeof elementMeta === 'function' ? elementMeta(elemCol) : { label: elemCol };
   toast(t('asy.undoTopCut.restored').replace('{elem}', meta.label || elemCol), 'good');
@@ -7305,7 +7470,8 @@ function dataTreatmentLog() {
           summaryKey: 'asy.hist.capSummary',
           vars: { cut: op.cut, src: lg.source === 'autoclean' ? t('asy.tc.srcAuto') : t('asy.tc.srcManual'),
             reason:lg.reviewReason||'',reviewed:!!lg.reviewed,decisionOrder:lg.decisionOrder||null },
-          undo: "undoTopCut('" + col + "')"
+          undoAction: 'undoTopCut',
+          undoCol: col
         });
       } else if (op.type === 'exclude') {
         const lg = (window._exclLog || {})[col] || {};
@@ -7317,7 +7483,8 @@ function dataTreatmentLog() {
           vars: { n: lg.n, thr: op.threshold,
                   metal: (typeof lg.metalPct === 'number' ? +lg.metalPct.toFixed(2) : lg.metalPct),
                   reason: lg.reason || '' },
-          undo: "undoExclusion('" + col + "')"
+          undoAction: 'undoExclusion',
+          undoCol: col
         });
       }
     });
@@ -7499,8 +7666,8 @@ function renderTreatmentHistory(mountId) {
             + escapeHtml(t('asy.hist.scopeTag').replace('{domain}', it.scope)) + '</div>'
           : '') + '</td>' +
       '<td style="vertical-align:top;font-size:11px;color:var(--fg-mute);white-space:nowrap;">' + escapeHtml(when) + '</td>' +
-      '<td style="vertical-align:top;">' + (it.undo
-        ? '<button class="btn small secondary" onclick="' + it.undo + '">' + t('asy.tc.undo') + '</button>' : '') + '</td>' +
+      '<td style="vertical-align:top;">' + (it.undoAction
+        ? '<button class="btn small secondary" data-undo-action="' + escapeHtml(it.undoAction) + '" data-undo-col="' + escapeHtml(it.undoCol || '') + '" onclick="if(this.dataset.undoAction===\'undoTopCut\')undoTopCut(this.dataset.undoCol);else if(this.dataset.undoAction===\'undoExclusion\')undoExclusion(this.dataset.undoCol);">' + t('asy.tc.undo') + '</button>' : '') + '</td>' +
     '</tr>';
   }).join('');
   const changes = items.filter(i => i.kind === 'change').length;
@@ -7608,7 +7775,7 @@ function nscoreBack(elemCol, z) {
 // excluded samples leave a marker column in the export. Silently dropping material is the
 // exact failure T4 fixed for composite length — a sample that does not reach the estimate
 // must still be visible in what leaves the app.
-window._exclLog = window._exclLog || {};
+window._exclLog = window._exclLog || Object.create(null);
 const EXCL_HEAVY_PCT = 5;   // above this, removal is data selection, not outlier handling
 
 function _exclFlagCol(elemCol) { return 'excluded_' + elemCol; }
@@ -7667,6 +7834,8 @@ function undoExclusion(elemCol) {
   // Drop only the exclusion; a cap applied before it stays in force.
   _pipelineRemoveOp(elemCol, 'exclude');
   delete window._exclLog[elemCol];
+  if (typeof AutoSave !== 'undefined') AutoSave.schedule();
+  if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   if (typeof showTab === 'function') showTab(typeof currentTab !== 'undefined' ? currentTab : 9);
   const meta = elementMeta(elemCol);
   toast(t('asy.undoTopCut.restored').replace('{elem}', meta.label || elemCol), 'good');
@@ -7933,7 +8102,7 @@ function exportLithoMatrix() {
   elems.forEach(e => {
     headers.push(`${e}_mean`, `${e}_n`, `${e}_max`);
   });
-  const lines = [headers.join(',')];
+  const lines = [headers.map(csvHeaderCell).join(',')];
   lithos.forEach(l => {
     const lithoRows = DATA.rows.filter(r => r[li] === l);
     const row = [l, lithoRows.length];
@@ -8180,7 +8349,7 @@ function applyAutoCleanCaps(reviewReason) {
   //
   // So auto-clean now goes through the same _capLog mechanism applyTopCut()
   // uses. One representation of "this column is capped", whoever applied it.
-  window._capLog = window._capLog || {};
+  window._capLog = window._capLog || Object.create(null);
   // Honour the per-element checkboxes if the modal is still open (it is --
   // the Apply button runs this before removing the dialog). Falls back to
   // every proposal when called with no modal, e.g. from a test.
@@ -8717,7 +8886,7 @@ function renderSpacing() {
   // Per-hole COLLAR position — use top-of-hole (smallest from_m) for spatial accuracy.
   // Centroid semua interval bisa salah for inclined hole (geser ke arah toe).
   const fi = colIdx('from_m');
-  const byHole = {};
+  const byHole = Object.create(null);
   DATA.rows.forEach(r => {
     const h = r[colIdx('hole_id')];
     if (!Number.isFinite(r[xi]) || !Number.isFinite(r[yi])) return;
@@ -8918,41 +9087,54 @@ function renderAssayDashboard() {
   if (rc) rc.textContent = rows.length.toLocaleString('en-US');
   if (ec) ec.textContent = elems.length.toLocaleString('en-US');
 
-  // litho / domain column
+  // litho / domain column — single pass over rows for lithology, domain, graded count, and element positive values
   const lithoI = (typeof colIdx === 'function') ? colIdx('lithology') : -1;
-  const lithos = lithoI >= 0 ? [...new Set(rows.map(r => r[lithoI]).filter(v => v != null && v !== ''))] : [];
-  if (lc) lc.textContent = lithos.length.toLocaleString('en-US');
-  // domain: use lithology groups as default domain proxy if no explicit domain col
   const domainI = (typeof colIdx === 'function') ? colIdx('domain') : -1;
-  const domains = domainI >= 0 ? [...new Set(rows.map(r => r[domainI]).filter(v => v != null && v !== ''))] : lithos;
-  if (dc) dc.textContent = domains.length.toLocaleString('en-US');
-  // KPI sub-lines name what each count holds, like Core's dashboard tiles.
-  const nameList = a => a.length ? a.slice(0, 8).join(', ') + (a.length > 8 ? ', …' : '') : '—';
   const elemIdx = elems.map(e => colIdx(e));
-  const graded = rows.filter(r => elemIdx.some(i => typeof r[i] === 'number')).length;
+  const lithoSet = new Set();
+  const domainSet = domainI >= 0 ? new Set() : null;
+  const posByElem = elems.map(() => []);
+  let graded = 0;
+  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+    const r = rows[rIdx];
+    if (lithoI >= 0) {
+      const lv = r[lithoI];
+      if (lv != null && lv !== '') lithoSet.add(lv);
+    }
+    if (domainSet) {
+      const dv = r[domainI];
+      if (dv != null && dv !== '') domainSet.add(dv);
+    }
+    let hasGrade = false;
+    for (let ei = 0; ei < elemIdx.length; ei++) {
+      const v = r[elemIdx[ei]];
+      if (typeof v === 'number') {
+        hasGrade = true;
+        if (v > 0) posByElem[ei].push(v);
+      }
+    }
+    if (hasGrade) graded++;
+  }
+  const lithos = [...lithoSet];
+  if (lc) lc.textContent = lithos.length.toLocaleString('en-US');
+  const domains = domainSet ? [...domainSet] : lithos;
+  if (dc) dc.textContent = domains.length.toLocaleString('en-US');
+  const nameList = a => a.length ? a.slice(0, 8).join(', ') + (a.length > 8 ? ', …' : '') : '—';
   const setSub = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   setSub('dashRowSub', window.__t('asy.dash.withGrades').replace('{n}', graded.toLocaleString('en-US')));
   setSub('dashElementSub', nameList(elems.map(plotName)));
   setSub('dashDomainSub', nameList(domains.map(String).sort()));
   setSub('dashLithoSub', nameList(lithos.map(String).sort()));
+  const elemStats = posByElem.map(vals => vals.length ? _statsMeanCv(vals) : null);
 
   // ---- Decisions still open ----
-  // Counting rows tells the user what they loaded; it does not tell them what still needs
-  // a judgement call. These are the three places in Assay where the app deliberately will
-  // not decide for the geologist, so the dashboard names them instead of leaving them to
-  // be discovered tab by tab.
   const pendEl = document.getElementById('dashPending');
   if (pendEl) {
     const items = [];
     const capped = Object.keys(window._capLog || {}).filter(k => window._capLog[k] && window._capLog[k].cut != null);
     const excluded = Object.keys(window._exclLog || {});
     if (!capped.length && !excluded.length) {
-      const needsCut = elems.some(e => {
-        const i = colIdx(e);
-        const v = rows.map(r => r[i]).filter(x => typeof x === 'number' && x > 0);
-        if (v.length < 30) return false;
-        return statsSummary(v).cv > 1.5;
-      });
+      const needsCut = elemStats.some(s => s && s.n >= 30 && s.cv > 1.5);
       if (needsCut) items.push({ key: 'asy.dash.pendingTopcut', tab: 9 });
     }
     let q = null;
@@ -8984,12 +9166,10 @@ function renderAssayDashboard() {
     } else {
       if (stHint) stHint.textContent = (window.__t('asy.renderAssayDashboard.perVariableSummaryNMean'));
       const top = elems.slice(0, 6);
-      const body = top.map(e => {
+      const body = top.map((e, idx) => {
+        const s = elemStats[idx];
+        if (!s) return '';
         const m = (typeof elementMeta === 'function') ? elementMeta(e) : { label: e, unit: '', color: 'var(--accent)' };
-        const i = colIdx(e);
-        const vals = rows.map(r => r[i]).filter(v => typeof v === 'number' && v > 0);
-        if (!vals.length) return '';
-        const s = statsSummary(vals);
         const cvCol = s.cv > 3 ? 'var(--bad-ink)' : s.cv > 1.5 ? 'var(--warn-ink)' : 'var(--good-ink)';
         return '<tr>'
           + '<td style="padding:7px 8px;font-weight:600;"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + m.color + ';margin-right:7px;vertical-align:middle;"></span>' + escapeHtml(plotName(m.label)) + (m.unit ? ' <span style="color:var(--fg-mute);font-weight:400;font-size:11px;">(' + escapeHtml(m.unit) + ')</span>' : '') + '</td>'
@@ -9015,7 +9195,7 @@ function renderAssayDashboard() {
       if (dmHint) dmHint.textContent = '';
     } else {
       if (dmHint) dmHint.textContent = (window.__t('asy.renderAssayDashboard.sampleDistributionDomain'));
-      const tally = {};
+      const tally = Object.create(null);
       rows.forEach(r => { const g = r[groupI]; if (g != null && g !== '') tally[g] = (tally[g] || 0) + 1; });
       const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 6);
       dmEl.innerHTML = shareBarsHtml(sorted, rows.length, true);
@@ -9048,7 +9228,7 @@ function renderProcessingHistory() {
       entries.push({
         t: c.appliedAt || 0, icon: '✂️', kind: 'Top-cut',
         detail: `${meta.label || k} capped @ ${c.cut.toFixed(4)} ${meta.unit || ''}`,
-        undo: `undoTopCut('${k.replace(/'/g, "\\'")}')`
+        undoElement: k
       });
     }
   });
@@ -9059,7 +9239,7 @@ function renderProcessingHistory() {
       entries.push({
         t: x.appliedAt || 0, icon: '📐', kind: 'Log-transform',
         detail: `${meta.label || k} → ${x.col} (${x.n} values, non-destructive)`,
-        undo: null
+        undoElement: null
       });
     }
   });
@@ -9070,7 +9250,7 @@ function renderProcessingHistory() {
     entries.push({
       t: 1, icon: '🗺️', kind: 'Domaining',
       detail: methodLabel + (renamed.length ? ` · ${renamed.length} custom name${renamed.length > 1 ? 's' : ''}: ${renamed.map(d => nameMap[d]).join(', ')}` : ''),
-      undo: null
+      undoElement: null
     });
   }
   entries.sort((a, b) => b.t - a.t);
@@ -9088,7 +9268,7 @@ function renderProcessingHistory() {
   }
   const rows = entries.map(e => {
     const ts = e.t > 1 ? new Date(e.t).toLocaleTimeString('en-GB') : '';
-    const undoBtn = e.undo ? `<button class="btn small secondary" onclick="${e.undo}" style="padding:2px 8px;font-size:11px;">↺ Undo</button>` : '<span style="font-size:11px;color:var(--fg-mute);">—</span>';
+    const undoBtn = e.undoElement ? `<button class="btn small secondary" data-undo-element="${escapeHtml(e.undoElement)}" onclick="undoTopCut(this.dataset.undoElement)" style="padding:2px 8px;font-size:11px;">↺ Undo</button>` : '<span style="font-size:11px;color:var(--fg-mute);">—</span>';
     return `<tr>
       <td style="padding:6px 8px;">${e.icon} <strong>${e.kind}</strong></td>
       <td style="padding:6px 8px;">${escapeHtml(e.detail)}</td>
@@ -9865,7 +10045,6 @@ function renderDomain() {
 
   const proposalReason = document.getElementById('domainProposalReason')?.value || '';
   document.getElementById('dm').innerHTML = `
-    <section id="domainProposalReview" class="card" aria-live="polite"></section>
     ${qiPanelDomain}
     <div class="card">
       <h3 data-i18n="asy.domainDefinition">Domain Definition</h3>
@@ -9923,7 +10102,7 @@ function renderDomain() {
         <tr><th>Domain</th><th data-i18n="asy.customName">Custom name</th><th>n</th><th>${t('asy.stat.mean')}</th><th>Median</th><th>SD</th><th>${abbr('CV','CV')}</th></tr>
         ${domainStats.map(d => `<tr>
           <td><span style="color:${dcolor(d.d)}">●</span> ${escapeHtml(d.d)}</td>
-          <td><input type="text" value="${escapeHtml(domainLabel(d.d) === d.d ? '' : domainLabel(d.d))}" placeholder="${escapeHtml(d.d)}" data-method="${escapeHtml(_nameKey)}" data-domain="${escapeHtml(d.d)}" onchange="setDomainName(this.dataset.method,this.dataset.domain,this.value)" style="width:160px;padding:3px 8px;font-size:12px;" title="Custom geological name for this domain"></td>
+          <td><input type="text" value="${escapeHtml(domainLabel(d.d) === d.d ? '' : domainLabel(d.d))}" placeholder="${escapeHtml(d.d)}" aria-label="${escapeHtml(t('asy.customName') + ': ' + d.d)}" data-method="${escapeHtml(_nameKey)}" data-domain="${escapeHtml(d.d)}" onchange="setDomainName(this.dataset.method,this.dataset.domain,this.value)" style="width:160px;padding:3px 8px;font-size:12px;" title="Custom geological name for this domain"></td>
           <td>${(d.n||0).toLocaleString('en-US')}</td>
           <td>${(d.mean||0).toFixed(3)}</td>
           <td>${(d.p50||0).toFixed(3)}</td>
@@ -9962,16 +10141,10 @@ function renderDomain() {
       <div id="domainXZ" style="height:380px;"></div>
     </div>` : ''}
     <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;">
-      <button class="btn" onclick="exportMasterForEstimation()" title="Single CSV with composites, domain, XYZ — ready for Resource">${ICONS.package} ${t('asy.dm.exportMaster')}</button>
-      ${OrebitHandoff.available() ? `<button class="btn" data-handoff="Resource" onclick="sendResourceHandoff()" title="${escapeHtml(t('handoff.toResourceTitle'))}">${t('handoff.toResource')}</button>` : ''}
       <button class="btn secondary" onclick="exportDomainCSV()">${ICONS.download} ${t('asy.dm.exportDomainTagged')}</button>
-      <button class="btn secondary" onclick="exportCompositeStr()" title="String file (.str) of composite centroids — imports into commercial 3D mining software">${t('asy.dm.compositeStr')}</button>
-      <button class="btn secondary" onclick="exportCompositeCSV()" title="Composite CSV in the standard drillhole import layout (HOLEID,FROM,TO,X,Y,Z)">${t('asy.dm.compositeCsv')}</button>
     </div>
     <div class="hint" style="font-size:12px;margin-top:8px;">
-      <strong data-i18n="asy.masterCsv">Master CSV</strong> ${t('asy.dm.masterCsvHint')}
-      <strong data-i18n="asy.domainTagged">Domain-tagged</strong> ${t('asy.dm.domainTaggedHint')}
-      <strong>String (.str)</strong> ${t('asy.dm.strHint')}
+      ${t('asy.dm.exportsMovedNote')}
       <a data-docs="ref/domains">${t('asy.dm.exportFormatsMore')}</a>
     </div>` : `<p style="color:var(--fg-mute);">${t('asy.dm.noCoords')}</p>`}`;
 
@@ -10085,7 +10258,9 @@ function renderDomainProposalReview(reason='') {
     (applied.appliedSignature!==OrebitDomainProposals.signature(DATA).key?' · '+t('asy.proposal.staleApplied'):''));
   appendText('label',t('asy.proposal.reason')).htmlFor='domainProposalReason';
   const input=document.createElement('textarea');input.id='domainProposalReason';input.rows=2;input.maxLength=2000;
-  input.style.width='100%';input.style.boxSizing='border-box';input.value=reason;box.append(input);
+  input.style.width='100%';input.style.boxSizing='border-box';input.value=reason;
+  input.addEventListener('input',()=>{input.removeAttribute('aria-invalid');if(input.getAttribute('aria-describedby')==='domainProposalStatus')input.removeAttribute('aria-describedby');});
+  box.append(input);
   const actions=document.createElement('div');actions.className='row-controls';box.append(actions);
   for(const [id,title,handler,primary] of [
     ['domainProposalApply',t('asy.proposal.apply'),applyDomainProposal,true],
@@ -10124,7 +10299,9 @@ async function sendAssayEDAReferenceToCore() {
   }
 }
 function applyDomainProposal() {
-  const reason=document.getElementById('domainProposalReason')?.value;
+  const reasonEl=document.getElementById('domainProposalReason');
+  const reason=reasonEl?.value;
+  if(reasonEl){reasonEl.removeAttribute('aria-invalid');if(reasonEl.getAttribute('aria-describedby')==='domainProposalStatus')reasonEl.removeAttribute('aria-describedby');}
   try {
     const result=OrebitDomainProposals.apply(DATA,window._domainProposal,reason,window._domainApplied);
     // Keep the same active dataset/row identities; only the explicit command writes labels.
@@ -10142,7 +10319,7 @@ function applyDomainProposal() {
     if(!['PROPOSAL_REASON_REQUIRED','PROPOSAL_STALE'].includes(error.message))throw error;
     const code=error.message==='PROPOSAL_REASON_REQUIRED'?'asy.proposal.needReason':'asy.proposal.stale';
     document.getElementById('domainProposalStatus').textContent=t(code);
-    if(error.message==='PROPOSAL_REASON_REQUIRED')document.getElementById('domainProposalReason').focus();
+    if(error.message==='PROPOSAL_REASON_REQUIRED'&&reasonEl){reasonEl.setAttribute('aria-invalid','true');reasonEl.setAttribute('aria-describedby','domainProposalStatus');reasonEl.focus();}
     return false;
   }
 }
@@ -10207,12 +10384,13 @@ function setDomainName(methodKey, rawDomain, name) {
   if (typeof renderDomain === 'function') renderDomain();
 }
 
-function exportDomainCSV() {
+function exportDomainCSV(opts) {
+  if (!opts?._allowStale && typeof OrebitRevision !== 'undefined' && !OrebitRevision.guardSyncExport(() => exportDomainCSV({ ...(opts || {}), _allowStale: true }))) return;
   if (!window._domainTagged) renderDomain();
   if (!window._domainTagged) return;
   // Diagnostic candidate CSV stays separate from accepted/source labels.
   const cols = DATA.columns.includes('domain') ? [...DATA.columns] : [...DATA.columns, 'domain'];
-  const lines = [cols.join(',')];
+  const lines = [cols.map(csvHeaderCell).join(',')];
   window._domainTagged.forEach(t => {
     // Write candidate labels into a copy; preserve the original/source row.
     const row = t.row.slice();
@@ -10237,7 +10415,7 @@ function exportCompositeStr() {
   const hi = colIdx('hole_id') >= 0 ? colIdx('hole_id') : 0;
 
   // Group by hole
-  const byHole = {};
+  const byHole = Object.create(null);
   DATA.rows.forEach(r => {
     const hid = String(r[hi] || '');
     if (!hid) return;
@@ -10264,7 +10442,8 @@ function exportCompositeStr() {
 function _gradeUnitsCsvHeader(columns, uppercase=false) {
   return '# units: ' + columns.map(col => `${uppercase ? col.toUpperCase() : col}=${OrebitGradeUnits.schemaToken(elementMeta(col).unit) || 'unitless'}`).join(', ');
 }
-function exportCompositeCSV() {
+function exportCompositeCSV(opts) {
+  if (!opts?._allowStale && typeof OrebitRevision !== 'undefined' && !OrebitRevision.guardSyncExport(() => exportCompositeCSV({ ...(opts || {}), _allowStale: true }))) return;
   if (!DATA) { toast(t('asy.exportCompositeCSV.noDataLoaded'), 'warn'); return; }
   const fi = colIdx('from_m'), ti = colIdx('to_m');
   const xi = colIdx('midx'), yi = colIdx('midy'), zi = colIdx('midz');
@@ -10319,7 +10498,7 @@ function export3DCompositeTraceStr() {
   const hi = colIdx('hole_id') >= 0 ? colIdx('hole_id') : 0;
 
   // Group by hole
-  const byHole = {};
+  const byHole = Object.create(null);
   DATA.rows.forEach(r => {
     const hid = String(r[hi] || '');
     if (!hid) return;
@@ -10398,7 +10577,7 @@ function exportDomainSolidsDXF() {
   if (xi < 0 || yi < 0 || zi < 0) { toast(t('asy.export3d.needXyzSolids'), 'warn'); return; }
 
   // Group composite midpoints by domain label.
-  const byDomain = {};
+  const byDomain = Object.create(null);
   tagged.forEach(t => {
     const x = Number(t.row[xi]), y = Number(t.row[yi]), z = Number(t.row[zi]);
     if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return;
@@ -10453,6 +10632,7 @@ function exportMasterForEstimation(opts) {
 // Reviewed UI actions go through exportMasterForEstimation or sendResourceHandoff.
 function _exportScreeningMasterForEstimation(opts) {
   if (!DATA) { console.warn('No data loaded'); toast(t('asy.exportMasterForEstimation.noDataLoaded'), 'warn'); return; }
+  if (!opts?._allowStale && typeof OrebitRevision !== 'undefined' && !OrebitRevision.guardSyncExport(() => _exportScreeningMasterForEstimation({ ...(opts || {}), _allowStale: true }))) return false;
   // Export reads accepted/source labels; tab visits cannot apply a statistical proposal.
 
   const compLengthEl = document.getElementById('compLength');
@@ -10609,7 +10789,7 @@ function _exportScreeningMasterForEstimation(opts) {
     ...coverageLines,
     ...(capLines.length ? capLines : ['# topcut: none active']),
     ...treatmentLines,
-    outCols.join(',')
+    outCols.map(csvHeaderCell).join(',')
   ];
 
   let withDomain = 0, withXYZ = 0;
@@ -10715,11 +10895,19 @@ function _reportCompositeLength() {
 function _reportMedianRawIntervalLength() {
   const fi = colIdx('from_m'), ti = colIdx('to_m');
   if (!DATA || fi < 0 || ti < 0) return null;
-  const lens = DATA.rows
-    .map(r => (typeof r[ti] === 'number' && typeof r[fi] === 'number') ? r[ti] - r[fi] : null)
-    .filter(v => v != null && v > 0)
-    .sort((a, b) => a - b);
-  return lens.length ? lens[Math.floor(lens.length / 2)] : null;
+  const rows = DATA.rows, n = rows.length;
+  const buf = new Float64Array(n);
+  let cnt = 0;
+  for (let i = 0; i < n; i++) {
+    const r = rows[i], f = r[fi], t = r[ti];
+    if (typeof t === 'number' && typeof f === 'number') {
+      const len = t - f;
+      if (len > 0) buf[cnt++] = len;
+    }
+  }
+  if (!cnt) return null;
+  const lens = buf.subarray(0, cnt).sort();
+  return lens[cnt >> 1];
 }
 
 // ============= QAQC (docs/PLAN-audit-geologi-3fase.md T9) =============
@@ -10773,17 +10961,38 @@ const QAQC_HARD_THRESHOLD = 20;
 function _qaqcClassify() {
   if (!DATA) return null;
   const hi = colIdx('hole_id'), si = colIdx('sample_id');
+  const rows = DATA.rows, n = rows.length;
   const crm = [], blank = [], duplicate = [], normal = [];
-  DATA.rows.forEach((r, idx) => {
-    const hid = String(r[hi] ?? '').toUpperCase();
-    const sid = si >= 0 ? String(r[si] ?? '').toUpperCase() : '';
+  const holeCache = si < 0 ? new Map() : null;
+  for (let idx = 0; idx < n; idx++) {
+    const r = rows[idx];
+    const rawHid = r[hi];
+    if (holeCache) {
+      let cached = holeCache.get(rawHid);
+      if (!cached) {
+        const hid = String(rawHid ?? '').toUpperCase();
+        const idStr = hid.trim();
+        if (QAQC_BLANK_RE.test(idStr)) cached = { kind: 1, id: hid };
+        else if (QAQC_CRM_KEYWORD_RE.test(idStr)) cached = { kind: 2, id: hid, group: _qaqcCrmGroupKey(idStr) || 'STD' };
+        else if (QAQC_DUP_RE.test(idStr)) cached = { kind: 3, id: hid };
+        else cached = { kind: 0 };
+        holeCache.set(rawHid, cached);
+      }
+      if (cached.kind === 1) blank.push({ idx, row: r, id: cached.id });
+      else if (cached.kind === 2) crm.push({ idx, row: r, id: cached.id, group: cached.group });
+      else if (cached.kind === 3) duplicate.push({ idx, row: r, id: cached.id });
+      else normal.push({ idx, row: r });
+      continue;
+    }
+    const hid = String(rawHid ?? '').toUpperCase();
+    const sid = String(r[si] ?? '').toUpperCase();
     const idStr = (hid + ' ' + sid).trim();
-    if (QAQC_BLANK_RE.test(idStr)) { blank.push({ idx, row: r, id: hid || sid }); return; }
-    if (QAQC_CRM_KEYWORD_RE.test(idStr)) { crm.push({ idx, row: r, id: hid || sid, group: _qaqcCrmGroupKey(idStr) || 'STD' }); return; }
-    if (QAQC_DUP_RE.test(idStr)) { duplicate.push({ idx, row: r, id: hid || sid }); return; }
+    if (QAQC_BLANK_RE.test(idStr)) { blank.push({ idx, row: r, id: hid || sid }); continue; }
+    if (QAQC_CRM_KEYWORD_RE.test(idStr)) { crm.push({ idx, row: r, id: hid || sid, group: _qaqcCrmGroupKey(idStr) || 'STD' }); continue; }
+    if (QAQC_DUP_RE.test(idStr)) { duplicate.push({ idx, row: r, id: hid || sid }); continue; }
     normal.push({ idx, row: r });
-  });
-  return { crm, blank, duplicate, normal, total: DATA.rows.length };
+  }
+  return { crm, blank, duplicate, normal, total: n };
 }
 
 function _qaqcStripDupToken(hid) {
@@ -10848,24 +11057,25 @@ function _qaqcBlankAnalysis(classified, elemCol) {
 
 function _qaqcCrmGroups(classified, elemCol) {
   const ei = colIdx(elemCol);
-  const groups = {};
+  const groups = Object.create(null);
   if (!classified || ei < 0) return groups;
   classified.crm.forEach(item => {
     const v = item.row[ei];
-    (groups[item.group] = groups[item.group] || []).push({ idx: item.idx, id: item.id, value: Number.isFinite(v) ? v : null });
+    if (!Object.prototype.hasOwnProperty.call(groups, item.group)) groups[item.group] = [];
+    groups[item.group].push({ idx: item.idx, id: item.id, value: Number.isFinite(v) ? v : null });
   });
   return groups;
 }
 
 function _qaqcLoadCertified() {
-  try { return JSON.parse(localStorage.getItem(QAQC_CRM_STORAGE_KEY) || '{}'); } catch (e) { return {}; }
+  try { return Object.assign(Object.create(null), JSON.parse(localStorage.getItem(QAQC_CRM_STORAGE_KEY) || '{}')); } catch (e) { return Object.create(null); }
 }
 function _qaqcSaveCertified(obj) {
   try { localStorage.setItem(QAQC_CRM_STORAGE_KEY, JSON.stringify(obj)); } catch (e) { /* quota or private mode */ }
 }
 function qaqcSetCertified(group, field, rawValue) {
   const store = _qaqcLoadCertified();
-  store[group] = store[group] || {};
+  if (!Object.prototype.hasOwnProperty.call(store, group) || !store[group] || typeof store[group] !== 'object') store[group] = Object.create(null);
   const v = parseFloat(rawValue);
   store[group][field] = Number.isFinite(v) ? v : null;
   _qaqcSaveCertified(store);
@@ -10968,17 +11178,27 @@ function qaqcReportRows(summary) {
 
 function renderQAQC() {
   const div = document.getElementById('qaqc');
-  if (!div || !DATA) return;
-  const s = qaqcSummary();
-  if (!s.hasAnyQC) {
-    div.innerHTML = `
-      <div class="card">
-        <div class="hint warn">
-          <strong>${t('asy.qaqc.noneTitle')}</strong>
-          <p style="margin:6px 0 0;">${t('asy.qaqc.noneBody')}</p>
-          <p style="margin:6px 0 0;"><a data-docs="workflows/qaqc">${t('asy.qaqc.noneLink')}</a></p>
-        </div>
-      </div>`;
+  if (!div) return;
+  const s = DATA ? qaqcSummary() : null;
+  if (!s || !s.hasAnyQC) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const hint = document.createElement('div');
+    hint.className = 'hint warn';
+    const st = document.createElement('strong');
+    st.textContent = t('asy.qaqc.noneTitle');
+    const pb = document.createElement('p');
+    pb.style.margin = '6px 0 0';
+    pb.textContent = t('asy.qaqc.noneBody');
+    const pl = document.createElement('p');
+    pl.style.margin = '6px 0 0';
+    const lk = document.createElement('a');
+    lk.setAttribute('data-docs', 'workflows/qaqc');
+    lk.textContent = t('asy.qaqc.noneLink');
+    pl.appendChild(lk);
+    hint.append(st, pb, pl);
+    card.appendChild(hint);
+    div.replaceChildren(card);
     return;
   }
   if (!s.elemCol) {
@@ -11028,8 +11248,8 @@ function renderQAQC() {
             : v.verdict === 'ok' ? '<span class="class-badge class-measured">' + t('asy.qaqc.rate.good') + '</span>'
             : '<span class="class-badge class-indicated">' + t(v.verdict === 'no-cert' ? 'asy.qaqc.needsCert' : 'asy.qaqc.needsMeasurement') + '</span>';
           return `<tr><td>${escapeHtml(g)}</td><td>${pts.length}</td>
-            <td><input type="number" step="0.001" value="${cert.mean ?? ''}" style="width:90px;" onchange="qaqcSetCertified('${g}','mean',this.value)"></td>
-            <td><input type="number" step="0.001" value="${cert.sd ?? ''}" style="width:90px;" onchange="qaqcSetCertified('${g}','sd',this.value)"></td>
+            <td><input type="number" step="0.001" value="${cert.mean ?? ''}" style="width:90px;" data-crm-group="${escapeHtml(g)}" onchange="qaqcSetCertified(this.dataset.crmGroup,'mean',this.value)"></td>
+            <td><input type="number" step="0.001" value="${cert.sd ?? ''}" style="width:90px;" data-crm-group="${escapeHtml(g)}" onchange="qaqcSetCertified(this.dataset.crmGroup,'sd',this.value)"></td>
             <td>${badge}${v.failures && v.failures.length ? ` <span style="font-size:11px;color:var(--bad-ink);">${v.failures.length} ${t('asy.qaqc.violations')}</span>` : ''}</td></tr>`;
         }).join('')}
       </table>
@@ -11167,10 +11387,21 @@ async function _qaqcPlotDuplicates(hardStats) {
 // ============= REPORT =============
 function renderReport() {
   if (!DATA) return;
-  const holes = new Set(DATA.rows.map(r => r[colIdx('hole_id')])).size;
+  const hi = colIdx('hole_id');
   const elemCol = primaryElement();
   const ei = colIdx(elemCol);
-  const vals = ei >= 0 ? DATA.rows.map(r => r[ei]).filter(v => typeof v === 'number' && Number.isFinite(v) && v >= 0) : [];
+  const rows = DATA.rows, nRows = rows.length;
+  const holeSet = new Set();
+  const vals = [];
+  for (let i = 0; i < nRows; i++) {
+    const r = rows[i];
+    if (hi >= 0) holeSet.add(r[hi]);
+    if (ei >= 0) {
+      const v = r[ei];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) vals.push(v);
+    }
+  }
+  const holes = holeSet.size;
   const s = vals.length ? statsSummary(vals) : null;
 
   // Compute composites for summary -- uses whatever length the Composite tab
@@ -11238,6 +11469,7 @@ function renderReport() {
 async function exportPDF(evt) {
 if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return; }
   if (!window.jspdf) { toast(t('asy.maybeShowSupportMoment.jspdfNotLoaded'), 'bad'); return; }
+  if (typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return;
 
   const btn = (evt && evt.target) || document.getElementById('btnReportPdf') || document.querySelector('#tab12 button.btn');
   if (btn) { btn.disabled = true; btn.textContent = t('asy.maybeShowSupportMoment.generating'); }
@@ -11331,42 +11563,17 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
       chartToImage('lthBox',   900, 480),
     ]);
 
-    // Helper to add header/footer
-    const addFooter = () => {
-      pdf.setFontSize(8);
-      pdf.setTextColor(120);
-      var leftText = 'Orebit Assay \u00b7 ' + today;
-      pdf.text(leftText, 15, H - 8);
-      // Task 5: product/version/timestamp watermark on EVERY page.
-      pdf.setFontSize(7);
-      pdf.setTextColor(153);
-      pdf.text('Generated by Orebit GeoSuite ' + window.OREBIT_VERSION + ' \u00b7 ' + new Date().toISOString().replace('T',' ').slice(0,19) + ' \u00b7 orebit.id', W - 10, H - 3, {align: 'right'});
-      pdf.setTextColor(15, 23, 42);
-    };
+    // Helper to add header/footer (shared OrebitScreeningReport visual system)
+    const addFooter = () => {};
     const addHeader = (title, subtitle) => {
-      pdf.setFillColor(0, 128, 128);
-      pdf.rect(0, 0, W, 25, 'F');
-      pdf.setTextColor(255);
-      pdf.setFont('helvetica','bold');
-      pdf.setFontSize(16);
-      pdf.text(title, 15, 13);
-      pdf.setFont('helvetica','normal');
-      pdf.setFontSize(10);
-      if (subtitle) pdf.text(subtitle, 15, 19);
-      pdf.setTextColor(15, 23, 42);
+      OrebitScreeningReport.header(pdf, 'Assay', title, subtitle);
     };
 
-    // ===== PAGE 1: COVER (densified) =====
-    addHeader('Orebit Assay Report', 'Orebit GeoSuite · ' + (document.querySelector('meta[name="product-version"]')?.getAttribute('content') || 'v2.9.1') + ' · Technical EDA draft');
-    pdf.setFont('helvetica','bold');
-    pdf.setFontSize(20);
-    pdf.text('Orebit Assay Report', 15, 42);
+    // ===== PAGE 3: DATASET & DISTRIBUTION SUMMARY =====
+    addHeader('Dataset & distribution summary', `${today}  ·  Commodity: ${elemCol}  ·  ${DATA.rows.length.toLocaleString('en-US')} samples · ${holes.length} holes`);
     pdf.setFont('helvetica','normal');
-    pdf.setFontSize(10);
-    pdf.setTextColor(75, 85, 99);
-    pdf.text(`${today}  ·  Commodity: ${elemCol}  ·  ${DATA.rows.length.toLocaleString('en-US')} samples · ${holes.length} holes`, 15, 49);
-    pdf.setFontSize(8); pdf.setTextColor(153, 27, 27);
-    pdf.text('TECHNICAL EDA DRAFT — not a public JORC/KCMI Mineral Resource statement', 15, 54);
+    pdf.setFontSize(8.5); pdf.setTextColor(153, 27, 27);
+    pdf.text('TECHNICAL EDA DRAFT — not a public JORC/KCMI Mineral Resource statement', 15, 48);
     pdf.setTextColor(15, 23, 42);
 
     // Stat cards (2x2)
@@ -11451,7 +11658,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
     pdf.addPage();
     addHeader('02 · Dataset Overview', 'Validation & data quality checks');
     pdf.setFontSize(11); pdf.setFont('helvetica','bold');
-    pdf.text('Summary', 15, 35);
+    pdf.text('Summary', 15, 48);
     pdf.setFont('helvetica','normal');
     pdf.setFontSize(10);
     const summaryLines = [
@@ -11461,13 +11668,13 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
       `Lithology coverage: ${colIdx('lithology') >= 0 ? 'logged' : 'not available'}`,
       `Spatial coords: ${colIdx('midx') >= 0 ? 'available' : 'not available'}`
     ];
-    summaryLines.forEach((l,i) => pdf.text(l, 15, 43 + i*6));
+    summaryLines.forEach((l,i) => pdf.text(l, 15, 55 + i*6));
 
     pdf.setFontSize(11); pdf.setFont('helvetica','bold');
-    pdf.text('Validation results', 15, 80);
+    pdf.text('Validation results', 15, 92);
     pdf.setFont('helvetica','normal');
     pdf.setFontSize(9);
-    let yPos = 88;
+    let yPos = 100;
     checks.slice(0, 14).forEach(c => {
       const icon = c.severity === 'fail' ? '[FAIL]' : c.severity === 'warn' ? '[WARN]' : '[ OK ]';
       const color = c.severity === 'fail' ? [220,38,38] : c.severity === 'warn' ? [217,119,6] : [5,150,105];
@@ -11495,7 +11702,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
       ['P98', s.p98.toFixed(3)],
       ['P99', s.p99.toFixed(3)]
     ];
-    yPos = 40;
+    yPos = 48;
     pdf.setFont('helvetica','bold'); pdf.text('Metric', 15, yPos); pdf.text('Value', 70, yPos);
     pdf.setFont('helvetica','normal');
     statsTable.forEach(([k,v]) => { yPos += 6; pdf.text(k, 15, yPos); pdf.text(String(v), 70, yPos); });
@@ -11606,14 +11813,16 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
 
     // Histogram chart embed (univariate distribution)
     if (imgHist) {
-      const imgY = yPos + 10;
-      const imgW = W - 30, imgH = 105;
-      try {
-        pdf.addImage(imgHist, 'PNG', 15, imgY, imgW, imgH, undefined, 'FAST');
-        pdf.setFontSize(8); pdf.setTextColor(120);
-        pdf.text(`Histogram · ${elemCol} (n=${vals.length.toLocaleString('en-US')})`, 15, imgY + imgH + 4);
-        pdf.setTextColor(15, 23, 42);
-      } catch (e) { console.warn('addImage statHist failed:', e); }
+      const imgY = yPos + 8;
+      const imgW = W - 30, imgH = Math.min(105, H - 24 - imgY);
+      if (imgH >= 40) {
+        try {
+          pdf.addImage(imgHist, 'PNG', 15, imgY, imgW, imgH, undefined, 'FAST');
+          pdf.setFontSize(8); pdf.setTextColor(120);
+          pdf.text(`Histogram · ${elemCol} (n=${vals.length.toLocaleString('en-US')})`, 15, imgY + imgH + 4);
+          pdf.setTextColor(15, 23, 42);
+        } catch (e) { console.warn('addImage statHist failed:', e); }
+      }
     }
     addFooter();
 
@@ -11628,7 +11837,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
     const sCapped = statsSummary(cappedVals);
 
     pdf.setFontSize(10);
-    yPos = 38;
+    yPos = 48;
     pdf.setFont('helvetica','bold');
     pdf.text('Metric', 15, yPos);
     pdf.text('Current data', 60, yPos);
@@ -11746,7 +11955,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
       }).filter(Boolean).sort((a,b) => b.sR.mean - a.sR.mean);
 
       pdf.setFontSize(9);
-      yPos = 38;
+      yPos = 48;
       pdf.setFont('helvetica','bold');
       pdf.text('Litho',     15, yPos);
       pdf.text('n',         44, yPos);
@@ -11843,7 +12052,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
         return { l, n: v.length, s: v.length ? statsSummary(v) : null };
       }).filter(x => x.s).sort((a,b) => b.s.mean - a.s.mean);
       pdf.setFontSize(10);
-      yPos = 40;
+      yPos = 48;
       pdf.setFont('helvetica','bold');
       pdf.text('Litho', 15, yPos); pdf.text('n', 50, yPos); pdf.text('Mean', 75, yPos); pdf.text('Median', 105, yPos); pdf.text('SD', 135, yPos); pdf.text('CV', 155, yPos); pdf.text('P99', 175, yPos);
       yPos += 4; pdf.line(15, yPos, W-15, yPos); yPos += 4;
@@ -11882,7 +12091,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
     pdf.addPage();
     addHeader('07 · KCMI Table 1 Section 1', 'Auto-fill commentary');
     pdf.setFontSize(10);
-    yPos = 40;
+    yPos = 48;
     pdf.setFont('helvetica','bold');
     pdf.text('Sampling Techniques and Data — auto-generated', 15, yPos);
     yPos += 8;
@@ -11976,11 +12185,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
     pdf.setTextColor(15, 23, 42);
     addFooter();
 
-    // Add watermark footer (bottom-right of last page)
-    const footerText = `Generated by Orebit GeoSuite ${window.OREBIT_VERSION} · ${new Date().toISOString().replace('T',' ').slice(0,19)} · orebit.id`;
-    pdf.setFontSize(8);
-    pdf.setTextColor(153, 153, 153);
-    pdf.text(footerText, pdf.internal.pageSize.getWidth() - 10, pdf.internal.pageSize.getHeight() - 8, {align: 'right'});
+    // Shared footer handled by OrebitScreeningReport.save()
 
     const fi=colIdx('from_m'),ti=colIdx('to_m');let inputLength=0,inputGradeLength=0,compLength=0,compGradeLength=0;
     for(const row of DATA.rows){const grade=row[ei],len=row[ti]-row[fi];if(Number.isFinite(grade)&&grade>=0&&Number.isFinite(len)&&len>0){inputLength+=len;inputGradeLength+=grade*len;}}
@@ -12064,42 +12269,114 @@ function renderKCMI() {
         .replace('{blank}', qaqcS.classified.blank.length)
         .replace('{dup}', qaqcS.classified.duplicate.length)
     : `<span style="color:var(--bad-ink);">${t('asy.kc.qaqcNone')}</span>`;
-  const holes = [...new Set(DATA.rows.map(r => r[colIdx('hole_id')]))].filter(Boolean);
-  const vals = ei >= 0 ? DATA.rows.map(r => r[ei]).filter(v => typeof v === 'number' && v > 0) : [];
-  const s = vals.length ? statsSummary(vals) : null;
-  const li = colIdx('lithology');
-  const lithoCounts = {};
-  if (li >= 0) {
-    DATA.rows.forEach(r => { if (r[li]) lithoCounts[r[li]] = (lithoCounts[r[li]]||0) + 1; });
+  const hi = colIdx('hole_id'), li = colIdx('lithology'), xi = colIdx('midx'), yi = colIdx('midy');
+  const rows = DATA.rows, nRows = rows.length;
+  const holeSet = new Set();
+  const vals = [];
+  const lithoCounts = Object.create(null);
+  const hasXY = xi >= 0 && yi >= 0;
+  const byHole = hasXY ? Object.create(null) : null;
+  for (let i = 0; i < nRows; i++) {
+    const r = rows[i];
+    const h = hi >= 0 ? r[hi] : undefined;
+    if (h) holeSet.add(h);
+    if (ei >= 0) {
+      const v = r[ei];
+      if (typeof v === 'number' && v > 0) vals.push(v);
+    }
+    if (li >= 0 && r[li]) lithoCounts[r[li]] = (lithoCounts[r[li]] || 0) + 1;
+    if (hasXY) {
+      let b = byHole[h];
+      if (!b) { b = { sx: 0, nx: 0, sy: 0, ny: 0 }; byHole[h] = b; }
+      const vx = r[xi], vy = r[yi];
+      if (typeof vx === 'number') { b.sx += vx; b.nx++; }
+      if (typeof vy === 'number') { b.sy += vy; b.ny++; }
+    }
   }
+  const holes = [...holeSet];
+  const s = vals.length ? statsSummary(vals) : null;
   const lithoStr = Object.entries(lithoCounts).sort((a,b) => b[1]-a[1]).map(([l,c]) => `${escapeHtml(l)}(${c})`).join(', ');
 
   // NN spacing
   let medSpacing = null, estRange = null;
-  const xi = colIdx('midx'), yi = colIdx('midy');
-  if (xi >= 0 && yi >= 0) {
-    const byHole = {};
-    DATA.rows.forEach(r => {
-      const h = r[colIdx('hole_id')];
-      if (!byHole[h]) byHole[h] = { xs: [], ys: [] };
-      if (typeof r[xi] === 'number') byHole[h].xs.push(r[xi]);
-      if (typeof r[yi] === 'number') byHole[h].ys.push(r[yi]);
-    });
-    const pts = Object.values(byHole).map(b => ({
-      x: b.xs.reduce((a,c)=>a+c,0)/b.xs.length,
-      y: b.ys.reduce((a,c)=>a+c,0)/b.ys.length
-    })).filter(p => isFinite(p.x) && isFinite(p.y));
-    if (pts.length > 1) {
-      const nn = pts.map(p => {
-        let best = Infinity;
-        pts.forEach(q => {
-          if (p === q) return;
-          const d = Math.sqrt((p.x-q.x)**2 + (p.y-q.y)**2);
-          if (d < best) best = d;
-        });
-        return best;
-      });
-      const sorted = [...nn].sort((a,b) => a-b);
+  if (hasXY) {
+    const pts = [];
+    for (const b of Object.values(byHole)) {
+      if (b.nx && b.ny) {
+        const px = b.sx / b.nx, py = b.sy / b.ny;
+        if (isFinite(px) && isFinite(py)) pts.push({ x: px, y: py });
+      }
+    }
+    const m = pts.length;
+    if (m > 1) {
+      const nn = new Array(m);
+      if (m < 64) {
+        for (let i = 0; i < m; i++) {
+          const p = pts[i];
+          let best = Infinity;
+          for (let j = 0; j < m; j++) {
+            if (i === j) continue;
+            const d = Math.sqrt((p.x - pts[j].x) ** 2 + (p.y - pts[j].y) ** 2);
+            if (d < best) best = d;
+          }
+          nn[i] = best;
+        }
+      } else {
+        // Exact 2D k-d tree preserving Math.sqrt((px-qx)**2 + (py-qy)**2).
+        const order = new Int32Array(m);
+        for (let i = 0; i < m; i++) order[i] = i;
+        const nodeIdx = new Int32Array(m), nodeX = new Float64Array(m), nodeY = new Float64Array(m);
+        const nodeAxis = new Uint8Array(m), nodeLeft = new Int32Array(m), nodeRight = new Int32Array(m);
+        let nextNode = 0;
+        const nth = (lo, hiPos, k, axis) => {
+          while (lo < hiPos) {
+            const pivPt = pts[order[(lo + hiPos) >> 1]];
+            const piv = axis === 0 ? pivPt.x : pivPt.y;
+            let l = lo, r = hiPos;
+            while (l <= r) {
+              while ((axis === 0 ? pts[order[l]].x : pts[order[l]].y) < piv) l++;
+              while ((axis === 0 ? pts[order[r]].x : pts[order[r]].y) > piv) r--;
+              if (l <= r) { const tmp = order[l]; order[l] = order[r]; order[r] = tmp; l++; r--; }
+            }
+            if (r < k) lo = l;
+            if (k < l) hiPos = r;
+          }
+        };
+        const build = (lo, hiPos, depth) => {
+          if (lo > hiPos) return -1;
+          const mid = (lo + hiPos) >> 1, axis = depth & 1;
+          if (lo < hiPos) nth(lo, hiPos, mid, axis);
+          const id = nextNode++, pt = pts[order[mid]];
+          nodeIdx[id] = order[mid]; nodeX[id] = pt.x; nodeY[id] = pt.y; nodeAxis[id] = axis;
+          nodeLeft[id] = build(lo, mid - 1, depth + 1);
+          nodeRight[id] = build(mid + 1, hiPos, depth + 1);
+          return id;
+        };
+        const root = build(0, m - 1, 0);
+        const stackNode = new Int32Array(128), stackBound = new Float64Array(128);
+        for (let i = 0; i < m; i++) {
+          const px = pts[i].x, py = pts[i].y;
+          let best = Infinity, sp = 0;
+          stackNode[sp] = root; stackBound[sp] = 0; sp++;
+          while (sp > 0) {
+            sp--;
+            if (stackBound[sp] >= best) continue;
+            const k = stackNode[sp];
+            if (nodeIdx[k] !== i) {
+              const d = Math.sqrt((px - nodeX[k]) ** 2 + (py - nodeY[k]) ** 2);
+              if (d < best) { best = d; if (best === 0) break; }
+            }
+            const diff = nodeAxis[k] === 0 ? px - nodeX[k] : py - nodeY[k];
+            const absDiff = diff < 0 ? -diff : diff;
+            const near = diff <= 0 ? nodeLeft[k] : nodeRight[k];
+            const far = diff <= 0 ? nodeRight[k] : nodeLeft[k];
+            if (far >= 0 && absDiff < best) { stackNode[sp] = far; stackBound[sp] = absDiff; sp++; }
+            if (near >= 0) { stackNode[sp] = near; stackBound[sp] = 0; sp++; }
+          }
+          nn[i] = best;
+        }
+      }
+      const sorted = nn.sort((a, b) => a - b);
       medSpacing = percentile(sorted, 0.5);
       estRange = medSpacing * 2;
     }
@@ -12323,11 +12600,10 @@ if (typeof deleteProjectFromDB === 'function') window.deleteProjectFromDB = dele
     <p class="help-meta" data-i18n="help.escHint">Press <kbd>Esc</kbd> or click outside the modal to close</p>
 
     <div class="help-section dataset">
-      <h3>Sample Dataset — Thalanga VMS</h3>
-      <p><strong>Thalanga Volcanogenic Massive Sulphide (VMS) deposit</strong> — Charters Towers region, Queensland, Australia. Pb-Zn-Cu-Ag VMS host-rock dataset used as industry-standard training data for drillhole workflows.</p>
-      <p><strong>Embedded sample data:</strong> Thalanga RGMWP prospect — 40 holes · 1,241 composites (output of Core).</p>
-      <p><strong>Source:</strong> <a href="https://geoscience.data.qld.gov.au/dataset/ds100103" target="_blank" rel="noopener noreferrer">Queensland Government Geoscience Data — ds100103</a> (public domain, Creative Commons Attribution).</p>
-      <p class="help-meta">Attribution: Geological Survey of Queensland, Department of Resources, Queensland Government.</p>
+      <h3>Sample Dataset — Synthetic Nickel Laterite</h3>
+      <p><strong>Synthetic Nickel Laterite composite dataset</strong> — multi-element laterite intervals (Ni, Fe, Co, MgO, SiO₂, Al₂O₃, Cr₂O₃) spanning limonite, saprolite, and bedrock domains, prepared for Exploratory Data Analysis (EDA) and QA/QC workflows.</p>
+      <p><strong>Embedded sample data:</strong> 350 holes · 7,447 intervals (ready output of Core preparation).</p>
+      <p><strong>License:</strong> Creative Commons Attribution 4.0 (CC BY 4.0) synthetic training dataset generated by Orebit.</p>
     </div>
 
     <div class="help-section method">
@@ -12349,9 +12625,9 @@ if (typeof deleteProjectFromDB === 'function') window.deleteProjectFromDB = dele
       <h3>Quick Workflow</h3>
       <ol>
         <li><strong>Upload</strong> — master.csv from Stage 01 (or use the sample)</li>
-        <li><strong>Composite</strong> — pick an interval (default 1m)</li>
-        <li><strong>Domain</strong> — assign by lithology or auto-cluster</li>
-        <li><strong>Export master CSV</strong> (Tab 11 Domain) for handoff to Stage 03</li>
+        <li><strong>QA/QC &amp; Stats</strong> — check CRM/blanks/duplicates, distributions and optional top-cut</li>
+        <li><strong>Domain &amp; Composite</strong> — review geological population and build 1m composites</li>
+        <li><strong>Report &amp; Handoff</strong> (Tab 7 Composite / Tab 13 Report) for Stage 03</li>
       </ol>
     </div>
 
@@ -12373,77 +12649,6 @@ window.addEventListener("load", function() {
   if (sk) { sk.style.opacity = "0"; setTimeout(function() { sk.remove(); }, 300); }
 });
 </script>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 <!-- ═══ KZZ-V4: Compact Navbar Only (2026-06-27) ═══ -->
 <style id="kzz-v4">
@@ -12504,72 +12709,6 @@ body header.orebit-header .orebit-phase-pill {
   margin-left: 4px !important;
 }
 </style>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 <!-- Licence gate removed 2026-09-25 (GPL-3.0 open source, owner decision O2 in
      docs/PLAN-opensource-dan-excellence.md): every module is free, web and Desktop. -->

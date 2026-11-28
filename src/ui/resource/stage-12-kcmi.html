@@ -26,15 +26,15 @@
         <p id="resourceReportSelectionSummary"></p>
         <p id="resourceReportBasisSummary"></p>
       </div>
+      <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;">
+        <input type="checkbox" id="reportAuditAppendix">
+        <span data-i18n="res.reportInsight.auditAppendixLabel">Include 1-page calculation audit appendix</span>
+      </label>
       </div>
       <button class="btn" id="pdf-export-btn" onclick="exportPDF()" data-i18n="kcmi.exportPdfBtn">Generate Handoff PDF Report</button>
+      <button class="btn secondary" id="kcmiSaveProjectBtn" onclick="exportBundle()" data-i18n="kcmi.saveProjectBtn">Save project (.orebit)</button>
       <button class="btn secondary" onclick="saveAllPlotsZip()" title="Download all rendered charts as a single ZIP file" data-i18n-attr="title:kcmi.savePlotsZipTitle" data-i18n="kcmi.savePlotsZipBtn">📦 Save All Plots (ZIP)</button>
-    <p style="font-size:12px;color:var(--fg-mute);margin-top:8px;" data-i18n="kcmi.pdfHint">8-page PDF: cover, variogram, block model, grade estimation, swath validation, classification, cut-off sensitivity, and KCMI commentary.</p>
-  </div>
-  <div class="card" style="margin-top:10px;">
-    <h3 data-i18n="kcmi.processingLogTitle">Processing Log</h3>
-    <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;" data-i18n="kcmi.processingLogHint">Every estimation step applied this session (variography, block model, kriging, classification). Embedded in the PDF report so the reported numbers are always traceable.</p>
-    <div class="pipeline-badge" style="padding:10px 12px;background:var(--bg-soft,rgba(0,128,128,0.06));border:1px solid var(--border,rgba(0,128,128,0.2));border-radius:8px;"></div>
+    <p style="font-size:12px;color:var(--fg-mute);margin-top:8px;" data-i18n="kcmi.pdfHint">PDF starts with the selected-cutoff result, scope and next steps, followed by plots, validation and calculation details.</p>
   </div>
   <div id="kcmiContent"></div>
   <div class="card" style="margin-top:10px;">
@@ -42,9 +42,16 @@
     <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;" data-i18n="kcmi.dataPreviewHint">First 10 rows of the block model / composite data that will be exported.</p>
     <div id="dataPreview"></div>
   </div>
-  <div class="card" style="margin-top:10px;">
-    <h3 data-i18n="kcmi.exportHistoryTitle">Export History</h3>
-    <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;" data-i18n="kcmi.exportHistoryHint">Audit trail of every download this session (max 20). Persists in browser localStorage.</p>
-    <div id="exportHistory"></div>
-  </div>
+  <details class="card workflow-inspection" id="resourceReportAuditDetails" style="margin-top:10px;">
+    <summary data-i18n="kcmi.auditTrailTitle">Processing log &amp; export history</summary>
+    <div style="margin-top:10px;">
+      <h3 data-i18n="kcmi.processingLogTitle">Processing Log</h3>
+      <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;" data-i18n="kcmi.processingLogHint">Every estimation step applied this session (variography, block model, kriging, classification). Embedded in the PDF report so the reported numbers are always traceable.</p>
+      <div class="pipeline-badge" style="padding:10px 12px;background:var(--bg-soft,rgba(0,128,128,0.06));border:1px solid var(--border,rgba(0,128,128,0.2));border-radius:8px;"></div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0 10px;">
+      <h3 data-i18n="kcmi.exportHistoryTitle">Export History</h3>
+      <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;" data-i18n="kcmi.exportHistoryHint">Audit trail of every download this session (max 20). Persists in browser localStorage.</p>
+      <div id="exportHistory"></div>
+    </div>
+  </details>
 </div>

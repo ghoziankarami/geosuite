@@ -118,6 +118,17 @@ with tempfile.TemporaryDirectory() as temp:
               await _drainPlotQueue();return replacement.textContent==='new dataset'&&!replacement.data;
             }""")
             assert result
+            # Non-statistics stage navigation must not sort the full grade array unnecessarily.
+            stats_on_nav = page.evaluate("""() => {
+              showTab(1);
+              const orig = window.statsSummary;
+              let calls = 0;
+              window.statsSummary = function() { calls++; return orig.apply(this, arguments); };
+              showTab(2);
+              window.statsSummary = orig;
+              return calls;
+            }""")
+            assert stats_on_nav == 0, f'showTab(2) should not invoke statsSummary, got {stats_on_nav}'
             browser.close()
             print('PASS Assay: 18,000 uploaded rows; full numerical population, lazy optional tools, bounded plots, exact contact workload, current domain diagnosis, editable parameters and dataset/job reset.')
     finally:

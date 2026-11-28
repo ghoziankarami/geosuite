@@ -378,7 +378,7 @@
         const status=el('p','domain-note');status.setAttribute('role','status');
         apply.onclick=()=>{try{OrebitCoreDomain.editSolidDisplay(domain.code,label.value,colour.value);selectedLayer.revision=OrebitCoreDomain.interpretationRevision();render();}
           catch(error){status.textContent=error.message;}};
-        remove.onclick=async()=>{if(!await orebitConfirm(tt('dom.layers.deleteSolidConfirm',{name:domain.displayName||domain.label||domain.code})))return;
+        remove.onclick=async()=>{if(!await orebitConfirm(tt('dom.layers.deleteSolidConfirm',{name:domain.displayName||domain.label||domain.code}),{destructive:true}))return;
           OrebitCoreDomain.removeSolid(domain.code);layerJob++;selectedLayer=null;solid.accepted=null;
           if(solid.code.trim()===domain.code){solid.result=null;solid.error=null;clearReview();}
           acceptState();readiness();render();};
@@ -403,7 +403,7 @@
         const status=el('p','domain-note');status.setAttribute('role','status');
         apply.onclick=()=>{try{OrebitCoreDomain.editSurfaceDisplay(surface.id,label.value,colour.value);selectedLayer.revision=OrebitCoreDomain.interpretationRevision();solidForm();render();}
           catch(error){status.textContent=error.message;}};
-        remove.onclick=async()=>{if(!await orebitConfirm(tt('dom.layers.deleteConfirm',{name:surface.displayName||surface.name})))return;
+        remove.onclick=async()=>{if(!await orebitConfirm(tt('dom.layers.deleteConfirm',{name:surface.displayName||surface.name}),{destructive:true}))return;
           OrebitCoreDomain.removeSurface(surface.id);layerJob++;selectedLayer=null;
           for(const key of ['upperSurface','lowerSurface'])if(solid[key]===surface.id)solid[key]='';
           solid.result=null;clearReview();saveWorkspace();surfaceLibraryForm();solidForm();render();};
@@ -767,7 +767,7 @@
       }catch{note.textContent=t('dom.book.invalid');}
     });
     remove.addEventListener('click',async()=>{
-      if(!await window.orebitConfirm(t('dom.book.removeConfirm')))return;
+      if(!await window.orebitConfirm(t('dom.book.removeConfirm'),{destructive:true}))return;
       const target='book:'+choose.value;
       OrebitCoreDomain.setCodebook(OrebitCoreDomain.codebook().filter(d=>d.code!==choose.value));
       if(contact.target===target){selectDomain('');contact.target='';}
@@ -1387,7 +1387,7 @@
     const undo = button('dom.loft.undo', 'domainLoftUndo', () => step(loft.undo, loft.redo));
     const redo = button('dom.loft.redo', 'domainLoftRedo', () => step(loft.redo, loft.undo));
     const newDomain = button('dom.loft.newDomain','domainLoftNewDomain',async()=>{
-      if((loft.sections.length||loft.draft.length)&&typeof orebitConfirm==='function'&&!await orebitConfirm(t('dom.loft.newDomainConfirm')))return;
+      if((loft.sections.length||loft.draft.length)&&typeof orebitConfirm==='function'&&!await orebitConfirm(t('dom.loft.newDomainConfirm'),{destructive:true}))return;
       const named=contact.target.startsWith('book:');stashDomain();contact.target='';
       if(named){loft.undo=[];loft.redo=[];}else remember();
       loft.domainCode=null;loft.selection=null;loft.draft=[];loft.draftAt=null;loft.sections=[];loft.endRule='';loft.error=null;
@@ -1811,7 +1811,7 @@
         mark.tabIndex = 0;
         mark.setAttribute('role', 'button');
         mark.setAttribute('aria-expanded', 'false');
-        mark.setAttribute('aria-label', t('help.title'));
+        mark.setAttribute('aria-label', t('help.inlineNote'));
         const body = document.createElement('span');
         body.className = 'domain-qhelp-text';
         body.setAttribute('role', 'note');

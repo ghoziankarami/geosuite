@@ -98,6 +98,9 @@ def main():
                         states=[]
                         for task in ('book','contacts','solid','handoff'):
                             activate(page.locator(f'.domain-steps [data-domain-step="{task}"]'),touch)
+                            if task == 'handoff' and page.locator('#domainContinueExport').is_visible():
+                                check(not page.locator('#tab14 .workflow-stage-bar-next').is_visible(),
+                                      tag+': Handoff keeps only the dedicated export action')
                             for theme,zoom in (('light',1),('light',2),('dark',1),('dark',2)):
                                 active_diagnostic.update(stage='layout',task=task,theme=theme,zoom=zoom)
                                 if page.evaluate('(document.documentElement.getAttribute("data-theme")||"light")')!=theme:page.evaluate('toggleTheme()')

@@ -137,11 +137,12 @@ header.orebit-header .orebit-link:hover {{
    its styling are gone. */
 
 .orebit-avatar {{
-  width: 34px !important; height: 34px !important;
+  width: 44px !important; height: 44px !important;
+  min-width: 44px !important; min-height: 44px !important;
   border-radius: 50% !important;
   flex: none !important;
   cursor: pointer !important;
-  margin-left: 6px !important;
+  margin-left: 4px !important;
   background: linear-gradient(135deg, var(--slate-700, #334155), var(--slate-900, #0f172a)) !important;
   color: #fff !important;
   display: grid !important;
@@ -176,15 +177,17 @@ header.orebit-header .orebit-link:hover {{
 /* === Profile / project menu === */
 .orebit-profile-menu {{
   position: fixed !important;
-  top: 58px !important; right: 16px !important;
-  width: 300px !important;
+  top: 58px !important; right: 12px !important;
+  width: min(300px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - 72px) !important;
   background: var(--bg) !important;
   border: 1px solid var(--border) !important;
   border-radius: 14px !important;
   box-shadow: 0 16px 40px -8px rgba(15,23,42,0.28), 0 4px 12px -4px rgba(15,23,42,0.14) !important;
   z-index: 1200 !important;
   padding: 0 !important;
-  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
   display: none !important;
   font-size: 13.5px !important;
 }}
@@ -214,7 +217,7 @@ header.orebit-header .orebit-link:hover {{
 .orebit-profile-row .v {{ font-weight: 600 !important; color: var(--fg) !important; font-variant-numeric: tabular-nums !important; }}
 .orebit-profile-act {{
   display: flex !important; align-items: center !important; gap: 10px !important; width: 100% !important;
-  padding: 10px 16px !important; background: transparent !important; border: none !important;
+  min-height: 44px !important; padding: 10px 16px !important; background: transparent !important; border: none !important;
   color: var(--fg-body) !important; font-size: 13.5px !important; font-family: inherit !important;
   cursor: pointer !important; text-align: left !important; transition: background 0.12s !important;
 }}
@@ -246,9 +249,9 @@ header.orebit-header .orebit-link:hover {{
   width: 100% !important; box-sizing: border-box !important;
   padding: 8px 10px !important; font-size: 13.5px !important; font-family: inherit !important;
   background: var(--bg-alt, var(--bg)) !important; color: var(--fg) !important;
-  border: 1px solid var(--border) !important; border-radius: 8px !important; outline: none !important;
+  border: 1px solid var(--border) !important; border-radius: 8px !important;
 }}
-.orebit-edit-inp:focus {{ border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent-soft, rgba(13,148,136,0.18)) !important; }}
+.orebit-edit-inp:focus {{ border-color: var(--accent) !important; outline: 2px solid var(--accent) !important; outline-offset: 1px !important; }}
 .orebit-edit-btns {{ display: flex !important; gap: 8px !important; margin-top: 12px !important; }}
 .orebit-edit-btns button {{
   flex: 1 !important; height: 36px !important; border-radius: 8px !important; cursor: pointer !important;
@@ -256,7 +259,7 @@ header.orebit-header .orebit-link:hover {{
 }}
 .orebit-edit-cancel {{ background: transparent !important; color: var(--fg-body) !important; }}
 .orebit-edit-cancel:hover {{ background: var(--bg-alt) !important; }}
-.orebit-edit-save {{ background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }}
+.orebit-edit-save {{ background: var(--accent) !important; color: var(--fg-on-accent, #fff) !important; border-color: var(--accent) !important; }}
 .orebit-edit-save:hover {{ filter: brightness(1.06) !important; }}
 
 /* === Sidebar footer: relocated Undo + Glossary === */
@@ -299,6 +302,13 @@ header.orebit-header .orebit-link:hover {{
   .wrap > header.orebit-header {{
     grid-column: 1 / -1 !important;
     margin: 0 !important;
+  }}
+  .wrap > .orebit-offline-banner {{
+    grid-column: 1 / -1 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
   }}
   .wrap > .demo-banner,
   .wrap > .scope-banner {{
@@ -423,10 +433,43 @@ header.orebit-header .orebit-link:hover {{
   }}
 }}
 
+/* === Offline banner === */
+.orebit-offline-banner {{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 0 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-alt, #f1f5f9);
+  color: var(--fg-body);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}}
+.orebit-offline-banner[hidden] {{ display: none !important; }}
+.orebit-offline-banner .offline-dot {{
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--fg-mute, #64748b);
+}}
+[data-theme="dark"] .orebit-offline-banner,
+body.dark .orebit-offline-banner {{
+  background: var(--bg-alt, #1e293b);
+  border-color: var(--border);
+}}
+
 /* === MOBILE / TABLET (<1080px) === */
 @media (max-width: 1079px) {{
-  /* Header install and navigation remain usable on touch tablets too. */
-  header.orebit-header .toolbar [data-install-app] {{ min-height:44px !important;display:inline-flex;align-items:center; }}
+  /* Header install, language, help and profile controls remain >=44x44 on touch tablets too. */
+  header.orebit-header .toolbar [data-install-app]:not([hidden]) {{ min-height:44px !important; min-width:44px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; }}
+  header.orebit-header .toolbar #lang-switch,
+  header.orebit-header .toolbar .orebit-help-bubble.orebit-help-header,
+  header.orebit-header .toolbar .orebit-ai-header-btn,
+  header.orebit-header .toolbar .orebit-avatar {{ min-height:44px !important; min-width:44px !important; }}
   /* iPad / tablet: hide sidebar, use full-width content */
   body .wrap {{ grid-template-columns: 1fr !important; }}
   body .wrap > nav.tabs {{ display: none !important; }}
@@ -508,10 +551,16 @@ header.orebit-header .orebit-link:hover {{
   .tab {{ font-size: 14px !important; }}
   .section-label {{ font-size: 12px !important; }}
   .mobile-bottom-nav {{ font-size: 12px !important; }}
-  .mobile-bottom-nav .nav-item span {{ font-size: 12px !important; }}
+  .mobile-bottom-nav .nav-item span {{ font-size: 12px !important; max-width: 100%; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }}
 
-  header.orebit-header {{
-    padding: 10px 14px !important;
+  html body .wrap > header.orebit-header {{
+    padding: 8px 12px !important;
+    margin: 0 -16px 6px !important;
+    gap: 4px 6px !important;
+    flex-wrap: wrap !important;
+    height: auto !important;
+    min-height: 56px !important;
+    box-sizing: border-box !important;
     /* CRITICAL: backdrop-filter on header creates a containing block that
        traps position:fixed children (the toolbar drawer). Disable on mobile
        so the drawer can be fixed to the viewport, not the 56px header. */
@@ -525,7 +574,7 @@ header.orebit-header .orebit-link:hover {{
     padding: 6px 8px !important;
     font-size: 12px !important;
   }}
-  /* On mobile, hide Help/Tour/Glossary in toolbar (use floating help instead) */
+  /* On mobile, hide non-menu Help/Tour/Glossary shortcuts in toolbar (Help menu ? stays visible) */
   header.orebit-header .toolbar [data-orebit-collapse-mobile] {{ display: none !important; }}
 
   /* Mobile: docs link icon-only (book icon) to keep ID toggle + profile avatar on-screen */
@@ -560,7 +609,9 @@ header.orebit-header .orebit-link:hover {{
     display: flex !important;
     position: static !important;
     flex-direction: row !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
+    justify-content: flex-end !important;
     gap: 4px !important;
     transform: none !important;
     width: auto !important;
@@ -581,6 +632,26 @@ header.orebit-header .orebit-link:hover {{
     width: auto !important;
     justify-content: center !important;
     text-align: center !important;
+  }}
+  header.orebit-header .toolbar .orebit-help-bubble.orebit-help-header span {{ display: none !important; }}
+  header.orebit-header .toolbar .orebit-help-bubble.orebit-help-header,
+  header.orebit-header .toolbar #lang-switch,
+  header.orebit-header .toolbar .orebit-ai-header-btn,
+  header.orebit-header .toolbar .orebit-avatar {{
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    flex: 0 0 44px !important;
+    padding: 0 !important;
+    margin-left: 0 !important;
+  }}
+  @media (max-width: 360px) {{
+    html body .wrap > header.orebit-header {{ padding: 6px 6px !important; gap: 2px !important; }}
+    html body .wrap > header.orebit-header .brand {{ gap: 2px !important; }}
+    header.orebit-header .logo, header.orebit-header .logo img {{ width: 24px !important; height: 24px !important; }}
+    html body .wrap > header.orebit-header .mobile-nav-hamburger.show {{ margin-left: 0 !important; }}
+    html body .wrap > header.orebit-header .toolbar {{ gap: 2px !important; }}
   }}
 }}
 
@@ -708,10 +779,13 @@ header.orebit-header .toolbar .orebit-help-bubble.orebit-help-header {{
   position: static;
   width: auto;
   height: auto;
+  min-width: 44px;
+  min-height: 44px;
   box-shadow: none;
   transform: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   z-index: auto;
 }}
@@ -722,10 +796,11 @@ header.orebit-header .toolbar .orebit-help-bubble.orebit-help-header {{
   background: white;
   border-radius: 12px;
   padding: 8px;
-  min-width: 220px;
+  min-width: min(220px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   box-shadow: 0 12px 32px rgba(0,0,0,0.15);
   border: 1px solid var(--border, #e2e8f0);
-  z-index: 998;
+  z-index: 1200;
   display: none;
   animation: orebitSlideUp 0.18s ease-out;
 }}
@@ -744,6 +819,7 @@ body.dark .orebit-help-menu {{
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: 44px;
   background: transparent;
   border: none;
   padding: 10px 12px;
@@ -789,20 +865,13 @@ body.dark .orebit-help-menu {{
   margin: 4px 0;
 }}
 @media (max-width: 720px) {{
-  /* Clear the bottom nav. Fixed 2026-09-04: at `bottom:16px` the bubble sat
-     INSIDE the nav's band (measured 375x812: bubble 744-796, nav 747-812) and
-     the nav, painted later, swallowed the tap -- elementFromPoint at the
-     bubble's own centre returned a nav icon, not the button. It looked
-     present and simply did not respond, so Help & FAQ and the embedded
-     manual were unreachable on mobile. Same offset convention as the toast
-     and the compute overlay. */
-  .orebit-help-bubble {{
+  /* Header-mounted Help button stays 44x44 in toolbar; legacy floating bubble keeps bottom-nav clearance. */
+  .orebit-help-bubble:not(.orebit-help-header) {{
     bottom: calc(16px + 72px + env(safe-area-inset-bottom, 0px));
     right: 16px; width: 52px; height: 52px; font-size: 24px;
   }}
   .orebit-help-menu {{
-    bottom: calc(80px + 72px + env(safe-area-inset-bottom, 0px));
-    right: 16px; left: 16px; min-width: auto;
+    right: 12px; left: auto; width: min(280px, calc(100vw - 24px)); min-width: 0;
   }}
 }}
 
@@ -835,8 +904,8 @@ body.dark .orebit-help-menu {{
   line-height: 1.55;
 }}
 .orebit-quickstart-cta {{
-  background: linear-gradient(135deg, var(--accent) 0%, #0891b2 100%);
-  color: white;
+  background: linear-gradient(135deg, var(--orebit-teal-h) 0%, #0e7490 100%);
+  color: #ffffff;
   border: none;
   padding: 10px 18px;
   border-radius: 8px;
@@ -879,12 +948,12 @@ body.dark .orebit-quickstart p {{ color: #cbd5e1; }}
   body .wrap > nav.tabs {{ display: none !important; }}
 
   /* ─── Mobile Bottom Nav ─── */
-  .mobile-bottom-nav {{ display:block !important;position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);z-index:1000;padding:6px 0 calc(8px + env(safe-area-inset-bottom, 0px));box-shadow:0 -2px 12px rgba(0,0,0,0.08) }}
-  .mobile-bottom-nav .nav-items {{ display:flex;justify-content:space-around;align-items:center;max-width:500px;margin:0 auto }}
-  .mobile-bottom-nav .nav-item {{ display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;flex:1;min-height:44px;border:none;background:none;color:var(--fg-mute);font-size:11px;font-weight:500;cursor:pointer;border-radius:8px;transition:all .2s;font-family:inherit;-webkit-tap-highlight-color:transparent;min-width:0;overflow-wrap:anywhere }}
-  .mobile-bottom-nav .nav-item svg {{ width:22px;height:22px;stroke-width:1.8 }}
-  .mobile-bottom-nav .nav-item.active {{ color:var(--accent) }}
-  .mobile-bottom-nav .nav-item:active {{ transform:scale(0.92) }}
+  .mobile-bottom-nav {{ display:block !important;position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);z-index:1000;padding:4px 6px calc(6px + env(safe-area-inset-bottom, 0px));box-shadow:0 -2px 12px rgba(0,0,0,0.08) }}
+  .mobile-bottom-nav .nav-items {{ display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr) minmax(0,1.13fr) repeat(2,minmax(0,1fr));gap:2px;align-items:stretch;max-width:520px;margin:0 auto }}
+  .mobile-bottom-nav .nav-item {{ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px;min-height:46px;border:none;background:none;color:var(--fg-mute);font-size:11px;font-weight:500;cursor:pointer;border-radius:10px;transition:background .15s,color .15s,transform .12s;font-family:inherit;-webkit-tap-highlight-color:transparent;min-width:0;overflow:hidden }}
+  .mobile-bottom-nav .nav-item svg {{ width:20px;height:20px;stroke-width:1.9;flex:none }}
+  .mobile-bottom-nav .nav-item.active {{ color:var(--accent);background:var(--accent-soft,rgba(13,148,136,0.1));font-weight:600 }}
+  .mobile-bottom-nav .nav-item:active {{ transform:scale(0.95) }}
   @media (max-width:768px) {{
     .mobile-bottom-nav {{ display:block !important }}
     .wrap {{ padding-bottom:88px }}
@@ -1176,8 +1245,9 @@ details.hint[open] .hint-more-count::before {{ content: '\25b4 '; }}
 @media(max-width:1079px) {{
  .mobile-nav-drawer .drawer-heading {{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px 12px}}
  .mobile-nav-drawer .drawer-close {{min-width:44px;min-height:44px;background:var(--bg-card);color:var(--fg-body);border:1px solid var(--border);border-radius:8px;font-size:24px}}
- /* The persistent bottom Tour action provides help without covering content. */
- .orebit-help-bubble {{display:none!important}}
+ .mobile-nav-drawer .drawer-group-label {{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-mute);padding:10px 12px 4px}}
+ .mobile-nav-drawer .sub-tab .drawer-step-num {{width:22px;height:22px;border-radius:50%;border:1.5px solid currentColor;display:inline-grid;place-items:center;font-size:12px;font-weight:700;flex:none}}
+ .mobile-nav-drawer .sub-tab:disabled {{opacity:.5;cursor:not-allowed}}
 }}
 /* === Collapsible desktop rail (icons only) === */
 .orebit-rail-toggle {{ display: none; }}
@@ -1211,4 +1281,209 @@ details.hint[open] .hint-more-count::before {{ content: '\25b4 '; }}
   }}
 }}
 @media (prefers-reduced-motion: reduce) {{ html.orebit-rail-animating body .wrap {{ transition: none; }} }}
+/* === Desktop-only local MCP settings inside profile menu === */
+.orebit-mcp-badge {{
+  margin-left: auto !important; padding: 2px 8px !important; border-radius: 9999px !important;
+  font-size: 11px !important; font-weight: 700 !important;
+  background: var(--bg-alt, #f1f5f9) !important; color: var(--fg-mute, #64748b) !important;
+  border: 1px solid var(--border) !important;
+}}
+.orebit-mcp-badge.on {{
+  background: var(--accent-soft, rgba(13,148,136,0.14)) !important;
+  color: var(--accent, #0f766e) !important; border-color: var(--accent, #0f766e) !important;
+}}
+.orebit-mcp-panel {{ display: flex !important; flex-direction: column !important; gap: 8px !important; }}
+.orebit-mcp-head {{ display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; }}
+.orebit-mcp-back {{
+  min-height: 32px !important; padding: 4px 10px !important; border-radius: 7px !important;
+  border: 1px solid var(--border) !important; background: transparent !important;
+  color: var(--fg-body) !important; font: inherit !important; font-size: 12px !important; font-weight: 600 !important; cursor: pointer !important;
+}}
+.orebit-mcp-back:hover {{ background: var(--bg-alt) !important; color: var(--fg) !important; }}
+.orebit-mcp-toggle {{
+  width: 100% !important; min-height: 38px !important; padding: 8px 12px !important; border-radius: 8px !important;
+  font: inherit !important; font-size: 13px !important; font-weight: 600 !important; cursor: pointer !important;
+  border: 1px solid var(--accent, #0f766e) !important; background: var(--accent, #0f766e) !important;
+  color: var(--fg-on-accent, #fff) !important;
+}}
+.orebit-mcp-toggle.on {{
+  background: transparent !important; color: var(--fg) !important; border-color: var(--border) !important;
+}}
+.orebit-mcp-field {{ display: flex !important; flex-direction: column !important; gap: 4px !important; }}
+.orebit-mcp-field label {{ font-size: 11px !important; font-weight: 700 !important; color: var(--fg-mute, #64748b) !important; text-transform: uppercase !important; letter-spacing: 0.04em !important; }}
+.orebit-mcp-row {{ display: flex !important; gap: 6px !important; align-items: center !important; }}
+.orebit-mcp-row input {{
+  flex: 1 !important; min-width: 0 !important; padding: 6px 8px !important; border-radius: 7px !important;
+  border: 1px solid var(--border) !important; background: var(--bg-alt, var(--bg)) !important;
+  color: var(--fg) !important; font-family: ui-monospace, Consolas, monospace !important; font-size: 11.5px !important;
+}}
+.orebit-mcp-btn {{
+  min-height: 32px !important; padding: 5px 10px !important; border-radius: 7px !important;
+  border: 1px solid var(--border) !important; background: var(--bg) !important;
+  color: var(--fg-body) !important; font: inherit !important; font-size: 12px !important; font-weight: 600 !important; cursor: pointer !important; white-space: nowrap !important;
+}}
+.orebit-mcp-btn:hover {{ background: var(--bg-alt) !important; color: var(--fg) !important; }}
+.orebit-mcp-hint {{ font-size: 11.5px !important; line-height: 1.45 !important; color: var(--fg-mute, #64748b) !important; margin: 0 !important; }}
+.orebit-mcp-err {{ font-size: 11.5px !important; color: #b91c1c !important; margin: 0 !important; }}
+.orebit-mcp-tools-ready {{
+  font-size: 11.5px !important; line-height: 1.45 !important; color: var(--fg) !important;
+  margin: 0 !important; padding: 6px 8px !important; border-radius: 7px !important;
+  background: var(--bg-alt) !important; border: 1px solid var(--border) !important;
+}}
+.orebit-mcp-connect-acts {{ display: flex !important; flex-direction: column !important; gap: 6px !important; }}
+header.orebit-header .toolbar .orebit-ai-header-btn {{
+  min-width: 44px !important; min-height: 44px !important; padding: 6px 11px !important;
+  border: 1px solid var(--border) !important; border-radius: 8px !important;
+  background: transparent !important; color: var(--fg) !important;
+  display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 5px !important;
+  font-weight: 700 !important; font-size: 12px !important; line-height: 1 !important;
+}}
+header.orebit-header .toolbar .orebit-ai-header-btn:hover {{ background: var(--bg-alt) !important; border-color: var(--accent) !important; }}
+.orebit-ai-dot {{
+  width: 7px !important; height: 7px !important; border-radius: 50% !important;
+  background: var(--orebit-teal, var(--accent)) !important; display: none !important; flex: none !important;
+}}
+.orebit-ai-header-btn.is-active .orebit-ai-dot {{ display: inline-block !important; }}
+/* === Optional AI Chat Drawer (AI-03, off by default) === */
+.orebit-chat-panel {{
+  position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important;
+  width: min(440px, 100vw) !important; z-index: 1300 !important;
+  background: var(--bg, #fff) !important; color: var(--fg, #0f172a) !important;
+  border-left: 1px solid var(--border, #e2e8f0) !important;
+  box-shadow: -12px 0 36px rgba(15,23,42,0.22) !important;
+  display: flex !important; flex-direction: column !important; box-sizing: border-box !important;
+  font-size: 13px !important;
+}}
+.orebit-chat-panel[hidden] {{ display: none !important; }}
+.orebit-chat-head {{
+  display: flex !important; align-items: center !important; gap: 8px !important;
+  padding: 12px 14px !important; border-bottom: 1px solid var(--border, #e2e8f0) !important;
+  background: var(--bg-alt, #f8fafc) !important; flex: none !important;
+}}
+.orebit-chat-head h2 {{ margin: 0 !important; font-size: 15px !important; font-weight: 700 !important; color: var(--fg) !important; }}
+.orebit-chat-head-acts {{ margin-left: auto !important; display: flex !important; align-items: center !important; gap: 6px !important; }}
+.orebit-chat-btn {{
+  min-height: 36px !important; padding: 6px 12px !important; border-radius: 7px !important;
+  border: 1px solid var(--border, #cbd5e1) !important; background: var(--bg, #fff) !important;
+  color: var(--fg, #0f172a) !important; font: inherit !important; font-size: 12.5px !important; font-weight: 600 !important;
+  cursor: pointer !important; white-space: nowrap !important;
+}}
+.orebit-chat-btn:hover:not(:disabled) {{ background: var(--bg-alt, #f1f5f9) !important; }}
+.orebit-chat-btn:disabled {{ opacity: 0.5 !important; cursor: not-allowed !important; }}
+.orebit-chat-btn.primary {{
+  background: var(--accent) !important; border-color: var(--accent) !important; color: var(--fg-on-accent, #fff) !important;
+}}
+.orebit-chat-close {{ min-width: 44px !important; min-height: 44px !important; padding: 0 !important; font-size: 20px !important; line-height: 1 !important; }}
+.orebit-chat-body {{
+  flex: 1 1 auto !important; min-height: 0 !important; overflow-y: auto !important;
+  padding: 12px 14px !important; display: flex !important; flex-direction: column !important; gap: 10px !important;
+}}
+.orebit-chat-config {{
+  border: 1px solid var(--border, #e2e8f0) !important; border-radius: 9px !important;
+  padding: 8px 10px !important; background: var(--bg-card, var(--bg)) !important;
+}}
+.orebit-chat-config > summary {{ cursor: pointer !important; font-weight: 600 !important; color: var(--fg) !important; min-height: 28px !important; }}
+.orebit-chat-form {{ display: flex !important; flex-direction: column !important; gap: 8px !important; margin-top: 8px !important; }}
+.orebit-chat-field {{ display: flex !important; flex-direction: column !important; gap: 3px !important; }}
+.orebit-chat-field label {{ font-size: 11px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.04em !important; color: var(--fg-mute, #64748b) !important; }}
+.orebit-chat-field input {{
+  width: 100% !important; box-sizing: border-box !important; padding: 7px 9px !important;
+  border-radius: 7px !important; border: 1px solid var(--border, #cbd5e1) !important;
+  background: var(--bg, #fff) !important; color: var(--fg, #0f172a) !important; font: inherit !important; font-size: 12.5px !important;
+}}
+.orebit-chat-check {{ display: flex !important; align-items: flex-start !important; gap: 8px !important; font-size: 12.5px !important; color: var(--fg-body, var(--fg)) !important; cursor: pointer !important; }}
+.orebit-chat-check input {{ margin-top: 2px !important; flex: none !important; }}
+.orebit-chat-banner[hidden], .orebit-chat-err[hidden] {{ display: none !important; }}
+.orebit-chat-banner {{
+  padding: 9px 10px !important; border-radius: 8px !important; font-size: 12px !important; line-height: 1.45 !important;
+  border: 1px solid #d97706 !important; background: #fef3c7 !important; color: #78350f !important;
+  display: flex !important; flex-direction: column !important; gap: 7px !important;
+}}
+[data-theme="dark"] .orebit-chat-banner, body.dark .orebit-chat-banner {{
+  background: #422006 !important; color: #fbbf24 !important; border-color: #d97706 !important;
+}}
+.orebit-chat-banner.ok {{
+  border-color: var(--accent) !important; background: var(--accent-soft, rgba(13,148,136,0.1)) !important; color: var(--fg) !important;
+}}
+.orebit-chat-err {{ margin: 0 !important; font-size: 12px !important; color: #dc2626 !important; }}
+.orebit-chat-disclosure {{
+  border: 1px solid var(--border, #e2e8f0) !important; border-radius: 9px !important;
+  padding: 10px !important; background: var(--bg-alt, #f8fafc) !important;
+  display: flex !important; flex-direction: column !important; gap: 6px !important;
+}}
+.orebit-chat-disclosure strong {{ font-size: 12.5px !important; color: var(--fg) !important; }}
+.orebit-chat-disclosure ul {{ margin: 0 !important; padding-left: 18px !important; font-size: 12px !important; line-height: 1.45 !important; color: var(--fg-body, var(--fg)) !important; }}
+.orebit-chat-disclosure.is-consented ul{{display:none!important}}
+.orebit-chat-messages{{display:flex!important;flex-direction:column!important;gap:8px!important;flex:1 1 auto!important}}
+.orebit-chat-empty{{font-size:12.5px!important;color:var(--fg-mute,#64748b)!important;line-height:1.5!important;margin:4px 0!important}}
+.orebit-chat-msg{{border:1px solid var(--border,#e2e8f0)!important;border-radius:9px!important;padding:9px 10px!important;background:var(--bg-card,var(--bg))!important;display:flex!important;flex-direction:column!important;gap:5px!important;overflow-wrap:anywhere!important}}
+.orebit-chat-msg[data-chat-role="user"]{{background:var(--bg-alt,#f1f5f9)!important}}
+.orebit-chat-msg[data-chat-role="tool-result"]{{border-left:3px solid var(--accent)!important}}
+.orebit-chat-msg[data-chat-role="model"]{{border-left:3px solid #3b82f6!important}}
+.orebit-chat-msg-head{{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:6px!important;font-size:11px!important;font-weight:700!important;text-transform:uppercase!important;letter-spacing:.04em!important;color:var(--fg-mute,#64748b)!important}}
+.orebit-chat-role-badge{{padding:2px 7px!important;border-radius:9999px!important;border:1px solid var(--border)!important;background:var(--bg-alt)!important;color:var(--fg)!important;font-size:10.5px!important}}
+.orebit-chat-msg[data-chat-role="tool-result"] .orebit-chat-role-badge{{border-color:var(--accent)!important;color:var(--accent)!important}}
+.orebit-chat-msg[data-chat-role="model"] .orebit-chat-role-badge{{border-color:#3b82f6!important;color:#2563eb!important}}
+.orebit-chat-msg-body{{margin:0!important;white-space:pre-wrap!important;font-size:13px!important;line-height:1.5!important;color:var(--fg)!important}}
+.orebit-chat-md{{font-size:13px;line-height:1.5;color:var(--fg);display:flex;flex-direction:column;gap:6px}}
+.orebit-chat-md h4{{margin:4px 0 0;font-size:13.5px;font-weight:700}}
+.orebit-chat-md p,.orebit-chat-md pre,.orebit-chat-msg-json{{margin:0}}
+.orebit-chat-md ul,.orebit-chat-md ol{{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}}
+.orebit-chat-md code{{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:var(--bg-alt,#f1f5f9);padding:1px 4px;border-radius:4px}}
+.orebit-chat-md pre,.orebit-chat-msg-json{{padding:7px 8px;border-radius:6px;background:var(--bg-alt,#f8fafc);overflow-x:auto;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.4;color:var(--fg)}}
+.orebit-chat-msg-json{{margin-top:4px!important;white-space:pre-wrap!important}}
+.orebit-chat-tbl-wrap{{overflow-x:auto;border:1px solid var(--border,#e2e8f0);border-radius:6px}}
+.orebit-chat-tbl{{width:100%;border-collapse:collapse;font-size:11.5px}}
+.orebit-chat-tbl th,.orebit-chat-tbl td{{padding:4px 7px;border-top:1px solid var(--border,#e2e8f0);text-align:left}}
+.orebit-chat-tbl th{{background:var(--bg-alt,#f8fafc);font-weight:700;border-top:0}}
+.orebit-chat-json-details{{font-size:11.5px}}
+.orebit-chat-json-details summary{{cursor:pointer;color:var(--fg-mute,#64748b);font-weight:600}}
+.orebit-chat-attach-bar{{display:flex;flex-wrap:wrap;gap:6px}}
+.orebit-chat-attach-bar[hidden]{{display:none!important}}
+.orebit-chat-attach-chip{{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid var(--border,#cbd5e1);border-radius:6px;background:var(--bg,#fff);font-size:11.5px}}
+.orebit-chat-attach-chip button{{border:0;background:none;cursor:pointer;color:var(--fg-mute);font-weight:700;padding:0 2px}}
+.orebit-chat-thumb{{width:28px;height:28px;object-fit:cover;border-radius:4px}}
+.orebit-chat-msg-thumbs{{display:flex;flex-wrap:wrap;gap:6px}}
+.orebit-chat-msg-thumbs img{{max-width:140px;max-height:96px;border-radius:6px;border:1px solid var(--border)}}
+.orebit-chat-plot-card{{display:flex!important;flex-direction:column!important;gap:6px!important;margin-top:4px!important}}
+.orebit-chat-plot-img{{width:100%!important;height:auto!important;border-radius:6px!important;border:1px solid var(--border,#e2e8f0)!important;background:#fff!important;display:block!important}}
+.orebit-chat-plot-foot{{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;font-size:11.5px!important;color:var(--fg-mute,#64748b)!important}}
+.orebit-chat-plot-foot a.orebit-chat-btn{{text-decoration:none!important;display:inline-flex!important;align-items:center!important}}
+.orebit-chat-attach-btn{{min-width:40px!important;min-height:44px!important;padding:0 10px!important}}
+.orebit-chat-thinking{{font-size:12px;color:var(--fg-mute,#64748b);padding:6px 8px;font-style:italic}}
+.orebit-chat-continue-bar{{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;padding:8px 10px!important;border-radius:8px!important;background:rgba(13,148,136,.08)!important;border:1px solid rgba(13,148,136,.3)!important;font-size:12px!important;color:var(--fg,#0f172a)!important}}
+.orebit-chat-continue-bar[hidden]{{display:none!important}}
+.orebit-chat-continue-text{{flex:1 1 auto!important;min-width:0!important;line-height:1.35!important}}
+.orebit-chat-foot {{
+  flex: none !important; padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  border-top: 1px solid var(--border, #e2e8f0) !important; background: var(--bg-alt, #f8fafc) !important;
+  display: flex !important; flex-direction: column !important; gap: 8px !important;
+}}
+.orebit-chat-compose {{ display: flex !important; gap: 8px !important; align-items: flex-end !important; }}
+.orebit-chat-compose textarea {{
+  flex: 1 1 auto !important; min-width: 0 !important; min-height: 44px !important; max-height: 120px !important;
+  resize: vertical !important; padding: 8px 10px !important; border-radius: 8px !important;
+  border: 1px solid var(--border, #cbd5e1) !important; background: var(--bg, #fff) !important;
+  color: var(--fg, #0f172a) !important; font: inherit !important; font-size: 13px !important;
+}}
+.orebit-chat-presets, .orebit-chat-chips {{ display: flex !important; flex-direction: column !important; gap: 5px !important; }}
+.orebit-chat-presets-lbl, .orebit-chat-chips-lbl {{
+  font-size: 11px !important; font-weight: 700 !important; text-transform: uppercase !important;
+  letter-spacing: 0.04em !important; color: var(--fg-mute) !important;
+}}
+.orebit-chat-preset-row, .orebit-chat-chips-row {{ display: flex !important; flex-wrap: wrap !important; gap: 6px !important; }}
+.orebit-chat-preset-btn, .orebit-chat-chip {{
+  min-height: 30px !important; padding: 4px 9px !important; border-radius: 7px !important;
+  border: 1px solid var(--border) !important; background: var(--bg-alt) !important;
+  color: var(--fg) !important; font: inherit !important; font-size: 11.5px !important; font-weight: 600 !important;
+  cursor: pointer !important; text-align: left !important;
+}}
+.orebit-chat-chip {{ border-radius: 9999px !important; font-weight: 500 !important; }}
+.orebit-chat-preset-btn:hover, .orebit-chat-chip:hover {{ border-color: var(--accent) !important; }}
+.orebit-chat-preset-btn.is-active {{ border-color: var(--accent) !important; color: var(--accent) !important; }}
+.orebit-chat-hint {{ margin: 4px 0 0 !important; font-size: 11.5px !important; color: var(--fg-mute) !important; line-height: 1.35 !important; }}
+header.orebit-header .brand .logo, header.orebit-header .brand .title-block, #orebitCrumb {{ cursor: pointer; }}
+@media (max-width: 600px) {{
+  .orebit-chat-panel {{ width: 100vw !important; }}
+}}
 </style>

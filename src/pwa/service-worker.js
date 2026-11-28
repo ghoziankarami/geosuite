@@ -75,10 +75,17 @@ async function cacheable(request, res) {
   if (!res || !res.ok || res.type==='opaque' || res.redirected) return false;
   const url=new URL(typeof request==='string'?request:request.url);
   if(res.url && new URL(res.url).origin!==url.origin)return false;
-  const type=res.headers.get('content-type')||'';
+  const type=(res.headers.get('content-type')||'').toLowerCase();
   if(isModulePage(url))return type.includes('text/html') && /window\.OREBIT_BUILD_ID=/.test((await res.clone().text()).slice(0,6000));
-  if(url.pathname.endsWith('.js'))return /javascript/.test(type);
-  if(url.pathname.endsWith('.png'))return type.includes('image/png');
+  if(url.pathname.endsWith('.webmanifest')){
+    if(type.includes('text/html'))return false;
+    try{
+      const man=JSON.parse(await res.clone().text());
+      return Boolean(man&&typeof man==='object'&&typeof man.start_url==='string'&&Array.isArray(man.icons)&&man.icons.length>0);
+    }catch(e){return false;}
+  }
+  if(url.pathname.endsWith('.js'))return /javascript/.test(type) && (await res.clone().text()).trim().length>0;
+  if(url.pathname.endsWith('.png'))return type.includes('image/png') && (await res.clone().arrayBuffer()).byteLength>0;
   return !type.includes('text/html');
 }
 function unavailablePage(request) {

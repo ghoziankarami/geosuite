@@ -167,6 +167,52 @@ try:
                 check(result["representationsRejected"] and result["cellsUnchanged"], "Conflicting exact cells and CSV are rejected even with a resealed capsule, preserving the active data")
                 check(result["stored"] and result["opened"], "Core IndexedDB save/reopen retains the capsule")
                 check(result["migrated"], "Unsealed legacy Core project remains loadable")
+                # Roundtrip edit -> Undo -> Cancel/Discard -> edit -> Apply -> save -> reopen
+                roundtrip = page.evaluate("""async () => {
+                  const origComment = STATE.collar[0].comment ?? '';
+                  setCellValue('collar', 0, 'comment', 'DRAFT_1', false);
+                  undoLast();
+                  const undoneVal = (STATE.edits.collar.get(0) || STATE.collar[0]).comment ?? '';
+                  setCellValue('collar', 0, 'comment', 'DRAFT_CANCELLED', false);
+                  discardChanges('collar');
+                  const discardedPending = STATE.edits.collar.size === 0 && (STATE.collar[0].comment ?? '') === origComment;
+                  setCellValue('collar', 0, 'comment', 'ROUNDTRIP_EDITED', false);
+                  applyChanges('collar');
+                  const saved = await OrebitProject.save('roundtrip-core');
+                  resetToSample({notify: false});
+                  const reopened = await OrebitProject.load('roundtrip-core');
+                  const restoredVal = STATE.collar[0].comment;
+                  const logHasEdit = STATE.CHANGE_LOG.some(e => e.table === 'collar' && e.diffs.some(d => d.col === 'comment' && d.new === 'ROUNDTRIP_EDITED'));
+                  return { undoneReverted: undoneVal === origComment, discardedPending, restoredVal, logHasEdit, sameRev: saved.sourceCapsule.revision === reopened.sourceCapsule.revision };
+                }""")
+                check(roundtrip["undoneReverted"] and roundtrip["discardedPending"] and roundtrip["restoredVal"] == "ROUNDTRIP_EDITED" and roundtrip["logHasEdit"] and roundtrip["sameRev"],
+                      "Core roundtrip edit -> Undo -> Cancel -> Apply -> save/reopen preserves source, change log and capsule revision")
+                # Late FileReader upload must not overwrite a subsequent resetToSample
+                late_core = page.evaluate("""async () => {
+                  const origRead = FileReader.prototype.readAsText;
+                  let releaseRead = null;
+                  FileReader.prototype.readAsText = function(file) {
+                    if (file && file.name === 'slow-collar.csv') {
+                      const self = this;
+                      new Promise(r => { releaseRead = () => { const ev = { target: { result: 'hole_id,x,y,z,depth\\nSLOW1,1,2,3,10\\n' } }; self.onload(ev); r(); }; });
+                      return;
+                    }
+                    return origRead.call(this, file);
+                  };
+                  try {
+                    const f = new File(['hole_id,x,y,z,depth\\nSLOW1,1,2,3,10\\n'], 'slow-collar.csv', {type:'text/csv'});
+                    const p = handleUpload({ target: { files: [f], value: '' } });
+                    resetToSample({ notify: false });
+                    const holesAfterReset = STATE.collar.length;
+                    if (releaseRead) releaseRead();
+                    await p;
+                    return { holesAfterReset, holesAfterLate: STATE.collar.length, noSlow: STATE.collar.every(r => r.hole_id !== 'SLOW1') };
+                  } finally {
+                    FileReader.prototype.readAsText = origRead;
+                  }
+                }""")
+                check(late_core["noSlow"] and late_core["holesAfterLate"] == late_core["holesAfterReset"],
+                      "Core late FileReader upload is ignored after resetToSample")
             elif module == "Assay":
                 result = page.evaluate("""async () => {
                   const saved=await sealProjectCapsule(buildBundle('capsule-assay'));
@@ -189,6 +235,43 @@ try:
                 check(result["unchanged"], "Rejected Assay capsule preserves active rows")
                 check(result["stored"] and result["opened"], "Assay IndexedDB project opens with its verified capsule")
                 check(result["migrated"] is True, "Unsealed legacy Assay project remains loadable")
+                assay_roundtrip = page.evaluate("""async () => {
+                  showTab(9);
+                  document.getElementById('customCut').value = '1.5';
+                  applyTopCut('ni_pct');
+                  undoTopCut('ni_pct');
+                  document.getElementById('customCut').value = '2.0';
+                  applyTopCut('ni_pct');
+                  _p2ProjectName = 'roundtrip-assay';
+                  await saveCurrentProject();
+                  const saved = await dbGet('roundtrip-assay');
+                  resetToSample();
+                  await loadProjectFromDB('roundtrip-assay');
+                  return {
+                    cut: window._capLog?.ni_pct?.cut,
+                    historyLen: (window._treatmentDecisionHistory || []).length,
+                    rev: saved?.sourceCapsule?.revision
+                  };
+                }""")
+                check(assay_roundtrip["cut"] == 2.0 and assay_roundtrip["historyLen"] >= 3 and bool(assay_roundtrip["rev"]),
+                      "Assay roundtrip top-cut Apply -> Undo -> Apply -> save/reopen preserves treatment ledger and capsule")
+                # Late Assay applyBundle during capsule verification must not overwrite a newer dataset
+                late_assay = page.evaluate("""async () => {
+                  const bundle = await sealProjectCapsule(buildBundle('late-assay'));
+                  const origVerify = window.validateProjectCapsule;
+                  let release = null;
+                  window.validateProjectCapsule = (b) => new Promise(res => { release = () => origVerify(b).then(res); });
+                  const p = applyBundle(bundle).catch(e => e.message || e.code);
+                  while (!release) await new Promise(r => setTimeout(r, 10));
+                  resetToSample();
+                  const activeAfterReset = DATA;
+                  release();
+                  const err = await p;
+                  window.validateProjectCapsule = origVerify;
+                  return { err, preserved: DATA === activeAfterReset };
+                }""")
+                check(late_assay["err"] == "PROJECT_SOURCE_CHANGED" and late_assay["preserved"],
+                      "Assay late applyBundle rejects when dataset changed during capsule validation")
             else:
                 result = page.evaluate("""async () => {
                   const saved=await sealProjectCapsule(buildBundle('capsule-resource'));
@@ -375,11 +458,121 @@ try:
             check(not page_errors and not page.evaluate('()=>window.__capsuleRenderErrors.length'),
                   f"{module} capsule journeys have no page or swallowed-render errors")
             page.close()
+        # Multi-tab IndexedDB save conflict must preserve Tab 1's saved project and reject Tab 2's stale overwrite.
+        ctx = browser.new_context()
+        try:
+            t1 = ctx.new_page()
+            t2 = ctx.new_page()
+            t_errors = []
+            for tp in (t1, t2):
+                tp.on('pageerror', lambda e: t_errors.append(str(e)))
+                tp.goto(f"http://127.0.0.1:{server.server_port}/Core.html")
+                tp.wait_for_function("() => window.__i18nBooted === true && STATE.collar.length > 0")
+                tp.evaluate("document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove())")
+            t1.evaluate("async () => { await OrebitProject.save('MultiTabConflict'); }")
+            t2.evaluate("async () => { await OrebitProject.load('MultiTabConflict'); }")
+            t1.evaluate("async () => { await OrebitProject.load('MultiTabConflict'); STATE.collar[0].comment = 'TAB1_COMMITTED'; await OrebitProject.save('MultiTabConflict'); }")
+            conflict = t2.evaluate("""async () => {
+              STATE.collar[0].comment = 'TAB2_STALE';
+              try {
+                await OrebitProject.save('MultiTabConflict');
+                return 'OVERWROTE';
+              } catch (e) {
+                return { code: e.code || e.message, inMemoryComment: STATE.collar[0].comment };
+              }
+            }""")
+            stored_comment = t1.evaluate("async () => (await dbGet('MultiTabConflict')).phase1.source_rows.collar[0].comment")
+            check(isinstance(conflict, dict) and conflict.get("code") == "PROJECT_MULTITAB_CONFLICT"
+                  and conflict.get("inMemoryComment") == "TAB2_STALE" and stored_comment == "TAB1_COMMITTED" and not t_errors,
+                  "Multi-tab conflict rejects stale save without overwriting Tab 1 or losing Tab 2 in-memory state")
+        finally:
+            ctx.close()
         for language in ('en', 'id'):
             for viewport in ({'width':1440,'height':1000}, {'width':390,'height':844}):
                 native_mapping_roundtrip(browser, f'http://127.0.0.1:{server.server_port}', language, viewport)
         for language, viewport in [('en', {'width':1440,'height':1000}), ('id', {'width':390,'height':844})]:
             native_literal_headers(browser, f'http://127.0.0.1:{server.server_port}', language, viewport)
+
+        # QCK-07 item 3: cancel save/import, corrupt .orebit files, and offline roundtrip leave active project & raw intact
+        qck_ctx = browser.new_context(accept_downloads=True, viewport={'width': 1366, 'height': 900})
+        try:
+            qp = qck_ctx.new_page()
+            qck_page_errors = []
+            qp.on('pageerror', lambda e: qck_page_errors.append(str(e)))
+            qp.goto(f'http://127.0.0.1:{server.server_port}/Resource.html', wait_until='load', timeout=60000)
+            qp.wait_for_function('() => window.__i18nBooted === true && typeof safeRender === "function"')
+            qp.evaluate('''() => {document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove());
+              window.__qckCapErrors=[];const orig=window.safeRender;
+              window.safeRender=(l,fn)=>orig(l,()=>{try{return fn();}catch(e){window.__qckCapErrors.push(l+':'+e.message);throw e;}});
+              safeRender('qck-cap-canary',()=>{throw Error('qck-cap-canary');});}''')
+            check(qp.evaluate("window.__qckCapErrors.splice(0).some(v=>v.includes('qck-cap-canary'))"),
+                  'QCK-07 capsule negative-control canary is live')
+            if qp.locator('nav.tabs .tab[onclick="showTab(2)"]').is_hidden():
+                qp.locator('#journeyMode [data-journey-mode="detailed"]').click()
+            native.nav(qp, 2)
+            qp.locator('#fileInput').set_input_files({'name': 'real-upload.csv', 'mimeType': 'text/csv',
+                'buffer': b'hole_id,from_m,to_m,au_gpt,midx,midy,midz,domain,lithology\nH1,0,1,2.5,100,200,300,ORE,OX\nH2,0,1,3.5,120,200,300,ORE,FR\n'})
+            qp.wait_for_function('() => DATA.rows.length === 2 && !window.__isSampleData()')
+            raw_before = qp.evaluate('() => JSON.stringify({cols: DATA.cols, rows: DATA.rows})')
+            raw_hash_before = qp.evaluate('async () => await _opcSha256({columns: DATA.cols, rows: DATA.rows})')
+
+            # Cancel save via prompt cancel (null)
+            cancelled_save = qp.evaluate('''async () => {
+              let downloads = 0;
+              const orig = window.orebitSaveFile;
+              window.orebitSaveFile = async (...a) => { downloads++; return orig(...a); };
+              const origPrompt = window.prompt;
+              try {
+                window.prompt = () => null;
+                await exportBundle();
+                return downloads;
+              } finally {
+                window.orebitSaveFile = orig;
+                window.prompt = origPrompt;
+              }
+            }''')
+            check(cancelled_save == 0 and qp.evaluate('() => JSON.stringify({cols: DATA.cols, rows: DATA.rows})') == raw_before,
+                  'Cancelling exportBundle prompt produces no download and preserves raw data')
+
+            # Cancel HTML fallback filename dialog
+            qp.evaluate('() => { window.prompt = () => { throw Error("no prompt"); }; void exportBundle(); }')
+            qp.locator('#bundleFilenameDialog #bundleFilenameCancel').wait_for(state='visible')
+            qp.locator('#bundleFilenameDialog #bundleFilenameCancel').click()
+            qp.locator('#bundleFilenameDialog').wait_for(state='detached')
+            check(qp.evaluate('() => JSON.stringify({cols: DATA.cols, rows: DATA.rows})') == raw_before,
+                  'Cancelling HTML bundle filename dialog preserves active dataset')
+
+            # Corrupt .orebit imports: invalid JSON & empty rows
+            for fname, payload in [('broken.orebit', b'{not-valid-json!!!'), ('empty-rows.orebit', json.dumps({'name': 'empty', 'schemaVersion': 2, 'data': {'cols': ['hole_id', 'au_gpt', 'midx', 'midy', 'midz'], 'rows': []}}).encode('utf-8'))]:
+                with qp.expect_file_chooser() as chooser:
+                    qp.locator('#tab2 button[onclick="importBundle()"]').click()
+                chooser.value.set_files({'name': fname, 'mimeType': 'application/json', 'buffer': payload})
+                qp.wait_for_timeout(400)
+                check(qp.evaluate('() => JSON.stringify({cols: DATA.cols, rows: DATA.rows})') == raw_before,
+                      f'Corrupt .orebit import ({fname}) leaves active dataset and raw rows untouched')
+
+            # Offline .orebit export & reopen preserves exact raw hash and sourceCapsule revision
+            qp.evaluate('window.prompt = (_m, d) => d;')
+            qck_ctx.set_offline(True)
+            with qp.expect_download(timeout=30000) as dl_off:
+                qp.evaluate('exportBundle()')
+            off_bytes = Path(dl_off.value.path()).read_bytes()
+            off_bundle = json.loads(off_bytes.decode('utf-8'))
+            qp.evaluate('resetToSample()')
+            qp.wait_for_function('() => window.__isSampleData() === true')
+            with qp.expect_file_chooser() as chooser:
+                qp.locator('#tab2 button[onclick="importBundle()"]').click()
+            chooser.value.set_files({'name': 'offline-reopen.orebit', 'mimeType': 'application/json', 'buffer': off_bytes})
+            qp.wait_for_function('() => !window.__isSampleData() && DATA.rows.length === 2')
+            raw_hash_after = qp.evaluate('async () => await _opcSha256({columns: DATA.cols, rows: DATA.rows})')
+            check(raw_hash_after == raw_hash_before and off_bundle['sourceCapsule']['sources'][0]['revision'] == raw_hash_before,
+                  'Offline .orebit export and reopen preserves exact raw SHA-256 hash')
+            qck_ctx.set_offline(False)
+            check(not qck_page_errors and not qp.evaluate('window.__qckCapErrors.length'),
+                  'QCK-07 cancel/corrupt/offline capsule tests have no page or swallowed-render failures')
+        finally:
+            qck_ctx.close()
+
         browser.close()
 finally:
     server.shutdown()

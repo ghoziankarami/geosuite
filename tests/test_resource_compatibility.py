@@ -123,6 +123,8 @@ with tempfile.TemporaryDirectory() as temp:
             r.evaluate("() => { setupState.element='au_gpt'; setupState.domain='all'; setupState.gradeUnit='g/t'; variogramState.model={type:'spherical',nugget:.1,sill:1,range:30}; blockState.blocks=[{cx:5,cy:0,cz:0,idx:0},{cx:25,cy:0,cz:0,idx:1}]; blockState.size=[10,10,10]; blockState.origin=[0,-5,-5]; blockState.dims=[3,1,1]; blockState.density=2.9; }")
             tab(r,6)
             def fill_search(radius,fallback):
+                if not r.locator('#resourceSearchOptions').evaluate('e=>e.open'):
+                    r.locator('#resourceSearchOptions > summary').click()
                 for key,val in [('srMaj',radius),('srSemi',radius),('srMin',radius),('sMinN',2),('sMaxN',4),('sMaxHole',0),('sPassFactor',4),('sPassMin',2)]:r.locator('#'+key).fill(str(val))
                 r.locator('#sDomainBound').uncheck();r.locator('#sSecondPass').set_checked(fallback)
                 r.evaluate('runEstimation()');r.wait_for_function('() => estimState.done&&!estimState._running')

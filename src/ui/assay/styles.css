@@ -32,6 +32,7 @@
   --fg-body: var(--orebit-gray); /* body text */
   --fg-mute: #64748b;            /* mute / placeholder */
   --fg-on-dark: #ffffff;
+  --fg-on-accent: #ffffff;
 
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
@@ -48,7 +49,7 @@
   --bad-soft: #fde8e8;
   /* Status text: the fills above are under 4.5:1 as text on white or their soft tints. */
   --good-ink: #166534;
-  --warn-ink: #b45309;
+  --warn-ink: #92400e;
   --bad-ink: #b91c1c;
   --info: var(--orebit-teal);
   --info-soft: #f0f9f9;
@@ -92,8 +93,9 @@
   --bg-hero: rgba(255,255,255,0.92);
 
   --fg: #e6edf3;
+  --fg-on-accent: #0f172a;
   --fg-body: #c9d1d9;
-  --fg-mute: #8b949e;
+  --fg-mute: #a3b1c2;
 
   --border: #21262d;
   --border-strong: #30363d;
@@ -503,7 +505,7 @@ nav.tabs .tab.active {
   font-feature-settings: "tnum" 1;
 }
 .insight-strip .chip.accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
-.insight-strip .chip.warn { background: rgba(217,119,6,0.12); border-color: var(--warn); color: var(--warn-ink); }
+.insight-strip .chip.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-ink); }
 .insight-strip .chip strong { color: var(--fg); font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -531,13 +533,13 @@ nav.tabs .tab.active {
   flex-shrink: 0;
 }
 .btn:hover { background: var(--border); }
-.btn-primary { background: var(--accent); color: var(--fg-on-dark); }
-.btn-primary:hover { background: var(--accent-h); color: var(--fg-on-dark); }
-.btn-cta { background: var(--orebit-orange); color: var(--fg-on-dark); padding: 12px 24px; }
-.btn-cta:hover { background: var(--orebit-orange-h); color: var(--fg-on-dark); }
+.btn-primary { background: var(--accent); color: var(--fg-on-accent); }
+.btn-primary:hover { background: var(--accent-h); color: var(--fg-on-accent); }
+.btn-cta { background: var(--orebit-orange); color: var(--orebit-dark-blue); padding: 12px 24px; }
+.btn-cta:hover { background: var(--orebit-orange-h); color: var(--orebit-dark-blue); }
 .btn-ghost { background: transparent; border: 1px solid var(--border-strong); color: var(--fg); }
 .btn-ghost:hover { background: var(--bg-alt); border-color: var(--accent); color: var(--accent); }
-.btn-success { background: var(--good); color: var(--fg-on-dark); }
+.btn-success { background: var(--good-ink); color: var(--bg); }
 .btn-danger { background: var(--bad); color: var(--fg-on-dark); }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -963,9 +965,9 @@ abbr[title]:hover {
   position: absolute;
   left: -16px;
 }
-.quick-insight .verdict-good { color: #047857; font-weight: 600; }
-.quick-insight .verdict-warn { color: #b45309; font-weight: 600; }
-.quick-insight .verdict-bad  { color: #b91c1c; font-weight: 600; }
+.quick-insight .verdict-good { color: var(--good-ink); font-weight: 600; }
+.quick-insight .verdict-warn { color: var(--warn-ink); font-weight: 600; }
+.quick-insight .verdict-bad  { color: var(--bad-ink); font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════
  * STEP NAVIGATION (Back / Next workflow buttons)
@@ -1518,17 +1520,17 @@ h4 {
    mistaken for decoration either, since on sample data it is the only thing
    standing between an example dataset and a screenshot presented as real work. */
 .data-source-bar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 5px 12px; margin: 0 0 8px;
-  font-size: 12px; line-height: 1.4;
-  border-radius: var(--radius-sm); border: 1px solid var(--border);
-  background: var(--bg-hover); color: var(--fg-body);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 4px 10px; margin: 0 0 8px;
+  font-size: 11.5px; line-height: 1.35;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg-alt, #f8fafc); color: var(--fg-mute);
 }
 .data-source-bar .dsb-dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
   background: var(--good);
 }
-.data-source-bar.warn { background: var(--warn-soft); border-color: var(--warn); }
+.data-source-bar.warn { background: var(--bg-alt, #f8fafc); border-color: var(--border); color: var(--fg-mute); }
 .data-source-bar.warn .dsb-dot { background: var(--warn); }
 /* "How to read this" link into the embedded docs panel. The interpretive half
    of these captions lives in the docs (see src/shared/ui/index.js) — this is
@@ -1804,7 +1806,7 @@ abbr[title] {
 .next-step .next-step-text strong { color: var(--accent); }
 .next-step button {
   background: var(--accent);
-  color: var(--fg-on-dark);
+  color: var(--fg-on-accent);
   border: none;
   padding: 8px 16px;
   border-radius: var(--radius-sm);
@@ -1917,7 +1919,7 @@ nav.tabs .tab.tab-done::after {
 .tour-card p { margin: 0 0 12px; color: var(--fg-body); }
 .tour-card .tour-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; }
 .tour-card .tour-step-info { font-size: 11px; color: var(--fg-mute); letter-spacing: 0.3px; text-transform: uppercase; }
-.tour-card button { background: var(--accent); color: var(--fg-on-dark); border: none; padding: 7px 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.tour-card button { background: var(--accent); color: var(--fg-on-accent); border: none; padding: 7px 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
 .tour-card button.tour-skip { background: transparent; color: var(--fg-mute); border: 1px solid var(--border-strong); }
 .tour-card button:hover { filter: brightness(1.1); }
 .tour-spotlight {

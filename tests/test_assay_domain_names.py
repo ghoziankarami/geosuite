@@ -330,12 +330,94 @@ def main():
                         )
                     reopened_context.close()
                     context.close()
+                test_assay_literal_sinks_and_bounds(browser, base, folder)
             finally:
                 browser.close()
     finally:
         server.shutdown()
         server.server_close()
     print(f"ASSAY DOMAIN NAMES: {PASSED} checks passed", flush=True)
+
+
+def test_assay_literal_sinks_and_bounds(browser, base, folder):
+    """Quoted/HTML grade columns, CRM labels, prototype keys and bundle bounds stay safe."""
+    def open_tab(page, n):
+        target = page.locator(f'nav.tabs .tab[onclick="showTab({n})"]')
+        if not target.is_visible():
+            toggle = page.locator("#assayAdvancedToggle, nav.tabs .screening-advanced-toggle").first
+            if toggle.count() and toggle.is_visible():
+                toggle.click()
+        target.click()
+        page.wait_for_function('(n)=>document.getElementById("tab"+n).classList.contains("active")', arg=n)
+
+    grade_col = 'grade au \'"> <img src=x onerror="window.__assayXss=(window.__assayXss||0)+1">\');window.__assayXss=(window.__assayXss||0)+1;//'
+    crm_id = 'STD-O\'Neil\');window.__assayXss=(window.__assayXss||0)+1;//<img src=x onerror="window.__assayXss=(window.__assayXss||0)+1">'
+    csv_path = folder / "assay-security.csv"
+    with csv_path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["hole_id", "from_m", "to_m", "midx", "midy", "midz", "lithology", "domain", "sample_type", grade_col])
+        for i, (hid, lith, dom) in enumerate([
+            ("__proto__", "__proto__", "__proto__"),
+            ("constructor", "constructor", "constructor"),
+            ("toString", "toString", "toString"),
+            (crm_id, "HOST<img src=x onerror=\"window.__assayXss=(window.__assayXss||0)+1\">", "D1'\"<img src=x onerror=\"window.__assayXss=(window.__assayXss||0)+1\">"),
+        ]):
+            writer.writerow([hid, 0, 1, 500000 + i * 25, 9000000, 100, lith, dom, "CRM" if hid == crm_id else "SAMPLE", 1.5 + i])
+            writer.writerow([hid, 1, 2, 500000 + i * 25, 9000000, 99, lith, dom, "SAMPLE", 2.5 + i])
+    ctx, page = controls.ready(browser, base, "Assay", {"width": 1440, "height": 1000}, "en")
+    try:
+        page.evaluate("()=>{window.__assayXss=0;}")
+        open_tab(page, 2)
+        page.locator("#fileInput").set_input_files(str(csv_path))
+        page.wait_for_function("()=>DATA.rows.length===8&&currentTab===3")
+        open_tab(page, 8)
+        page.wait_for_function("()=>!!document.querySelector('#statQQ')?.data")
+        page.locator("#st .card.compact[data-element]").first.evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator("#st .card.compact[data-element]").first.click()
+        page.wait_for_function("()=>!!document.querySelector('#statQQ')?.data")
+        page.locator("#assayTransformOptions > summary").click()
+        page.locator("#logTransformReason").evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator("#logTransformReason").fill("Literal column check")
+        page.locator('#st button[onclick^="applyLogTransformReviewed"]').evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator('#st button[onclick^="applyLogTransformReviewed"]').click()
+        page.locator('#st button[onclick^="applyNormalScore"]').evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator('#st button[onclick^="applyNormalScore"]').click()
+        open_tab(page, 9)
+        page.locator('#assayTopCutMatrix > summary').click()
+        page.locator('#tc tr[data-element]').first.evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator('#tc tr[data-element]').first.click()
+        page.locator('#customCut').fill("2.0")
+        page.locator('#topcutDecisionReason').fill("Literal cap check")
+        page.locator('#assayTopCutOptions button[onclick^="applyTopCutReviewed"]').evaluate("el=>el.scrollIntoView({block:'center'})")
+        page.locator('#assayTopCutOptions button[onclick^="applyTopCutReviewed"]').click()
+        open_tab(page, 1)
+        check(page.locator("#procHistoryCard").is_visible(), "processing history renders with literal/HTML column names")
+        page.locator('#procHistoryCard button[data-undo-element]').first.click()
+        open_tab(page, 12)
+        crm_inp = page.locator('input[data-crm-group]').first
+        crm_inp.fill("1.5")
+        crm_inp.press("Tab")
+        open_tab(page, 13)
+        check(page.locator("#kcmi").is_visible() and "function" not in page.locator("#kcmi").inner_text(), "Assay KCMI report renders literal/prototype labels without prototype pollution")
+        before = page.evaluate("()=>JSON.stringify({name:DATA.name,rows:DATA.rows.length})")
+        bad_file = folder / "bad.orebit"
+        bad_file.write_text("{broken", encoding="utf-8")
+        open_tab(page, 2)
+        with page.expect_file_chooser() as chooser:
+            page.locator('#tab2 button[onclick="importBundle()"]').click()
+        chooser.value.set_files(str(bad_file))
+        page.wait_for_timeout(200)
+        check(page.evaluate("()=>JSON.stringify({name:DATA.name,rows:DATA.rows.length})") == before, "Assay malformed .orebit import leaves active dataset untouched")
+        check(page.evaluate("()=>{try{parseProjectBundleText('x'.repeat(OREBIT_PROJECT_MAX_BYTES+1));return false;}catch(e){return e.code==='PROJECT_TOO_LARGE';}}"), "Assay parseProjectBundleText enforces OREBIT_PROJECT_MAX_BYTES")
+        page.locator("button.orebit-avatar").click()
+        page.once("dialog", lambda dialog: dialog.accept("../../evil-Assay.orebit"))
+        with page.expect_download() as dl:
+            page.locator('.orebit-profile-menu [data-act="export"]').click()
+        check(dl.value.suggested_filename == "evil-Assay.orebit", "Assay exportBundle strips path traversal from filename")
+        check(page.evaluate("window.__assayXss===0"), "no injected script executed across Assay stats, top-cut, history, QAQC, or report")
+        check(not page.audit_errors and not page.evaluate("__largeExtentFailures"), "Assay literal-sink security suite completes without page or swallowed-render failures")
+    finally:
+        ctx.close()
 
 
 if __name__ == "__main__":

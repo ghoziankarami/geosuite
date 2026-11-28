@@ -1,15 +1,18 @@
 """Real PDF/PNG downloads plus hand-known report numbers; no customer fixtures."""
-import functools,http.server,json,struct,tempfile,threading,re,os
+import functools,http.server,json,math,struct,tempfile,threading,re,os
 import fitz
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 def _workflow_options(page, disclosure):
-    # Follow the native disclosure before editing; keep all numerical assertions.
+    # Follow the native disclosure before editing; visible decision cards stay open by design.
     target = page.locator('#' + disclosure)
-    if not target.evaluate('e=>e.open'):
-        target.locator(':scope > summary').click()
-    assert target.evaluate('e=>e.open'), 'Task Options must expose its actual controls'
+    if target.evaluate("e => e.tagName === 'DETAILS'"):
+        if not target.evaluate('e=>e.open'):
+            target.locator(':scope > summary').click()
+        assert target.evaluate('e=>e.open'), 'Task Options must expose its actual controls'
+    else:
+        assert target.is_visible(), 'Decision card must expose its actual controls'
 
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'build/build.mjs').exists());passed=0
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -25,16 +28,44 @@ def dl(p,sel,path):
  try:
   with p.expect_download(timeout=90000) as d:p.locator(sel).click()
  except Exception:
-  print('DOWNLOAD FAILURE:', p.console_errors, p.locator('body').inner_text()[-3000:], flush=True)
+  print('DOWNLOAD FAILURE:', getattr(p, 'console_errors', []), p.locator('body').inner_text()[-3000:], flush=True)
   raise
  d.value.save_as(str(path));return path.read_bytes()
-def pdf_layout(data,module):
+def _sig_figs(token):
+ s = token.replace(',', '').lstrip('+-')
+ if '.' in s:
+  s = s.lstrip('0').replace('.', '')
+  return len(s.lstrip('0')) if s else 1
+ s = s.lstrip('0').rstrip('0')
+ return len(s) if s else 1
+
+def pdf_layout(data,module,expect_max_pages=None):
  with fitz.open(stream=data,filetype='pdf') as doc:
   outside=[];stale=[];numbering=[]
   complete_text='\n'.join(page.get_text() for page in doc)
-  check(not re.search(r'asy\.workflow\.pdf\.|reportSummary\.brief\.|"covarianceMode"',complete_text),module+' detail pages print readable audit fields without raw JSON or translation keys')
+  check(not re.search(r'(?:asy\.workflow\.pdf\.|reportSummary\.brief\.|res\.(?:reportInsight|pdfInsight|summary|mass)\.|kcmi\.|flow\.|core\.|asy\.|dom\.)|"covarianceMode"',complete_text),module+' detail pages print readable audit fields without raw JSON or translation keys')
+  if expect_max_pages is not None:
+   check(len(doc)<=expect_max_pages,module+f' PDF page count {len(doc)} stays <= {expect_max_pages}')
+  for i,page in enumerate(doc,1):
+   ptext=page.get_text()
+   non_footer=[ln.strip() for ln in ptext.splitlines() if ln.strip() and not re.match(r'^Orebit\s+\w+\s*\|',ln.strip()) and not re.match(r'^\d+\s*/\s*\d+$',ln.strip())]
+   check(len(non_footer)>=3,module+f' PDF page {i} is not blank')
+   if module.startswith('Resource'):
+    check(not re.search(r'Notes\s*\(fill in\)',ptext),module+f' PDF page {i} has no empty Table 1 Notes column')
+    # Reject pages whose body is only a "not run" / "not yet generated" placeholder.
+    body_words=' '.join(non_footer[2:]).split()
+    has_not_run_only=(len(body_words)<35 and bool(re.search(r'has not been run|not yet generated|no processing logged|belum dijalankan|belum dibuat', ' '.join(non_footer[2:]), re.I)))
+    check(not has_not_run_only,module+f' PDF page {i} is not an empty/not-run placeholder page')
+   for title_candidate in ('Orebit Core Report','Orebit Assay Report','Orebit Resource Report'):
+    check(ptext.count(title_candidate)<=1,module+f' PDF page {i} has no duplicate title {title_candidate!r}')
   cover=doc[0];cover_text=cover.get_text();cover_spans=[span for block in cover.get_text('dict')['blocks'] if block['type']==0 for line in block['lines'] for span in line['spans']]
-  if module=='Resource':check(not re.search(r'\b(?:not|bukan)\.\.\.',cover_text,re.I),'Resource executive interpretation is complete and does not end in an ellipsis')
+  if module.startswith('Resource'):
+   check(not re.search(r'\b(?:not|bukan)\.\.\.',cover_text,re.I),'Resource executive interpretation is complete and does not end in an ellipsis')
+   check(('Assumed:' in cover_text or 'Diasumsikan:' in cover_text) and ('Cross-validation' in cover_text or 'Validasi silang' in cover_text),module+' page 1 includes Assumed/Diasumsikan row and CV verdict')
+   headline_line=next((ln.strip() for ln in cover_text.splitlines() if (' at ' in ln or ' @ ' in ln) and ('contained' in ln or 'terkandung' in ln or 'metal' in ln)),'')
+   if headline_line:
+    nums=re.findall(r'\d[\d,]*(?:\.\d+)?',headline_line)
+    check(all(_sig_figs(n)<=4 for n in nums),module+f' page 1 summary headline uses <=4 sig figs: {headline_line!r}')
   large_metrics=[span for span in cover_spans if span['size']>=14 and 69*72/25.4<span['bbox'][1]<143*72/25.4]
   check(len(large_metrics)==4,module+' first page shows exactly four prominent metric cards')
   check(len(cover_text.split())<=220 and not re.search(r'\{\w+\}|covarianceMode|reportSummary\.',cover_text),module+' executive page stays concise without raw keys or unresolved fields')
@@ -45,17 +76,26 @@ def pdf_layout(data,module):
   for i,page in enumerate(doc,1):
    rendered=page.get_pixmap(matrix=fitz.Matrix(.35,.35),alpha=False)
    check(rendered.width>0 and rendered.height>0 and bool(rendered.samples),module+f' PDF page {i} renders to a nonempty page image')
-   blocks=page.get_text('blocks');footer='\n'.join(b[4] for b in blocks if b[1]>page.rect.height-45)
+   blocks=page.get_text('blocks');footer_limit=page.rect.height-15*72/25.4
+   footer='\n'.join(b[4] for b in blocks if b[1]>footer_limit-3)
    numbering.append(re.search(r'(?m)^'+re.escape(f'{i} / {len(doc)}')+r'$' ,footer) is not None)
    if re.search(r'\bPage\s+\d+\s+of\s+\d+\b',footer):stale.append(i)
+   body_in_footer=[b[4][:80] for b in blocks if b[1]<=footer_limit-3 and b[3]>footer_limit+1.0]
+   check(not body_in_footer,module+f' PDF page {i} body text does not enter footer: '+repr(body_in_footer))
    outside.extend((i,b[4][:80]) for b in blocks if b[0]<-.5 or b[1]<-.5 or b[2]>page.rect.width+.5 or b[3]>page.rect.height+.5)
   check(not outside,module+' PDF text remains inside every page: '+repr(outside))
   check(not stale and all(numbering),module+' PDF has final numbering on every page with no legacy totals: '+repr(stale))
-def pdf(p,sel,path,module):
+def pdf(p,sel,path,module,expect_appendix=None):
  data=dl(p,sel,path);p.wait_for_timeout(200);
  if p.locator('#orebit-support-moment .support-close-btn').is_visible():p.locator('#orebit-support-moment .support-close-btn').click()
- check(data.startswith(b'%PDF-') and b'%%EOF' in data and b'Screening due-diligence insight' in data,module+' PDF downloads with audit appendix');check(b'Results and next steps' in data,module+' PDF opens with a readable executive summary')
- pdf_layout(data,module)
+ if expect_appendix is None:expect_appendix=not module.startswith('Resource')
+ check(data.startswith(b'%PDF-') and b'%%EOF' in data,module+' PDF downloads cleanly')
+ if expect_appendix:
+  check(b'Screening due-diligence insight' in data,module+' PDF includes audit appendix')
+ else:
+  check(b'Screening due-diligence insight' not in data,module+' insight PDF omits optional audit appendix by default')
+ check(b'Results and next steps' in data,module+' PDF opens with a readable executive summary')
+ pdf_layout(data,module,expect_max_pages=6 if module.startswith('Resource') and not expect_appendix else None)
  brief=p.evaluate('() => window._reportBriefSnapshot')
  with fitz.open(stream=data,filetype='pdf') as doc:
   cover=doc[0].get_text()
@@ -74,7 +114,7 @@ try:
   c=openpage(b,'Core');tab(c,2);c.locator('#fileInput').set_input_files([str(collar),str(survey),str(assay)]);c.wait_for_function('() => STATE.assay.length===6&&!STATE.isSample.assay');c.evaluate('STATE.survey=[]');check(c.evaluate("_p1RunValidationChecks().some(r=>r.name==='Linkage and geometry verdict'&&r.value==='FIX REQUIRED')"),'Core PDF never calls missing geometry ready');tab(c,2);c.locator('#coreProvidedXYZ').check();c.evaluate('computeMerge()');tab(c,13);dl(c,'button[onclick="exportMasterCSV()"]',tmp/'master.csv');cr=pdf(c,'#pdf-export-btn',tmp/'core.pdf','Core');check('Supplied' in cr['Coordinate source'] and 'READY' in cr['Geometry readiness'],'Core report states explicit supplied geometry and readiness');check('including valid zero' in cr['Grade statistics population'],'Core PDF grade population includes valid zeros')
   a=openpage(b,'Assay');tab(a,2);a.locator('#fileInput').set_input_files(str(tmp/'master.csv'));a.wait_for_function('() => DATA.rows.length===6&&currentTab===3');tab(a,7);_workflow_options(a, 'assayCompositeOptions');a.locator('#compLength').fill('2');a.locator('#compLength').press('Tab');tab(a,13);dl(a,'#tab13 button.secondary[onclick="exportMasterForEstimation()"]',tmp/'composites.csv');tab(a,13);ar=pdf(a,'#btnReportPdf',tmp/'assay.pdf','Assay');check('6 / 5.000 / 5.000' in a.locator('#tab13').inner_text(),'Assay report UI and PDF statistics use the same population including zero');check('No method justification provided' in ar['Method justification'],'Assay report records missing method rationale explicitly');check(ar['Composite settings'].startswith('2m;'),'Assay PDF uses actual composite length');check('Input 60.000000; composite 60.000000;' in ar['Grade x informed length'],'Assay report proves exact informed-length grade conservation');check('n=6' in ar['Grade statistics population'],'Assay valid zero belongs to reported population');check('not applied' in ar['Hypothetical sensitivity'].lower() and 'none' in ar['Actual treatment record'].lower(),'Hypothetical P99 is separate from actual treatment provenance')
   tab(a,8);png=dl(a,'#statHistExportPngBtn',tmp/'assay.png');check(png.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack('>II',png[16:24])==(2800,1800),'Assay native PNG export is an actual fixed-size chart')
-  tab(a,11);a.locator('#assay-workflow-element-11').select_option('au_gpt');a.locator('#domainMethodSelect').select_option('cutoff');a.locator('#domainCutoff').fill('0');a.locator('#domainCutoff').press('Tab');check(a.evaluate("window._domainAudit===null"),'Assay cutoff selection remains an unapplied preview');a.locator('#domainProposalReason').fill('Synthetic zero-cutoff population review');a.locator('#domainProposalApply').click();check(a.evaluate("window._domainAudit.cutoff===0&&window._domainTagged.every(r=>r.domain==='M1-Mineralised')"),'Assay zero cutoff is recorded exactly and keeps valid zero grades');tab(a,13);a.locator('#assayReportNote').fill('Grade grouping for screening; not an economic cutoff.');domain_report=pdf(a,'#btnReportPdf',tmp/'domain-zero.pdf','Assay optional cutoff');check(domain_report['Method justification']=='Grade grouping for screening; not an economic cutoff.','Assay PDF records the supplied method rationale separately from controls');check('cutoff >= 0 g/t' in domain_report['Domain definition'],'Assay PDF records actual domain method, element and zero cutoff: '+repr(domain_report['Domain definition']));tab(a,11);a.locator('#domainMethodSelect').select_option('lithology');a.locator('#domainProposalReason').fill('Synthetic lithology population review');a.locator('#domainProposalApply').click();tab(a,13);no_cut_report=pdf(a,'#btnReportPdf',tmp/'domain-existing.pdf','Assay source domains');check('lithology' in no_cut_report['Domain definition'] and 'no grade cutoff recorded' in no_cut_report['Domain definition'],'Assay lithology-domain mode reports no grade cutoff');tab(a,9);a.locator('#assay-workflow-element-9').select_option('au_gpt');_workflow_options(a, 'assayTopCutOptions');a.locator('#customCut').fill('5');a.locator('#topcutDecisionReason').click();a.locator('#topcutDecisionReason').press_sequentially('Synthetic',delay=5);a.evaluate("renderTopCut()");check(a.evaluate("document.activeElement&&document.activeElement.id==='topcutDecisionReason'"),'A redraw while typing the cap reason keeps focus in the reason field');a.keyboard.type(' cap decision for report acceptance',delay=5);a.wait_for_function("()=>document.querySelector('#topcutDecisionReason')?.value==='Synthetic cap decision for report acceptance'");a.locator("button[onclick=\"applyTopCutReviewed('au_gpt')\"]").click();a.wait_for_function("()=>window._capLog?.au_gpt?.cut===5");tab(a,13);capped_report=pdf(a,'#btnReportPdf',tmp/'actual-cap.pdf','Assay actual cap');check('5' in capped_report['Actual treatment record'] and 'Input 42.000000; composite 42.000000;' in capped_report['Grade x informed length'],'Assay PDF reports a real applied cap and conserved capped grade-length, distinct from P99')
+  tab(a,11);a.locator('#assay-workflow-element-11').select_option('au_gpt');a.locator('#domainMethodSelect').select_option('cutoff');a.locator('#domainCutoff').fill('0');a.locator('#domainCutoff').press('Tab');check(a.evaluate("window._domainAudit===null"),'Assay cutoff selection remains an unapplied preview');a.locator('#domainProposalReason').fill('Synthetic zero-cutoff population review');a.locator('#domainProposalApply').click();check(a.evaluate("window._domainAudit.cutoff===0&&window._domainTagged.every(r=>r.domain==='M1-Mineralised')"),'Assay zero cutoff is recorded exactly and keeps valid zero grades');tab(a,13);a.locator('#assayReportNote').fill('Grade grouping for screening; not an economic cutoff.');domain_report=pdf(a,'#btnReportPdf',tmp/'domain-zero.pdf','Assay optional cutoff');check(domain_report['Method justification']=='Grade grouping for screening; not an economic cutoff.','Assay PDF records the supplied method rationale separately from controls');check('cutoff >= 0 g/t' in domain_report['Domain definition'],'Assay PDF records actual domain method, element and zero cutoff: '+repr(domain_report['Domain definition']));tab(a,11);a.locator('#domainMethodSelect').select_option('lithology');a.locator('#domainProposalReason').fill('Synthetic lithology population review');a.locator('#domainProposalApply').click();tab(a,13);no_cut_report=pdf(a,'#btnReportPdf',tmp/'domain-existing.pdf','Assay source domains');check('lithology' in no_cut_report['Domain definition'] and 'no grade cutoff recorded' in no_cut_report['Domain definition'],'Assay lithology-domain mode reports no grade cutoff');tab(a,9);a.locator('#assay-workflow-element-9').select_option('au_gpt');_workflow_options(a, 'assayTopCutOptions');a.locator('#customCut').fill('5');a.locator('#topcutDecisionReason').click();a.locator('#topcutDecisionReason').press_sequentially('Synthetic',delay=5);a.evaluate("renderTopCut()");check(a.evaluate("document.activeElement&&document.activeElement.id==='topcutDecisionReason'"),'A redraw while typing the cap reason keeps focus in the reason field');a.keyboard.type(' cap decision for report acceptance',delay=5);a.wait_for_function("()=>document.querySelector('#topcutDecisionReason')?.value==='Synthetic cap decision for report acceptance'");a.locator("button[data-element=\"au_gpt\"][onclick=\"applyTopCutReviewed(this.dataset.element)\"]").click();a.wait_for_function("()=>window._capLog?.au_gpt?.cut===5");tab(a,13);capped_report=pdf(a,'#btnReportPdf',tmp/'actual-cap.pdf','Assay actual cap');check('5' in capped_report['Actual treatment record'] and 'Input 42.000000; composite 42.000000;' in capped_report['Grade x informed length'],'Assay PDF reports a real applied cap and conserved capped grade-length, distinct from P99')
   missing=tmp/'missing-grade.csv';missing.write_text('hole_id,from_m,to_m,au_gpt,midx,midy,midz\nH1,0,2,,100,200,299\nH2,0,2,,130,200,299\n');tab(a,2);a.locator('#fileInput').set_input_files(str(missing));a.wait_for_function('() => DATA.rows.length===2&&currentTab===3');check(a.locator('#assayReportNote').input_value()=='','New Assay dataset clears the previous analyst rationale');a.evaluate("window._gradeColOverride='au_gpt';window._primaryElement='au_gpt'");tab(a,13);missing_report=pdf(a,'#btnReportPdf',tmp/'missing-assay.pdf','Assay missing grades');check('n=0' in missing_report['Grade statistics population'] and 'No valid grades' in missing_report['Result'],'All-missing assays produce an explicit no-result report rather than invented zero statistics')
   mixed=tmp/'mixed-master.csv';mixed.write_text('hole_id,from_m,to_m,au_gpt,ag_gpt,midx,midy,midz,domain\nH1,0,2,4,,100,200,299,D\nH1,2,4,,1,100,200,297,D\nH2,0,2,0,0,130,200,299,D\nH2,2,4,0,0,130,200,297,D\nH3,0,2,0,0,160,200,299,D\nH3,2,4,0,0,160,200,297,D\n');tab(a,2);a.locator('#fileInput').set_input_files(str(mixed));a.wait_for_function('() => DATA.rows.length===6&&currentTab===3');tab(a,8);a.locator('#assay-workflow-element-8').select_option('au_gpt');tab(a,7);_workflow_options(a, 'assayCompositeOptions');a.locator('#compLength').fill('4');a.locator('#compLength').press('Tab');tab(a,13);mixed_report=pdf(a,'#btnReportPdf',tmp/'mixed.pdf','Assay mixed support');check('Input 8.000000; composite 8.000000;' in mixed_report['Grade x informed length'],'Missing Au with present Ag uses Au-specific informed support')
   r=openpage(b,'Resource');tab(r,2);r.locator('#fileInput').set_input_files(str(tmp/'composites.csv'));r.wait_for_function('() => DATA.rows.length===6');r.evaluate('''() => {setupState.element='au_gpt';setupState.domain='all';variogramState.model={type:'spherical',nugget:.1,sill:1,range:40,covarianceMode:'model-range',unit:'m'};variogramState.experimental={lags:[5,10,20],gammas:[.2,.4,.7],pairs:[10,10,10]};blockState.envelopeMode='xyz';blockState.envelopeRadius=35;blockState.size=[1,1,1];blockState.origin=[100,200,297];blockState.dims=[2,1,1];blockState.blocks=[{cx:100.5,cy:200.5,cz:297.5,idx:0},{cx:101.5,cy:200.5,cz:297.5,idx:1}];blockState.blockDensities=new Float32Array([1,3]);estimState={done:true,results:{ok:new Float32Array([1,3]),idw:new Float32Array([1,3]),nn:new Float32Array([1,3]),variance:new Float32Array([.1,.1]),nearestDist:new Float32Array([2,2]),nNb:new Int16Array([6,6]),passNumber:new Uint8Array([1,2]),nHoles:new Int16Array([2,2]),estimated:2}};classState.labels=new Uint8Array([3,3]);classState.thresholds={measVar:.5,indVar:.8,measDist:20,indDist:40,measNeigh:6,indNeigh:4};}''')
@@ -82,8 +122,8 @@ try:
   for width,lang in [(1440,'en'),(390,'en'),(1440,'id'),(390,'id')]:
    r.set_viewport_size({'width':width,'height':1000 if width>=700 else 844});r.evaluate(f"applyLanguage('{lang}');showTab(12)")
    title=r.locator('#kcmiExportSettingsTitle').inner_text()
-   check(r.locator('.assay-workflow-card #reportExportSettings').count()==1 and r.get_by_role('group',name=title).count()==1,f'Resource {width}px {lang}: cutoff scope and rationale are in a named preflight before PDF export')
-   check(r.locator('.assay-workflow-card .workflow-actions #pdf-export-btn').count()==1 and r.evaluate("(()=>{const s=document.getElementById('reportExportSettings'),b=document.getElementById('pdf-export-btn');return !!(s.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING)})()"),f'Resource {width}px {lang}: actual PDF control follows the cutoff and rationale fields')
+   check(r.locator('#tab12 #reportExportSettings').count()==1 and r.get_by_role('group',name=title).count()==1,f'Resource {width}px {lang}: cutoff scope and rationale are in a named preflight before PDF export')
+   check(r.locator('#tab12 #pdf-export-btn').count()==1 and r.evaluate("(()=>{const c=document.getElementById('rpeDomainCheck'),s=document.getElementById('reportExportSettings'),b=document.getElementById('pdf-export-btn');return !!(c.compareDocumentPosition(s)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(s.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING)})()"),f'Resource {width}px {lang}: checklist precedes preflight settings and actual PDF control')
    check(r.locator('#reportCutoff').is_visible() and r.locator('#reportCutoffNote').is_visible(),f'Resource {width}px {lang}: cutoff and reason inputs are visible before export')
    preview=r.evaluate("""() => ({scope:document.getElementById('resourceReportScopeSummary').textContent,selection:document.getElementById('resourceReportSelectionSummary').textContent,basis:document.getElementById('resourceReportBasisSummary').textContent,element:plotLabel(elementLabelFor(setupState.element)),domain:window.__t('res.allDomains'),fits:document.documentElement.scrollWidth<=innerWidth+1})""")
    check(preview['element'] in preview['scope'] and preview['domain'] in preview['scope'] and '1 × 1 × 1' in preview['scope'] and preview['fits'],f'Resource {width}px {lang}: visible preflight declares actual scope/grid and fits the viewport')
@@ -96,8 +136,8 @@ try:
   check('<img src=x onerror=alert(1)>' in r.locator('#resourceReportBasisSummary').inner_text() and r.locator('#resourceReportBasisSummary img').count()==0,'Preflight renders analyst rationale as literal text without injecting markup')
   r.locator('#reportCutoffNote').fill('');r.locator('#reportCutoffNote').press('Tab')
 
-  tab(r,10);check(r.locator('.assay-workflow-card #reportExportSettings').count()==0 and r.locator('#tab12 #reportExportSettings').count()==1,'Leaving the report stage restores export settings to their original owner without losing them')
-  tab(r,12);check(r.locator('.assay-workflow-card #reportExportSettings').count()==1,'Re-entering the report stage reopens the preflight before its real PDF action')
+  tab(r,10);check(r.locator('#tab12 #reportExportSettings').count()==1,'Leaving the report stage retains export settings cleanly on tab12')
+  tab(r,12);check(r.locator('#tab12 #reportExportSettings').is_visible() and r.locator('#tab12 #pdf-export-btn').is_visible(),'Re-entering the report stage keeps the preflight visible before its real PDF action')
   r.locator('#reportCutoff').fill('1.5');r.locator('#reportCutoffNote').fill('Retry after a temporary synthetic export failure.')
   save_failure=r.evaluate('''() => {
     const original=OrebitScreeningReport.save;
@@ -141,7 +181,7 @@ try:
   r.evaluate('() => { OrebitScreeningReport.save=window.__reportSaveFaultId.original; }')
   id_retry_data=dl(r,'#pdf-export-btn',tmp/'resource-retry-id.pdf')
   check(id_retry_data.startswith(b'%PDF-') and b'%%EOF' in id_retry_data and b'Ringkasan hasil dan langkah berikutnya' in id_retry_data,'Native Indonesian PDF retry downloads a readable localized report')
-  pdf_layout(id_retry_data,'Resource Indonesian PDF retry')
+  pdf_layout(id_retry_data,'Resource Indonesian PDF retry',expect_max_pages=6)
   check(r.evaluate("window._resourceReportSnapshot.justification==='Percobaan ulang setelah ekspor sintetis gagal.' && window._resourceReportSnapshot.cutoff===1.5"),'Native Indonesian PDF retry records the exact cutoff rationale')
   check(r.evaluate('OrebitScreeningReport.save===window.__reportSaveFaultId.original'),'Indonesian PDF retry restores the unmodified export owner')
   r.set_viewport_size({'width':1400,'height':1000});r.evaluate("applyLanguage('en');showTab(12)")
@@ -175,7 +215,7 @@ try:
   for control_id in review_ids:r.locator('#'+control_id).uncheck()
   r.locator('#rpeDomainCheck').focus();r.keyboard.press('Space')
   check(r.evaluate('resourceHandoffChecklistSnapshot()')=={'domainGeometryReviewed':True,'cutoffEconomicsDocumented':False,'miningConstraintsReviewed':False,'metallurgyRecoveryDensityReviewed':False},'ID phone keyboard Space toggles only the focused Resource review item')
-  indonesian=dl(r,'#pdf-export-btn',tmp/'resource-id.pdf');check(b'Ringkasan hasil dan langkah berikutnya' in indonesian and r.evaluate('window._resourceReportSnapshot.selected.mt')==3e-6,'Indonesian readable summary retains the same selected tonnes');id_checklist_text=dict(r.evaluate('window._reportAuditSnapshot.rows'))['Checklist tinjauan handoff (bukan sertifikasi)'];check('Geometri domain geologi telah ditinjau: Sudah ditinjau' in id_checklist_text and id_checklist_text.count('Belum ditinjau')==3,'ID phone PDF records the exact keyboard-selected and remaining review states');pdf_layout(indonesian,'Resource Indonesian');r.set_viewport_size({'width':1400,'height':1000});r.evaluate("applyLanguage('en');showTab(12)")
+  indonesian=dl(r,'#pdf-export-btn',tmp/'resource-id.pdf');check(b'Ringkasan hasil dan langkah berikutnya' in indonesian and r.evaluate('window._resourceReportSnapshot.selected.mt')==3e-6,'Indonesian readable summary retains the same selected tonnes');id_checklist_text=dict(r.evaluate('window._reportAuditSnapshot.rows'))['Checklist tinjauan handoff (bukan sertifikasi)'];check('Geometri domain geologi telah ditinjau: Sudah ditinjau' in id_checklist_text and id_checklist_text.count('Belum ditinjau')==3,'ID phone PDF records the exact keyboard-selected and remaining review states');pdf_layout(indonesian,'Resource Indonesian',expect_max_pages=6);r.set_viewport_size({'width':1400,'height':1000});r.evaluate("applyLanguage('en');showTab(12)")
   tab(r,10);png=dl(r,'#gtPlotExportPngBtn',tmp/'resource.png');check(png.startswith(b'\x89PNG\r\n\x1a\n'),'Resource native PNG download works')
   r.evaluate("_recordExport('PNG','oversize-canary',{filename:'large.png',mime:'image/png',content:'data:image/png;base64,'+'A'.repeat(2000001)})");check(r.evaluate("JSON.parse(localStorage.getItem('orebitExportHistory'))[0].content===''"),'Oversized PNG is never stored as a corrupt partial download')
   # A real Assay unit assignment must survive its native master export and Resource import.
@@ -191,8 +231,24 @@ try:
    actual=unitpage.evaluate('resourceReportSummary(null,false)')
    check(abs(actual['metalTonnes']-expected)<1e-14,'Independent two-cell metal conversion is correct for '+unit+' including density/volume weighting')
    if unit=='kg/m³':
+    # 2 × 500,000 m³ blocks at 2 t/m³ = 1 Mm³ and 2 Mt. The curve and
+    # summary quantity must remain 1 Mm³; density is irrelevant to volumetric grades.
+    unitpage.evaluate("blockState.size=[100,100,50];blockState.density=2")
     tab(unitpage,10);unitpage.locator('#gtClass').uncheck();unitpage.locator('button[onclick="computeGT()"]').click()
     check(unitpage.evaluate("gtPlot.layout.yaxis.title.text==='Volume (Mm³)'"),'Volumetric cutoff curve is labelled as volume, not nominal rock mass')
+    tab(unitpage,1);unitpage.evaluate('renderResultSummary()')
+    result=unitpage.evaluate("""() => {
+      const row=[...document.querySelectorAll('#resultSummaryCutoffs tbody tr')].find(r=>+r.dataset.cutoff===1);
+      return {curve:_gtCurveSnapshot.tons[0],row:row&&{quantity:+row.dataset.tons,text:row.cells[1].textContent.trim(),
+        cutoff:row.cells[0].textContent.trim(),grade:row.cells[2].textContent.trim()},
+        unit:resourceQuantityUnit()};
+    }""")
+    check(result['curve']==1 and result['row'] and result['row']['quantity']==1
+          and result['row']['text']=='1 Mm³' and 'kg/m³' in result['row']['cutoff']
+          and 'kg/m³' in result['row']['grade'],
+          'Uploaded volumetric Resource result shows 1 Mm³, the cutoff unit, and the mean-grade unit: '+str(result))
+    unitpage.evaluate("blockState.size=[1,1,1];blockState.density=1")
+    tab(unitpage,10);unitpage.locator('button[onclick="computeGT()"]').click()
     tab(unitpage,12);vol_report=pdf(unitpage,'#pdf-export-btn',tmp/'resource-volumetric.pdf','Resource volumetric')
     check(unitpage.evaluate('window._reportBriefSnapshot.metrics[0].value')=='2 m³','Volumetric PDF executive card reports actual selected volume rather than fake tonnes')
     check('Rock tonnage is not determined' in vol_report['Headline result'],'Volumetric PDF explicitly distinguishes volume and contained metal from rock tonnage')
@@ -214,6 +270,211 @@ try:
   replacement_pdf=dl(r,'#pdf-export-btn',tmp/'replacement-not-reviewed.pdf')
   replacement_audit=dict(r.evaluate('window._reportAuditSnapshot.rows'))
   check(replacement_pdf.startswith(b'%PDF-') and replacement_audit['Handoff review checklist (not certification)'].count('Not reviewed')==4,'Replacement dataset PDF records all four review items as not reviewed')
+
+  # PDF-01/02 on a realistic multi-hole uploaded dataset (full pipeline -> Q5 Siap page 1 + <=6 pages)
+  uploaded_csv=tmp/'uploaded-laterite.csv'
+  rows=['hole_id,from_m,to_m,ni_pct,midx,midy,midz,domain,density']
+  for hi in range(18):
+   hx=(hi%6)*40.0;hy=(hi//6)*40.0
+   for depth in range(4):
+    ni=round(0.6+0.22*depth+0.05*(hi%4),3)
+    rows.append(f'U{hi+1:02d},{depth},{depth+1},{ni},{hx},{hy},{100-depth-0.5},LIM,1.65')
+  uploaded_csv.write_text('\n'.join(rows)+'\n')
+  tab(r,2);r.locator('#fileInput').set_input_files(str(uploaded_csv));r.wait_for_function("() => DATA.rows.length===72&&!DATA.isSample")
+  r.evaluate("startComputePipeline({mode:'quick'})")
+  r.wait_for_function("() => !!(estimState && estimState.done && crossvalState && crossvalState.metrics && window._gtCurveSnapshot && currentTab === 1)",timeout=90000)
+  tab(r,12)
+  up_en=dl(r,'#pdf-export-btn',tmp/'resource-uploaded-en.pdf')
+  pdf_layout(up_en,'Resource uploaded EN',expect_max_pages=6)
+  with fitz.open(stream=up_en,filetype='pdf') as up_doc:
+   p1=up_doc[0].get_text()
+   check('Grade-tonnage at ' in p1 and 'Screening envelope' in p1 and 'Cross-validation' in p1,'Uploaded Resource PDF page 1 matches Q5 Siap (headline, basis, Assumed, CV verdict, 5-cutoff table)')
+  r.evaluate("applyLanguage('id');showTab(12)")
+  up_id=dl(r,'#pdf-export-btn',tmp/'resource-uploaded-id.pdf')
+  pdf_layout(up_id,'Resource uploaded ID',expect_max_pages=6)
+  with fitz.open(stream=up_id,filetype='pdf') as up_id_doc:
+   check('Diasumsikan:' in up_id_doc[0].get_text() and 'Validasi silang' in up_id_doc[0].get_text(),'Uploaded Indonesian Resource PDF page 1 matches Q5 Siap in ID')
+  r.evaluate("applyLanguage('en');showTab(12)")
+
+  # PDF-02: optional 1-page audit appendix + full audit preservation in CSV/project readback
+  r.locator('#reportCutoff').fill('1.5');r.locator('#reportCutoffNote').fill('Optional appendix and CSV/project readback check.')
+  r.locator('#reportAuditAppendix').check()
+  appendix_data=dl(r,'#pdf-export-btn',tmp/'resource-appendix.pdf')
+  check(b'Screening due-diligence insight' in appendix_data,'Resource optional audit appendix toggle includes compact audit table')
+  with fitz.open(stream=appendix_data,filetype='pdf') as app_doc:
+   check(len(app_doc)<=6,'Resource PDF with optional 1-page audit appendix stays compact (<=6 pages): '+str(len(app_doc)))
+   app_last=app_doc[-1].get_text()
+   check('Calculation and provenance audit' in app_last and 'Optional appendix and CSV/project readback check.' in app_last,'Optional audit appendix prints compact calculation and rationale table on final page')
+  pdf_layout(appendix_data,'Resource with appendix',expect_max_pages=6)
+  r.locator('#reportAuditAppendix').uncheck()
+  r.evaluate("renderClassification();runClassification()")
+  r.wait_for_function("() => !!(classState && classState.labels)")
+  tab(r,12)
+  audit_csv_bytes=dl(r,'button[onclick="exportBlockCSV(\'audit\')"]',tmp/'block-audit.csv')
+  audit_csv_text=audit_csv_bytes.decode('utf-8')
+  check('DENSITY,PASS,N_HOLES,SUPPORT_VOLUME_M3,SUPPORT_DOMAINS' in audit_csv_text and '# Variogram:' in audit_csv_text and '# Search ellipsoid:' in audit_csv_text,'Resource audit CSV retains full calculation and support audit columns')
+  bundle_text=r.evaluate('() => JSON.stringify(buildBundle())')
+  bundle_obj=json.loads(bundle_text)
+  check(bundle_obj['resourceSettings']['reportCutoff']==1.5 and bundle_obj['resourceSettings']['reportCutoffNote']=='Optional appendix and CSV/project readback check.','Resource project export preserves report cutoff and rationale')
+
+  # Verify project bundle readback restores exact report cutoff & rationale after replacement
+  tab(r,2);r.locator('#fileInput').set_input_files(str(replacement));r.wait_for_function("() => DATA.rows.length===3&&!DATA.isSample")
+  check(r.evaluate('setupState.reportCutoff===null'),'Replacement clears prior cutoff before bundle readback')
+  r.evaluate('(raw)=>{const b=JSON.parse(raw);loadBundle(b,{saveAfterMapping:true});}',bundle_text)
+  r.wait_for_function("() => setupState.reportCutoff===1.5 && setupState.reportCutoffNote==='Optional appendix and CSV/project readback check.'")
+  check(r.evaluate("setupState.reportCutoff===1.5 && setupState.reportCutoffNote==='Optional appendix and CSV/project readback check.'"),'Project bundle readback restores exact audit cutoff and rationale')
+
+  # QCK-07: Long analyst note + long pipeline log pagination & footer clearance, plus
+  # 4-format roundtrip (CSV, PDF, PNG, .orebit) on one accepted snapshot and offline exports.
+  qck_ctx=b.new_context(accept_downloads=True,viewport={'width':1366,'height':900})
+  qck_errors=[]
+  try:
+   qp=qck_ctx.new_page()
+   qp.on('pageerror',lambda e:qck_errors.append(str(e)))
+   qp.goto(f'http://127.0.0.1:{server.server_port}/Resource.html',wait_until='load',timeout=60000)
+   qp.wait_for_function('() => typeof safeRender==="function" && window.__i18nBooted===true')
+   qp.evaluate('''() => {document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove());
+     window.orebitConfirm=async()=>true;window.prompt=(_m,d)=>d;
+     window.__qckRenderFailures=[];const old=window.safeRender;
+     window.safeRender=(label,fn)=>old(label,()=>{try{return fn();}catch(e){window.__qckRenderFailures.push(String(label)+':'+e.message);throw e;}});
+     safeRender('qck07-canary',()=>{throw Error('qck07-canary');});}''')
+   check(qp.evaluate("window.__qckRenderFailures.splice(0).some(v=>v.includes('qck07-canary'))"),'QCK-07 swallowed-render detector canary is live')
+
+   capped_csv=tmp/'qck07-assay-capped.csv'
+   capped_rows=['# orebit-schema=v1 source=phase2-assay','# topcut: au_gpt capped at 5 g/t (1 value capped)','# units: au_gpt=g/t','hole_id,from_m,to_m,au_gpt,midx,midy,midz,domain,lithology']
+   for hi in range(18):
+    hx=(hi%6)*40.0;hy=(hi//6)*40.0
+    for d in range(4):
+     au=round(1.4+0.35*d+0.12*(hi%4),3)
+     capped_rows.append(f'Q{hi+1:02d},{d},{d+1},{au},{hx},{hy},{100-d-0.5},ORE,{"OX" if d<2 else "FR"}')
+   capped_csv.write_text('\n'.join(capped_rows)+'\n')
+   tab(qp,2);qp.locator('#fileInput').set_input_files(str(capped_csv))
+   qp.wait_for_function('() => DATA.rows.length===72 && !window.__isSampleData()')
+   tab(qp,5)
+   qp.evaluate("document.querySelectorAll('.dens-tbl-input')[0].value='2.2';document.querySelectorAll('.dens-tbl-input')[1].value='2.9';applyDensityTable();")
+   qp.evaluate("startComputePipeline({mode:'quick'})")
+   qp.wait_for_function("() => !!(estimState.done && window.__resourceResultSnapshot && window._gtCurveSnapshot && currentTab===1)",timeout=60000)
+   tab(qp,10);qp.locator('#gtClass').uncheck();qp.locator('button[onclick="computeGT()"]').click()
+   tab(qp,12)
+   qp.locator('#reportCutoff').fill('1.8');qp.locator('#reportCutoff').press('Tab')
+   long_note='LONG_NOTE_START '+' '.join(f'Sentence {i} verifies screening rationale pagination across multiple lines.' for i in range(45))+' LONG_NOTE_END'
+   qp.locator('#reportCutoffNote').fill(long_note);qp.locator('#reportCutoffNote').press('Tab')
+   qp.evaluate("for(let i=0;i<14;i++)logPipeline('Step-'+i,'Audit trail entry '+i);")
+
+   # 1. Long-note + long-log PDF: verify pagination, cover, methods, signature, and zero footer collision
+   long_pdf=dl(qp,'#pdf-export-btn',tmp/'qck07-long.pdf')
+   pdf_layout(long_pdf,'Resource QCK-07 long note',expect_max_pages=None)
+   with fitz.open(stream=long_pdf,filetype='pdf') as ldoc:
+    ltext=re.sub(r'\s+',' ',' '.join(pg.get_text() for pg in ldoc))
+    check('LONG_NOTE_START' in ltext and 'LONG_NOTE_END' in ltext,'Long analyst note paginates completely into PDF without truncation')
+    check('Step-13' in ltext,'Long pipeline log entries paginate into PDF without entering footer')
+
+   # Shorten note for compact 4-format snapshot test (<=6 pages PDF)
+   qp.locator('#reportCutoffNote').fill('QCK-07 cross-format snapshot rationale.');qp.locator('#reportCutoffNote').press('Tab')
+   snap_before=qp.evaluate('''() => ({
+     sig: resourceCalculationSignature(),
+     head: resourceEstimateHeadline(),
+     report: resourceReportSummary(setupState.reportCutoff, !!window._gtCurveSnapshot?.useClass),
+     element: setupState.element,
+     unit: gradeUnitFor(setupState.element),
+     domain: setupState.domain,
+     densityTableActive: blockState.densityTableActive,
+     densityTable: blockState.densityTable,
+     search: {...searchState},
+     vario: variogramState.model,
+     reportCutoff: setupState.reportCutoff,
+     reportCutoffNote: setupState.reportCutoffNote,
+     reportUseClass: setupState.reportUseClass,
+     topcut: _importedTopcutLines.slice()
+   })''')
+   check(snap_before['densityTableActive'] is True and snap_before['reportUseClass'] is False,'Precondition: QCK-07 snapshot records explicit density table and unfiltered classes')
+
+   # 4 formats from the same accepted snapshot: CSV, PDF, PNG, .orebit
+   tab(qp,1)
+   snap_csv_bytes=dl(qp,'button[data-summary-snapshot-csv]',tmp/'qck07-snapshot.csv')
+   snap_csv_text=snap_csv_bytes.decode('utf-8-sig')
+   parsed_csv=qp.evaluate('(txt)=>OrebitScreeningReport.parseResourceSnapshotCSV(txt)',snap_csv_text)
+   sig_sha=parsed_csv['summary']['signatureSha256']
+   check(bool(sig_sha) and len(sig_sha)==64 and parsed_csv['summary']['revision']==snap_before['head']['revision'],'Snapshot CSV records accepted revision and SHA-256 signature')
+   check('# Upstream (Assay): au_gpt capped at 5 g/t (1 value capped)' in snap_csv_text,'Snapshot CSV preserves upstream top-cut treatment')
+   check(parsed_csv['summary']['reportCutoff']==1.8 and parsed_csv['summary']['useClass'] is False,'Snapshot CSV records exact cutoff and class filter')
+
+   tab(qp,12)
+   qck_pdf_bytes=dl(qp,'#pdf-export-btn',tmp/'qck07-snapshot.pdf')
+   qp.wait_for_timeout(200)
+   if qp.locator('#orebit-support-moment .support-close-btn').is_visible():
+    qp.locator('#orebit-support-moment .support-close-btn').click()
+   pdf_layout(qck_pdf_bytes,'Resource QCK-07 snapshot',expect_max_pages=6)
+   with fitz.open(stream=qck_pdf_bytes,filetype='pdf') as qdoc:
+    qtext_norm=re.sub(r'\s+','', ' '.join(pg.get_text() for pg in qdoc))
+    qtext_space=re.sub(r'\s+',' ', ' '.join(pg.get_text() for pg in qdoc))
+    check(sig_sha in qtext_norm and f"Accepted result revision: {snap_before['head']['revision']}" in qtext_space,'Default screening PDF carries exact snapshot revision and SHA-256 signature')
+    check('au_gpt capped at 5 g/t' in qtext_space and f"Search: {snap_before['search']['rMaj']}/{snap_before['search']['rSemi']}/{snap_before['search']['rMin']} m" in qtext_space,'Default screening PDF carries upstream treatment and search parameters')
+
+   tab(qp,10)
+   qck_png_bytes=dl(qp,'#gtPlotExportPngBtn',tmp/'qck07-gt.png')
+   check(qck_png_bytes.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack('>II',qck_png_bytes[16:24])==(2800,1800),'GT PNG export produces a valid 2800x1800 PNG for the snapshot')
+   check(qp.evaluate('window._gtCurveSnapshot.resultRevision===window.__resourceResultSnapshot.revision && window._gtCurveSnapshot.useClass===false'),'GT PNG matches the same accepted snapshot revision and filter')
+
+   # Offline + external network denied: all 4 local exports remain available
+   qck_ctx.route('https://**',lambda route:route.abort())
+   qck_ctx.set_offline(True)
+   tab(qp,1)
+   off_csv=dl(qp,'button[data-summary-snapshot-csv]',tmp/'qck07-offline.csv')
+   tab(qp,12)
+   off_pdf=dl(qp,'#pdf-export-btn',tmp/'qck07-offline.pdf')
+   tab(qp,10)
+   off_png=dl(qp,'#gtPlotExportPngBtn',tmp/'qck07-offline.png')
+   with qp.expect_download(timeout=60000) as obdl:
+    qp.evaluate('exportBundle()')
+   off_orebit=tmp/'qck07-offline.orebit'
+   obdl.value.save_as(str(off_orebit))
+   orebit_bytes=off_orebit.read_bytes()
+   bundle_obj_qck=json.loads(orebit_bytes.decode('utf-8'))
+   check(off_csv.startswith(b'#') and off_pdf.startswith(b'%PDF-') and off_png.startswith(b'\x89PNG') and bundle_obj_qck['schema']=='orebit-project','All 4 local exports (CSV/PDF/PNG/.orebit) succeed offline with external services blocked')
+   qck_ctx.set_offline(False)
+
+   # Reopen .orebit via normal import gate after resetting to sample, recompute, and compare everything
+   qp.evaluate('resetToSample()')
+   qp.wait_for_function('() => window.__isSampleData() === true')
+   tab(qp,2)
+   with qp.expect_file_chooser() as fc:
+    qp.locator('#tab2 button[onclick="importBundle()"]').click()
+   fc.value.set_files({'name':'qck07-reopen.orebit','mimeType':'application/json','buffer':orebit_bytes})
+   qp.wait_for_function('() => !window.__isSampleData() && DATA.rows.length===72')
+   tab(qp,1)
+   qp.locator('[data-recovery-estimate]').click()
+   qp.wait_for_function("() => !!(estimState.done && window.__resourceResultSnapshot && window._gtCurveSnapshot && currentTab===1)",timeout=60000)
+   snap_after=qp.evaluate('''() => ({
+     sig: resourceCalculationSignature(),
+     head: resourceEstimateHeadline(),
+     report: resourceReportSummary(setupState.reportCutoff, !!window._gtCurveSnapshot?.useClass),
+     element: setupState.element,
+     unit: gradeUnitFor(setupState.element),
+     domain: setupState.domain,
+     densityTableActive: blockState.densityTableActive,
+     densityTable: blockState.densityTable,
+     search: {...searchState},
+     vario: variogramState.model,
+     reportCutoff: setupState.reportCutoff,
+     reportCutoffNote: setupState.reportCutoffNote,
+     reportUseClass: setupState.reportUseClass,
+     topcut: _importedTopcutLines.slice()
+   })''')
+   check(snap_after['sig']==snap_before['sig'],'Reopened .orebit reproduces identical calculationSignature')
+   check(snap_after['element']==snap_before['element'] and snap_after['unit']==snap_before['unit'] and snap_after['domain']==snap_before['domain'],'Reopened .orebit preserves element, unit and domain')
+   check(snap_after['densityTableActive'] is True and snap_after['densityTable']==snap_before['densityTable'],'Reopened .orebit preserves per-lithology density table')
+   check(snap_after['search']==snap_before['search'] and snap_after['vario']==snap_before['vario'],'Reopened .orebit preserves search and variogram parameters')
+   check(snap_after['reportCutoff']==1.8 and snap_after['reportCutoffNote']=='QCK-07 cross-format snapshot rationale.' and snap_after['reportUseClass'] is False,'Reopened .orebit preserves report cutoff, note and confidence filter')
+   check(snap_after['topcut']==snap_before['topcut'],'Reopened .orebit preserves upstream top-cut treatment')
+   check(math.isclose(snap_after['head']['quantity'],snap_before['head']['quantity'],rel_tol=1e-12) and math.isclose(snap_after['head']['grade'],snap_before['head']['grade'],rel_tol=1e-12) and math.isclose(snap_after['head']['metalTonnes'],snap_before['head']['metalTonnes'],rel_tol=1e-12),'Reopened .orebit recomputes identical tonnage, grade and metal')
+   reopen_csv=dl(qp,'button[data-summary-snapshot-csv]',tmp/'qck07-reopened-snapshot.csv').decode('utf-8-sig')
+   parsed_reopen=qp.evaluate('(txt)=>OrebitScreeningReport.parseResourceSnapshotCSV(txt)',reopen_csv)
+   check(parsed_reopen['summary']['signatureSha256']==sig_sha and parsed_reopen['totals']==parsed_csv['totals'],'Reopened snapshot CSV matches original SHA-256 signature and totals identically')
+   check(not qck_errors and qp.evaluate('window.__qckRenderFailures.length===0'),'QCK-07 journey produced no page or swallowed-render failures')
+  finally:
+   qck_ctx.close()
+
   b.close()
 finally:server.shutdown();server.server_close()
 print('SCREENING REPORTS:',passed,'passed',flush=True)

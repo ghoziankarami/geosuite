@@ -327,8 +327,8 @@ def main():
                       comp_assay.evaluate('()=>elementMeta("au_pct").unit==="ppb"&&Math.abs(DATA.rows[0][colIdx("au_pct")]-.000105)<1e-14&&Math.abs(DATA.rows[0][colIdx("cu_pct")]-.525)<1e-12&&elementMeta("sn_gm3").unit==="g/m³"'))
                 check('Assay Core composite '+name+' renderer remains clear',not comp_assay.evaluate('()=>window.__gradeErrors'))
                 if name=='CSV':
-                    nav(comp_assay,11)
-                    selector='#tab11 button[onclick="exportCompositeCSV()"]'
+                    nav(comp_assay,7)
+                    selector='#tab7 button[onclick="exportCompositeCSV()"]'
                     reveal(comp_assay,selector)
                     industry=download(comp_assay,selector,folder/'industry-composites.csv')
                     check('Native Assay uppercase composite export records actual manual units',

@@ -10,15 +10,23 @@ import os
 import re
 import json
 import base64
+import collections
 import errno
+import hmac
+import secrets
 import subprocess
 import tempfile
 import time
 import threading
+import urllib.parse
 import webbrowser
 import tkinter as tk
 from tkinter import filedialog, messagebox
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import (
+    SimpleHTTPRequestHandler,
+    BaseHTTPRequestHandler,
+    ThreadingHTTPServer,
+)
 
 # Marker the page reads to know it runs inside the Desktop app (desktop-only
 # buttons, the "web version" links hidden). It used to also carry a per-launch
@@ -33,8 +41,29 @@ MIN_SIZE = (800, 600)
 class FileAPI:
     """Python-side API exposed to JavaScript via pywebview js_api."""
 
-    def __init__(self, module):
+    def __init__(self, module, mcp_controller=None):
         self.module = module
+        self._mcp = mcp_controller
+
+    def mcp_status(self):
+        if self._mcp is None:
+            return {"enabled": False, "url": None, "port": None}
+        return self._mcp.status(include_token=True)
+
+    def mcp_enable(self):
+        if self._mcp is None:
+            return {"enabled": False, "error": "Desktop MCP controller unavailable"}
+        return self._mcp.enable()
+
+    def mcp_disable(self):
+        if self._mcp is None:
+            return {"enabled": False, "url": None, "port": None}
+        return self._mcp.disable()
+
+    def mcp_rotate_token(self):
+        if self._mcp is None:
+            return {"enabled": False, "error": "Desktop MCP controller unavailable"}
+        return self._mcp.rotate_token()
 
     def send_handoff(self, target, filename, text, domain=None, source=None):
         """Store one CSV with optional parent source JSON for the next module."""
@@ -67,13 +96,16 @@ class FileAPI:
             }
         try:
             folder = _handoff_dir()
+            safe_name = os.path.basename(filename.replace("\\", "/"))
+            if not safe_name or not safe_name.lower().endswith(".csv"):
+                return {"ok": False, "error": "Invalid module handoff"}
             path = os.path.join(folder, target + ".json")
             fd, temp = tempfile.mkstemp(dir=folder, prefix=target + "-", suffix=".tmp")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     json.dump(
                         {
-                            "name": os.path.basename(filename),
+                            "name": safe_name,
                             "text": text,
                             "domain": domain,
                             "source": source,
@@ -257,7 +289,11 @@ class FileAPI:
             root.withdraw()
             root.attributes("-topmost", True)
 
-            ext = os.path.splitext(filename)[1] if filename else ""
+            safe_name = (
+                os.path.basename(str(filename or "download.txt").replace("\\", "/"))
+                or "download.txt"
+            )
+            ext = os.path.splitext(safe_name)[1] if safe_name else ""
             filetypes = [("All files", "*.*")]
             if ext == ".csv":
                 filetypes = [("CSV files", "*.csv")] + filetypes
@@ -267,10 +303,10 @@ class FileAPI:
                 filetypes = [("Orebit project", "*.orebit")] + filetypes
 
             path = filedialog.asksaveasfilename(
-                initialfile=filename,
+                initialfile=safe_name,
                 filetypes=filetypes,
                 defaultextension=ext,
-                title=f"Save {filename}",
+                title=f"Save {safe_name}",
             )
             root.destroy()
 
@@ -335,13 +371,643 @@ def extract_title(html_content):
 MODULE_PORTS = {"Core": 18767, "Assay": 18768, "Resource": 18769}
 
 
-class _ExclusiveServer(HTTPServer):
+class _ExclusiveServer(ThreadingHTTPServer):
     # HTTPServer defaults to SO_REUSEADDR. On Windows this can allow two EXEs
     # to bind the same port and route a WebView to the wrong module.
+    # ThreadingHTTPServer allows concurrent long-poll MCP bridge requests
+    # without blocking normal page loads or confirmation replies.
     allow_reuse_address = False
+    daemon_threads = True
 
 
-def inject_runtime(html, single=False):
+MCP_MAX_BODY_BYTES = 256 * 1024
+MCP_RATE_LIMIT_MAX = 60
+MCP_RATE_LIMIT_WINDOW = 10.0
+MCP_BRIDGE_POLL_TIMEOUT = 20.0
+MCP_BRIDGE_CALL_TIMEOUT = 180.0
+MCP_BRIDGE_LIST_TIMEOUT = 10.0
+MCP_PROTOCOL_VERSION = "2024-11-05"
+MCP_SERVER_NAME = "orebit-geosuite-desktop"
+MCP_SERVER_VERSION = "1.0.0"
+_MCP_BRIDGE_MAX_BODY = 1024 * 1024
+
+
+def _reject_json_constant(val):
+    raise ValueError(f"Unsupported JSON constant: {val}")
+
+
+class _SlidingWindowLimiter:
+    """Bounded per-process sliding window rate limiter."""
+
+    def __init__(
+        self, max_requests=MCP_RATE_LIMIT_MAX, window_seconds=MCP_RATE_LIMIT_WINDOW
+    ):
+        self.max_requests = max(1, int(max_requests))
+        self.window_seconds = max(0.01, float(window_seconds))
+        self._lock = threading.Lock()
+        self._hits = collections.deque()
+
+    def allow(self):
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            while self._hits and self._hits[0] <= cutoff:
+                self._hits.popleft()
+            if len(self._hits) >= self.max_requests:
+                retry_after = max(1, int(self._hits[0] + self.window_seconds - now) + 1)
+                return False, retry_after
+            self._hits.append(now)
+            return True, 0
+
+    def reset(self):
+        with self._lock:
+            self._hits.clear()
+
+
+def _command_to_mcp_tool(spec):
+    """Map one OrebitCommands.list() descriptor to an MCP tool entry."""
+    properties = {}
+    required = []
+    params = spec.get("params") or {}
+    if isinstance(params, dict):
+        for pname, pinfo in params.items():
+            if not isinstance(pinfo, dict):
+                continue
+            prop = {}
+            ptype = pinfo.get("type")
+            if ptype in ("string", "integer", "number", "boolean", "array", "object"):
+                prop["type"] = ptype
+            if isinstance(pinfo.get("enum"), list):
+                prop["enum"] = list(pinfo["enum"])
+            if isinstance(pinfo.get("description"), str):
+                prop["description"] = pinfo["description"]
+            properties[pname] = prop
+            if pinfo.get("required") is True:
+                required.append(pname)
+    kind = spec.get("kind") or ""
+    title = spec.get("title") or spec.get("name") or ""
+    desc = f"[{kind}] {title}".strip() if kind else title
+    schema = {
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
+    if required:
+        schema["required"] = required
+    return {
+        "name": spec["name"],
+        "description": desc,
+        "inputSchema": schema,
+        "annotations": {
+            "readOnlyHint": kind in ("read", "navigate"),
+            "destructiveHint": False,
+            "idempotentHint": kind in ("read", "navigate"),
+            "openWorldHint": False,
+        },
+    }
+
+
+def _make_mcp_handler(controller):
+    """Build the HTTP handler for the local loopback-only MCP server."""
+
+    class MCPHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            # Never log requests, headers, or Bearer tokens.
+            pass
+
+        def _send_json(self, status, payload, extra_headers=None):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _send_empty(self, status, extra_headers=None):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+
+        def _guard_request(self):
+            expected_host = f"127.0.0.1:{self.server.server_port}"
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1 or hosts[0].strip() != expected_host:
+                self._send_json(403, {"error": "Forbidden"})
+                return False
+            if self.headers.get("Origin") is not None:
+                self._send_json(403, {"error": "Forbidden"})
+                return False
+            sfs = self.headers.get("Sec-Fetch-Site")
+            if sfs is not None and sfs.strip().lower() not in ("", "none"):
+                self._send_json(403, {"error": "Forbidden"})
+                return False
+            auth_headers = self.headers.get_all("Authorization") or []
+            if len(auth_headers) != 1:
+                self._send_json(
+                    401, {"error": "Unauthorized"}, {"WWW-Authenticate": "Bearer"}
+                )
+                return False
+            parts = auth_headers[0].split(" ", 1)
+            active_token = controller.get_token()
+            if (
+                len(parts) != 2
+                or parts[0] != "Bearer"
+                or not parts[1]
+                or not active_token
+                or not hmac.compare_digest(parts[1], active_token)
+            ):
+                self._send_json(
+                    401, {"error": "Unauthorized"}, {"WWW-Authenticate": "Bearer"}
+                )
+                return False
+            allowed, retry_after = controller.rate_limiter.allow()
+            if not allowed:
+                self._send_json(
+                    429,
+                    {"error": "Too Many Requests"},
+                    {"Retry-After": str(retry_after)},
+                )
+                return False
+            if self.path.split("?", 1)[0] != "/mcp":
+                self._send_json(404, {"error": "Not Found"})
+                return False
+            return True
+
+        def _handle_non_post(self):
+            if not self._guard_request():
+                return
+            self._send_json(405, {"error": "Method Not Allowed"}, {"Allow": "POST"})
+
+        do_GET = _handle_non_post
+        do_HEAD = _handle_non_post
+        do_OPTIONS = _handle_non_post
+        do_PUT = _handle_non_post
+        do_DELETE = _handle_non_post
+        do_PATCH = _handle_non_post
+
+        def do_POST(self):
+            if not self._guard_request():
+                return
+            if self.headers.get("Transfer-Encoding"):
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            cl_raw = self.headers.get("Content-Length")
+            if cl_raw is None:
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            try:
+                length = int(cl_raw)
+            except (ValueError, TypeError):
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            if length <= 0:
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            if length > controller.max_body_bytes:
+                self._send_json(413, {"error": "Payload Too Large"})
+                return
+            if (
+                self.headers.get("Content-Type") is not None
+                and self.headers.get_content_type() != "application/json"
+            ):
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                self._send_json(400, {"error": "Bad Request"})
+                return
+            try:
+                payload = json.loads(
+                    raw.decode("utf-8"), parse_constant=_reject_json_constant
+                )
+            except (UnicodeDecodeError, ValueError, TypeError):
+                self._send_json(
+                    400,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": "Parse error"},
+                    },
+                )
+                return
+            if (
+                not isinstance(payload, dict)
+                or payload.get("jsonrpc") != "2.0"
+                or not isinstance(payload.get("method"), str)
+                or not payload["method"]
+            ):
+                self._send_json(
+                    400,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": payload.get("id") if isinstance(payload, dict) else None,
+                        "error": {"code": -32600, "message": "Invalid Request"},
+                    },
+                )
+                return
+
+            method = payload["method"]
+            has_id = "id" in payload
+            req_id = payload.get("id")
+            params = payload.get("params")
+
+            if method == "notifications/initialized":
+                if not has_id or req_id is None:
+                    self._send_empty(202)
+                else:
+                    self._send_json(200, {"jsonrpc": "2.0", "id": req_id, "result": {}})
+                return
+
+            if not has_id:
+                self._send_empty(202)
+                return
+
+            if method == "initialize":
+                self._send_json(
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "protocolVersion": MCP_PROTOCOL_VERSION,
+                            "capabilities": {"tools": {"listChanged": False}},
+                            "serverInfo": {
+                                "name": MCP_SERVER_NAME,
+                                "version": MCP_SERVER_VERSION,
+                            },
+                        },
+                    },
+                )
+                return
+
+            if method == "ping":
+                self._send_json(200, {"jsonrpc": "2.0", "id": req_id, "result": {}})
+                return
+
+            if method == "tools/list":
+                ok_res, cmds, err = controller.dispatch_bridge(
+                    "list", timeout=controller.list_timeout
+                )
+                if not ok_res or not isinstance(cmds, list):
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {
+                                "code": -32002,
+                                "message": err or "Active GeoSuite page unavailable",
+                            },
+                        },
+                    )
+                    return
+                tools = [
+                    _command_to_mcp_tool(c)
+                    for c in cmds
+                    if isinstance(c, dict) and isinstance(c.get("name"), str)
+                ]
+                self._send_json(
+                    200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
+                )
+                return
+
+            if method == "tools/call":
+                if not isinstance(params, dict):
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {"code": -32602, "message": "Invalid params"},
+                        },
+                    )
+                    return
+                tool_name = params.get("name")
+                tool_args = params.get("arguments")
+                if tool_args is None:
+                    tool_args = {}
+                if (
+                    not isinstance(tool_name, str)
+                    or not tool_name.strip()
+                    or len(tool_name) > 128
+                    or not isinstance(tool_args, dict)
+                ):
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {
+                                "code": -32602,
+                                "message": "Invalid tool call params",
+                            },
+                        },
+                    )
+                    return
+                ok_res, cmd_result, err = controller.dispatch_bridge(
+                    "call",
+                    name=tool_name.strip(),
+                    arguments=tool_args,
+                    timeout=controller.call_timeout,
+                )
+                if not ok_res or not isinstance(cmd_result, dict):
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {
+                                "code": -32002,
+                                "message": err or "Command bridge failed",
+                            },
+                        },
+                    )
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": json.dumps(cmd_result, ensure_ascii=False),
+                                }
+                            ],
+                            "structuredContent": cmd_result,
+                            "isError": not bool(cmd_result.get("ok")),
+                        },
+                    },
+                )
+                return
+
+            self._send_json(
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": "Method not found"},
+                },
+            )
+
+    return MCPHandler
+
+
+class MCPController:
+    """Lifecycle and page-bridge coordinator for the opt-in desktop MCP server."""
+
+    def __init__(
+        self,
+        rate_limit_max=MCP_RATE_LIMIT_MAX,
+        rate_limit_window=MCP_RATE_LIMIT_WINDOW,
+        max_body_bytes=MCP_MAX_BODY_BYTES,
+        list_timeout=MCP_BRIDGE_LIST_TIMEOUT,
+        call_timeout=MCP_BRIDGE_CALL_TIMEOUT,
+        poll_timeout=MCP_BRIDGE_POLL_TIMEOUT,
+    ):
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self.enabled = False
+        self._server = None
+        self._thread = None
+        self._port = None
+        self._token = None
+        self.bridge_secret = secrets.token_urlsafe(32)
+        self.rate_limiter = _SlidingWindowLimiter(rate_limit_max, rate_limit_window)
+        self.max_body_bytes = int(max_body_bytes)
+        self.list_timeout = float(list_timeout)
+        self.call_timeout = float(call_timeout)
+        self.poll_timeout = float(poll_timeout)
+        self._clients = {}
+        self._active_client_id = None
+        self._pending = {}
+
+    def get_token(self):
+        with self._lock:
+            return self._token if self.enabled else None
+
+    def status(self, include_token=False):
+        with self._lock:
+            out = {
+                "enabled": bool(self.enabled),
+                "url": f"http://127.0.0.1:{self._port}/mcp"
+                if self.enabled and self._port
+                else None,
+                "port": self._port if self.enabled else None,
+            }
+            if include_token and self.enabled:
+                out["token"] = self._token
+            return out
+
+    def enable(self, host="127.0.0.1", port=0):
+        if host != "127.0.0.1":
+            raise ValueError("MCP server may only bind to loopback 127.0.0.1")
+        with self._lock:
+            if self.enabled and self._server is not None:
+                return {
+                    "enabled": True,
+                    "url": f"http://127.0.0.1:{self._port}/mcp",
+                    "port": self._port,
+                    "token": self._token,
+                }
+            handler = _make_mcp_handler(self)
+            server = _ExclusiveServer((host, int(port)), handler)
+            self._server = server
+            self._port = server.server_port
+            self._token = secrets.token_urlsafe(32)
+            self.enabled = True
+            self.rate_limiter.reset()
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            self._thread = thread
+            thread.start()
+            return {
+                "enabled": True,
+                "url": f"http://127.0.0.1:{self._port}/mcp",
+                "port": self._port,
+                "token": self._token,
+            }
+
+    def rotate_token(self):
+        with self._lock:
+            if not self.enabled or not self._port:
+                return {
+                    "enabled": False,
+                    "url": None,
+                    "port": None,
+                    "error": "MCP server is off",
+                }
+            self._token = secrets.token_urlsafe(32)
+            return {
+                "enabled": True,
+                "url": f"http://127.0.0.1:{self._port}/mcp",
+                "port": self._port,
+                "token": self._token,
+            }
+
+    def disable(self):
+        with self._cond:
+            server = self._server
+            self._server = None
+            self._thread = None
+            self._port = None
+            self._token = None
+            self.enabled = False
+            for client in self._clients.values():
+                client["queue"].clear()
+            for job in self._pending.values():
+                job["error"] = "MCP server disabled"
+                job["done"] = True
+                job["event"].set()
+            self._cond.notify_all()
+        if server is not None:
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+            try:
+                server.server_close()
+            except Exception:
+                pass
+        return {"enabled": False, "url": None, "port": None}
+
+    def stop(self):
+        return self.disable()
+
+    def _select_client_locked(self):
+        now = time.monotonic()
+        stale = [
+            cid
+            for cid, info in self._clients.items()
+            if now - info["last_seen"] > max(30.0, self.poll_timeout + 15.0)
+        ]
+        for cid in stale:
+            self._clients.pop(cid, None)
+        if self._active_client_id and self._active_client_id in self._clients:
+            return self._active_client_id
+        if not self._clients:
+            self._active_client_id = None
+            return None
+        newest = max(self._clients.items(), key=lambda item: item[1]["last_seen"])[0]
+        self._active_client_id = newest
+        return newest
+
+    def poll_bridge(self, client_id, timeout=None):
+        wait_timeout = self.poll_timeout if timeout is None else float(timeout)
+        with self._cond:
+            if not self.enabled:
+                return {"enabled": False, "job": None}
+            client = self._clients.get(client_id)
+            if client is None:
+                client = {"last_seen": time.monotonic(), "queue": collections.deque()}
+                self._clients[client_id] = client
+            else:
+                client["last_seen"] = time.monotonic()
+            self._active_client_id = client_id
+            self._cond.notify_all()
+            deadline = time.monotonic() + wait_timeout
+            while self.enabled and not client["queue"]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._cond.wait(timeout=remaining)
+            if not self.enabled:
+                return {"enabled": False, "job": None}
+            client["last_seen"] = time.monotonic()
+            if client["queue"]:
+                return {"enabled": True, "job": client["queue"].popleft()}
+            return {"enabled": True, "job": None}
+
+    def reply_bridge(self, job_id, ok, result=None, error=None):
+        with self._cond:
+            job = self._pending.get(job_id)
+            if job is None:
+                return False
+            job["ok"] = bool(ok)
+            job["result"] = result
+            job["error"] = error
+            job["done"] = True
+            job["event"].set()
+            return True
+
+    def unregister_bridge(self, client_id):
+        with self._cond:
+            self._clients.pop(client_id, None)
+            if self._active_client_id == client_id:
+                self._active_client_id = None
+                self._select_client_locked()
+            self._cond.notify_all()
+
+    def dispatch_bridge(self, job_type, name=None, arguments=None, timeout=None):
+        if job_type not in ("list", "call"):
+            return False, None, "Unsupported bridge job"
+        wait_timeout = float(
+            timeout
+            if timeout is not None
+            else (self.list_timeout if job_type == "list" else self.call_timeout)
+        )
+        job_id = secrets.token_urlsafe(16)
+        event = threading.Event()
+        job_payload = {"id": job_id, "type": job_type}
+        if job_type == "call":
+            job_payload["name"] = str(name)
+            job_payload["arguments"] = dict(arguments or {})
+        with self._cond:
+            if not self.enabled:
+                return False, None, "MCP server is off"
+            cid = self._select_client_locked()
+            if cid is None:
+                connect_deadline = time.monotonic() + min(2.5, wait_timeout)
+                while self.enabled and cid is None:
+                    rem = connect_deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    self._cond.wait(timeout=rem)
+                    cid = self._select_client_locked()
+            if not self.enabled:
+                return False, None, "MCP server is off"
+            if cid is None:
+                return False, None, "No active GeoSuite module page connected"
+            self._pending[job_id] = {
+                "event": event,
+                "done": False,
+                "ok": False,
+                "result": None,
+                "error": None,
+            }
+            self._clients[cid]["queue"].append(job_payload)
+            self._cond.notify_all()
+        finished = event.wait(timeout=wait_timeout)
+        with self._cond:
+            rec = self._pending.pop(job_id, None)
+        if not finished or rec is None:
+            return False, None, "Timed out waiting for GeoSuite page response"
+        if not rec["ok"]:
+            return False, None, rec.get("error") or "GeoSuite page execution failed"
+        return True, rec.get("result"), None
+
+
+def _json_for_script(value):
+    return (
+        json.dumps(value, separators=(",", ":"))
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+
+
+def inject_runtime(html, single=False, recovery=None, mcp_bridge=None):
     """Insert the desktop marker (and optional default profile) into a page.
 
     A single desktop origin serves Core, Assay and Resource, and every one of
@@ -350,16 +1016,28 @@ def inject_runtime(html, single=False):
     """
     script = (
         b"<script>window.__OREBIT_RT__="
-        + json.dumps(
-            dict(DESKTOP_RUNTIME, single=True) if single else DESKTOP_RUNTIME,
-            separators=(",", ":"),
+        + _json_for_script(
+            dict(DESKTOP_RUNTIME, single=True) if single else DESKTOP_RUNTIME
         ).encode("utf-8")
-        + b";</script>"
+        + b";window.__OREBIT_DESKTOP__=true;"
     )
+    if mcp_bridge:
+        script += (
+            b"window.__OREBIT_MCP_BRIDGE__="
+            + _json_for_script(mcp_bridge).encode("utf-8")
+            + b";"
+        )
+    script += b"</script>"
+    if recovery:
+        script += (
+            b"<script>window.__OREBIT_RECOVERY__="
+            + _json_for_script(recovery).encode("utf-8")
+            + b";</script>"
+        )
     profile_env = os.environ.get("__OREBIT_DEFAULT_PROFILE__")
     if profile_env:
         try:
-            profile_json = json.dumps(json.loads(profile_env), separators=(",", ":"))
+            profile_json = _json_for_script(json.loads(profile_env))
             script += (
                 b"<script>try{var p=" + profile_json.encode("utf-8") + b";"
                 b"if(!localStorage.getItem('orebit_profile'))"
@@ -376,11 +1054,88 @@ def inject_runtime(html, single=False):
 
 MIGRATION_IMPORT_JS = b"""<script>(()=>{
  const until=Date.now()+180000;let busy=false,last='';
+ const rec=window.__OREBIT_RECOVERY__||null;
+ const issues=(rec&&Array.isArray(rec.occupied))?rec.occupied.slice():[];
+ const expectedOrigins=new Map();
+ if(rec&&Array.isArray(rec.legacyUrls)){
+  for(const item of rec.legacyUrls){
+   try{expectedOrigins.set(new URL(item.url).origin,item);}catch(e){}
+  }
+ }
+ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);}
+ function renderRecovery(){
+  if(!document.body)return;
+  let el=document.getElementById('orebit-origin-recovery');
+  if(!issues.length){if(el)el.remove();return;}
+  if(!el){
+   el=document.createElement('aside');
+   el.id='orebit-origin-recovery';
+   el.setAttribute('role','status');
+   el.style.cssText='background:#fffbeb;color:#451a03;border:1px solid #f59e0b;border-radius:8px;padding:12px 16px;margin:12px auto;max-width:960px;font:14px/1.45 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.08);position:relative;z-index:9999';
+   document.body.insertBefore(el,document.body.firstChild);
+  }
+  const hasPrimary=issues.some(i=>i.role==='primary');
+  const hasFailed=issues.some(i=>i.role==='failed');
+  const details=issues.map(i=>i.role==='primary'
+   ?(esc(i.module)+' port '+esc(i.port)+' is occupied (running on temporary origin; normal-origin projects are hidden, not deleted)')
+   :i.role==='failed'
+   ?(esc(i.module)+' automatic migration failed ('+esc(i.error||'unavailable')+')')
+   :(esc(i.module)+' legacy port '+esc(i.port)+' is occupied by another running app')).join('; ');
+  const canImport=typeof window.importBundle==='function';
+  const canOpenPM=typeof window.openProjectManager==='function';
+  const actionHtml=(canImport||canOpenPM)
+   ?(canImport?'<button type="button" data-recovery-import style="padding:6px 12px;border-radius:6px;border:1px solid #0f766e;background:#0f766e;color:#fff;font:inherit;font-weight:600;cursor:pointer">Import .orebit file</button> ':'')
+    +(canOpenPM?'<button type="button" data-recovery-pm style="padding:6px 12px;border-radius:6px;border:1px solid #0f766e;background:#fff;color:#0f766e;font:inherit;font-weight:600;cursor:pointer">Open Project Manager</button>':'')
+   :'<a href="Core.html?recovery=import" data-recovery-import style="display:inline-block;padding:6px 12px;border-radius:6px;background:#0f766e;color:#fff;text-decoration:none;font-weight:600">Import .orebit in Core</a> <a href="Assay.html?recovery=import" style="margin-left:8px;color:#0f766e;font-weight:600">Assay</a> <a href="Resource.html?recovery=import" style="margin-left:8px;color:#0f766e;font-weight:600">Resource</a>';
+  el.innerHTML='<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">'
+   +'<div><strong>Origin recovery notice</strong>: '+details+'. <strong>Your saved projects were not deleted.</strong> '
+   +(hasPrimary||hasFailed
+     ?'Close the other GeoSuite window and reopen Orebit GeoSuite, or export your project (.orebit or CSV) from the other window and import it manually here.'
+     :'Close the old module window and reopen Orebit GeoSuite to migrate automatically, or export your project (.orebit or CSV) from the old window and import it manually here.')
+   +'<div style="margin-top:8px">'+actionHtml+'</div></div>'
+   +'<button type="button" data-recovery-dismiss aria-label="Dismiss" style="background:none;border:1px solid #d97706;border-radius:6px;padding:4px 8px;color:#78350f;cursor:pointer">Dismiss</button></div>';
+  const imp=el.querySelector('[data-recovery-import]');
+  if(imp&&canImport){imp.addEventListener('click',()=>{try{window.importBundle();}catch(e){}});}
+  const pm=el.querySelector('[data-recovery-pm]');
+  if(pm&&canOpenPM){pm.addEventListener('click',()=>{try{window.openProjectManager();}catch(e){}});}
+  const dis=el.querySelector('[data-recovery-dismiss]');
+  if(dis){dis.addEventListener('click',()=>{issues.length=0;el.remove();});}
+ }
+ window.addEventListener('message',ev=>{
+  const item=expectedOrigins.get(ev.origin);
+  if(!item||!ev.data||ev.data.type!=='orebit-legacy-migration')return;
+  if(ev.data.ok){pull();}
+  else{
+   issues.push({module:item.module||'Legacy',role:'failed',error:ev.data.error||'migration failed'});
+   renderRecovery();
+  }
+ });
+ function bootRecovery(){
+  renderRecovery();
+  if(/[?&]recovery=import(?:&|$)/.test(location.search)&&typeof window.openProjectManager==='function'){
+   setTimeout(()=>{try{window.openProjectManager();}catch(e){}},0);
+  }
+  if(rec&&Array.isArray(rec.legacyUrls)&&rec.legacyUrls.length&&!document.querySelector('meta[http-equiv="Content-Security-Policy"]')){
+   try{
+    if(!sessionStorage.getItem('orebit_legacy_iframes_started')){
+     sessionStorage.setItem('orebit_legacy_iframes_started','1');
+     for(const item of rec.legacyUrls){
+      const f=document.createElement('iframe');
+      f.src=item.url;f.style.display='none';f.setAttribute('aria-hidden','true');f.tabIndex=-1;
+      f.addEventListener('error',()=>{issues.push({module:item.module||'Legacy',role:'failed',error:'iframe load failed'});renderRecovery();});
+      document.body.appendChild(f);
+     }
+    }
+   }catch(e){}
+  }
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bootRecovery);
+ else bootRecovery();
  async function pull(){if(busy)return;busy=true;try{
  const r=await fetch('/legacy-storage.json',{cache:'no-store'});if(!r.ok)return;
  const text=await r.text();if(text===last)return;const snap=JSON.parse(text);
  for(const k of Object.keys(snap.localStorage||{})){
-   if(localStorage.getItem(k)===null)localStorage.setItem(k,snap.localStorage[k]);
+   if(k.indexOf('orebit')===0&&typeof snap.localStorage[k]==='string'&&localStorage.getItem(k)===null)localStorage.setItem(k,snap.localStorage[k]);
  }
  const rows=snap.projects||[];if(!rows.length){last=text;return;}
  const db=await new Promise(res=>{const q=indexedDB.open('orebit-projects',1);
@@ -391,12 +1146,14 @@ MIGRATION_IMPORT_JS = b"""<script>(()=>{
  const existing=new Set(await new Promise(res=>{const g=db.transaction('projects').objectStore('projects').getAllKeys();
    g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);}));
  const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects');
+ let added=0;
  for(const row of rows){
    if(!row||typeof row.name!=='string'||!row.name||existing.has(row.name))continue;
-   store.add(row);existing.add(row.name);
+   store.add(row);existing.add(row.name);added++;
  }
  await new Promise((res,reject)=>{tx.oncomplete=res;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
  db.close();last=text;
+ if(added>0){try{window.dispatchEvent(new CustomEvent('orebit:legacy-migrated',{detail:{added}}));}catch(e){}}
 }catch(e){console.warn('GeoSuite legacy project import failed',e);}
  finally{busy=false;}}
  const timer=setInterval(()=>{if(Date.now()>=until){clearInterval(timer);return;}pull();},1000);
@@ -405,6 +1162,7 @@ MIGRATION_IMPORT_JS = b"""<script>(()=>{
 
 LEGACY_PORTS = {"Assay": 18768, "Resource": 18769}
 MIGRATION_FILE = "legacy-storage.json"
+_MIGRATION_LOCK = threading.Lock()
 
 
 def merge_legacy(existing, incoming):
@@ -419,8 +1177,11 @@ def merge_legacy(existing, incoming):
     for key, value in (incoming.get("localStorage") or {}).items():
         merged["localStorage"].setdefault(key, value)
     projects = list((existing or {}).get("projects") or [])
-    known = {p.get("name") for p in projects
-             if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    known = {
+        p.get("name")
+        for p in projects
+        if isinstance(p, dict) and isinstance(p.get("name"), str)
+    }
     for project in incoming.get("projects") or []:
         if not isinstance(project, dict):
             continue
@@ -437,28 +1198,35 @@ def merge_legacy(existing, incoming):
 def write_migration(base_dir, incoming, limit=8 * 1024 * 1024):
     """Persist a merged snapshot beside the app; return what changed."""
     path = os.path.join(base_dir, MIGRATION_FILE)
-    existing = {}
-    if os.path.exists(path):
+    with _MIGRATION_LOCK:
+        existing = {}
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    existing = json.load(f)
+            except Exception:
+                existing = {}
+        merged = merge_legacy(existing, incoming)
+        text = json.dumps(merged, separators=(",", ":"))
+        if len(text.encode("utf-8")) > limit:
+            raise ValueError("legacy storage snapshot too large")
+        fd, tmp = tempfile.mkstemp(
+            dir=base_dir, prefix=MIGRATION_FILE + ".", suffix=".tmp"
+        )
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                existing = json.load(f)
-        except Exception:
-            existing = {}
-    merged = merge_legacy(existing, incoming)
-    text = json.dumps(merged, separators=(",", ":"))
-    if len(text.encode("utf-8")) > limit:
-        raise ValueError("legacy storage snapshot too large")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
-    return {
-        "ok": True,
-        "keys": len(merged.get("localStorage") or {}),
-        "projects": len(merged.get("projects") or []),
-        "added": len(merged.get("projects") or [])
-        - len(existing.get("projects") or []),
-    }
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return {
+            "ok": True,
+            "keys": len(merged.get("localStorage") or {}),
+            "projects": len(merged.get("projects") or []),
+            "added": len(merged.get("projects") or [])
+            - len(existing.get("projects") or []),
+        }
 
 
 def legacy_migration_page(target_port):
@@ -497,8 +1265,20 @@ def legacy_migration_page(target_port):
     const body = await res.json();
     out.textContent = body.ok
       ? 'Done. ' + body.projects + ' projects, ' + body.keys + ' settings kept. Nothing was deleted.'
-      : 'Migration refused: ' + (body.error || 'unknown error');
-  } catch (e) { out.textContent = 'Migration failed: ' + e.message; }
+      : 'Migration refused: ' + (body.error || 'unknown error') + '. No saved projects were deleted. Close old GeoSuite windows and reopen Orebit GeoSuite, or export your project (.orebit or CSV) from the old app and import it manually.';
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({type: 'orebit-legacy-migration', ok: !!body.ok, error: body.error || null, projects: body.projects || 0}, 'http://127.0.0.1:__TARGET_PORT__');
+      }
+    } catch (e) {}
+  } catch (e) {
+    out.textContent = 'Migration failed: ' + e.message + '. No saved projects were deleted. Close old GeoSuite windows and reopen Orebit GeoSuite, or export your project (.orebit or CSV) from the old app and import it manually.';
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({type: 'orebit-legacy-migration', ok: false, error: e.message}, 'http://127.0.0.1:__TARGET_PORT__');
+      }
+    } catch (err) {}
+  }
 })();
 </script>""".replace("__TARGET_PORT__", str(target_port))
 
@@ -564,17 +1344,28 @@ def _single_origin(base_dir):
     )
 
 
-def make_handler(base_dir):
+def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controller=None):
     """Serve the bundled pages, marking every HTML response as desktop."""
 
     root = os.path.realpath(base_dir)
     # A single-origin bundle serves all three modules from one origin, so module
     # handoff and the Quick run use the same in-window path as the web build.
     single = _single_origin(base_dir)
-    legacy_origins = {f"http://127.0.0.1:{port}" for port in LEGACY_PORTS.values()}
+    extra_ports = (legacy_ports or {}).values()
+    legacy_origins = {
+        f"http://127.0.0.1:{port}"
+        for port in list(LEGACY_PORTS.values()) + list(extra_ports)
+    }
     migration_until = time.monotonic() + LEGACY_WINDOW_SECONDS
+    mcp = mcp_controller if mcp_controller is not None else MCPController()
 
     class Handler(SimpleHTTPRequestHandler):
+        _mcp = mcp
+        _recovery = {
+            "legacy_ports": dict(legacy_ports or {}),
+            "occupied": list(occupied_ports or []),
+        }
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=base_dir, **kwargs)
 
@@ -582,14 +1373,39 @@ def make_handler(base_dir):
             pass
 
         def do_GET(self):
-            requested = self.path.split("?", 1)[0].split("#", 1)[0]
+            requested = urllib.parse.unquote(
+                self.path.split("?", 1)[0].split("#", 1)[0]
+            )
+            if "\x00" in requested or "\\" in requested or ".." in requested.split("/"):
+                self.send_error(404)
+                return
             if requested in ("", "/"):
                 requested = "/index.html"
+            resolved = os.path.realpath(self.translate_path(requested))
+            if resolved != root and not resolved.startswith(root + os.sep):
+                self.send_error(404)
+                return
             if requested.endswith(".html"):
-                path = os.path.realpath(os.path.join(root, requested.lstrip("/")))
-                if path.startswith(root + os.sep) and os.path.exists(path):
-                    with open(path, "rb") as f:
-                        html = inject_runtime(f.read(), single)
+                if resolved.startswith(root + os.sep) and os.path.isfile(resolved):
+                    rec_state = getattr(type(self), "_recovery", None) or {}
+                    legacy_map = rec_state.get("legacy_ports") or {}
+                    occupied = rec_state.get("occupied") or []
+                    recovery = None
+                    if legacy_map or occupied:
+                        recovery = {
+                            "legacyUrls": [
+                                {"module": name, "url": f"http://127.0.0.1:{p}/migrate"}
+                                for name, p in legacy_map.items()
+                            ],
+                            "occupied": list(occupied),
+                        }
+                    with open(resolved, "rb") as f:
+                        html = inject_runtime(
+                            f.read(),
+                            single,
+                            recovery,
+                            mcp_bridge={"bridgeId": mcp.bridge_secret},
+                        )
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Length", str(len(html)))
@@ -597,11 +1413,141 @@ def make_handler(base_dir):
                     self.end_headers()
                     self.wfile.write(html)
                     return
+                self.send_error(404)
+                return
+            if requested == "/" + MIGRATION_FILE:
+                if os.path.isfile(resolved):
+                    with open(resolved, "rb") as f:
+                        data = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                self.send_error(404)
+                return
             return super().do_GET()
 
-        def _migration_origin_allowed(self):
+        def _mcp_bridge_allowed(self):
+            expected_host = f"127.0.0.1:{self.server.server_port}"
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1 or hosts[0].strip() != expected_host:
+                return False
+            sfs = self.headers.get("Sec-Fetch-Site")
+            if sfs is not None and sfs.strip().lower() not in (
+                "",
+                "same-origin",
+                "none",
+            ):
+                return False
             origin = self.headers.get("Origin")
-            return origin is None or origin in legacy_origins or origin == f"http://127.0.0.1:{self.server.server_port}"
+            if origin is not None and origin != f"http://{expected_host}":
+                return False
+            secrets_hdr = self.headers.get_all("X-Orebit-Bridge") or []
+            if len(secrets_hdr) != 1:
+                return False
+            return hmac.compare_digest(secrets_hdr[0], mcp.bridge_secret)
+
+        def _send_bridge_json(self, status, payload):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def _handle_mcp_bridge_post(self, path):
+            if not self._mcp_bridge_allowed():
+                self._send_bridge_json(403, {"ok": False, "error": "Forbidden"})
+                return
+            try:
+                if self.headers.get("Transfer-Encoding"):
+                    raise ValueError("unsupported transfer encoding")
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("requires application/json")
+                length = int(self.headers.get("Content-Length") or 0)
+                if length <= 0 or length > _MCP_BRIDGE_MAX_BODY:
+                    raise ValueError("invalid payload size")
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ValueError("incomplete payload")
+                payload = json.loads(
+                    raw.decode("utf-8"), parse_constant=_reject_json_constant
+                )
+                if not isinstance(payload, dict):
+                    raise ValueError("payload must be an object")
+            except (UnicodeDecodeError, ValueError, TypeError):
+                self._send_bridge_json(400, {"ok": False, "error": "Bad Request"})
+                return
+
+            if path == "/__mcp/control":
+                action = payload.get("action")
+                if action == "status":
+                    self._send_bridge_json(200, mcp.status(include_token=True))
+                elif action == "enable":
+                    self._send_bridge_json(200, mcp.enable())
+                elif action == "disable":
+                    self._send_bridge_json(200, mcp.disable())
+                elif action == "rotate":
+                    self._send_bridge_json(200, mcp.rotate_token())
+                else:
+                    self._send_bridge_json(
+                        400, {"ok": False, "error": "Unknown action"}
+                    )
+                return
+
+            if path == "/__mcp/bridge/poll":
+                client_id = payload.get("clientId")
+                if not isinstance(client_id, str) or not client_id.strip():
+                    self._send_bridge_json(
+                        400, {"ok": False, "error": "Invalid clientId"}
+                    )
+                    return
+                self._send_bridge_json(200, mcp.poll_bridge(client_id.strip()))
+                return
+
+            if path == "/__mcp/bridge/reply":
+                job_id = payload.get("id")
+                if not isinstance(job_id, str) or not job_id:
+                    self._send_bridge_json(
+                        400, {"ok": False, "error": "Invalid job id"}
+                    )
+                    return
+                ok_flag = bool(payload.get("ok"))
+                mcp.reply_bridge(
+                    job_id,
+                    ok_flag,
+                    result=payload.get("result"),
+                    error=payload.get("error"),
+                )
+                self._send_bridge_json(200, {"ok": True})
+                return
+
+            if path == "/__mcp/bridge/unregister":
+                client_id = payload.get("clientId")
+                if isinstance(client_id, str) and client_id.strip():
+                    mcp.unregister_bridge(client_id.strip())
+                self._send_bridge_json(200, {"ok": True})
+                return
+
+            self._send_bridge_json(404, {"ok": False, "error": "Not Found"})
+
+        def _migration_origin_allowed(self):
+            if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return False
+            origin = self.headers.get("Origin")
+            return (
+                origin is None
+                or origin in legacy_origins
+                or origin == f"http://127.0.0.1:{self.server.server_port}"
+            )
 
         def _migration_headers(self):
             origin = self.headers.get("Origin")
@@ -611,12 +1557,20 @@ def make_handler(base_dir):
             self.send_header("Cache-Control", "no-store")
 
         def do_OPTIONS(self):
-            if self.path.split("?", 1)[0] != "/__migrate":
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/__mcp/"):
+                self._send_bridge_json(403, {"ok": False, "error": "Forbidden"})
+                return
+            if path != "/__migrate":
                 self.send_error(404)
                 return
-            if (not self._migration_origin_allowed()
-                    or self.headers.get("Access-Control-Request-Method") != "POST"
-                    or self.headers.get("Access-Control-Request-Headers", "").lower() != "content-type"):
+            if (
+                self.headers.get("Origin") is None
+                or not self._migration_origin_allowed()
+                or self.headers.get("Access-Control-Request-Method") != "POST"
+                or self.headers.get("Access-Control-Request-Headers", "").lower()
+                != "content-type"
+            ):
                 self.send_error(403)
                 return
             if time.monotonic() >= migration_until:
@@ -630,7 +1584,11 @@ def make_handler(base_dir):
             self.end_headers()
 
         def do_POST(self):
-            if self.path.split("?", 1)[0] != "/__migrate":
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/__mcp/"):
+                self._handle_mcp_bridge_post(path)
+                return
+            if path != "/__migrate":
                 self.send_error(404)
                 return
             if not self._migration_origin_allowed():
@@ -640,19 +1598,34 @@ def make_handler(base_dir):
                 self.send_error(410)
                 return
             try:
+                if self.headers.get("Transfer-Encoding"):
+                    raise ValueError("unsupported transfer encoding")
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("snapshot requires application/json")
                 length = int(self.headers.get("Content-Length") or 0)
                 if length <= 0 or length > 8 * 1024 * 1024:
                     raise ValueError("empty or oversized snapshot")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ValueError("incomplete snapshot body")
+                payload = json.loads(raw.decode("utf-8"))
                 if not isinstance(payload, dict):
                     raise ValueError("snapshot must be an object")
-                if not isinstance(payload.get("projects", []), list):
-                    raise ValueError("projects must be a list")
+                if set(payload.keys()) - {"localStorage", "projects"}:
+                    raise ValueError("unexpected snapshot fields")
+                projects = payload.get("projects", [])
+                if not isinstance(projects, list) or any(
+                    not isinstance(p, dict)
+                    or not isinstance(p.get("name"), str)
+                    or not p.get("name").strip()
+                    for p in projects
+                ):
+                    raise ValueError("projects must be a list of named objects")
                 settings = payload.get("localStorage", {})
                 if not isinstance(settings, dict) or any(
-                    not key.startswith("orebit") or not isinstance(value, str)
+                    not isinstance(key, str)
+                    or not key.startswith("orebit")
+                    or not isinstance(value, str)
                     for key, value in settings.items()
                 ):
                     raise ValueError("invalid legacy settings")
@@ -694,7 +1667,9 @@ def _handoff_dir():
 def _bind_server(handler, module):
     """Bind the stable origin first; use an OS-assigned port only if occupied."""
     try:
-        return _ExclusiveServer(("127.0.0.1", MODULE_PORTS[module]), handler)
+        server = _ExclusiveServer(("127.0.0.1", MODULE_PORTS[module]), handler)
+        server._orebit_occupied_port = None
+        return server
     except OSError as exc:
         if exc.errno not in (errno.EADDRINUSE, errno.EACCES):
             raise
@@ -704,7 +1679,29 @@ def _bind_server(handler, module):
             "and reopen GeoSuite to recover the normal origin.",
             file=sys.stderr,
         )
-        return _ExclusiveServer(("127.0.0.1", 0), handler)
+        server = _ExclusiveServer(("127.0.0.1", 0), handler)
+        server._orebit_occupied_port = MODULE_PORTS[module]
+        return server
+
+
+def _collect_recovery_state(module, server, legacy):
+    """Build recovery metadata for occupied primary/legacy ports and started listeners."""
+    occupied = []
+    if getattr(server, "_orebit_occupied_port", None):
+        occupied.append(
+            {
+                "module": module,
+                "port": server._orebit_occupied_port,
+                "role": "primary",
+            }
+        )
+    started_names = {name for name, _ in legacy}
+    legacy_ports = {name: srv.server_port for name, srv in legacy}
+    if legacy_ports or legacy is not None:
+        for name, legacy_port in LEGACY_PORTS.items():
+            if name not in started_names:
+                occupied.append({"module": name, "port": legacy_port, "role": "legacy"})
+    return {"legacy_ports": legacy_ports, "occupied": occupied}
 
 
 def check_webview2():
@@ -1074,10 +2071,25 @@ def main():
     # short window after launch the old per-module origins are opened so their
     # saved projects can be handed over; a port in use is skipped, and the
     # servers stop on their own so the window is not left listening.
+    legacy = []
     if _single_origin(base_dir):
         legacy = start_legacy_migration(port)
         if legacy:
-            threading.Thread(target=close_legacy_after_window, args=(legacy,), daemon=True).start()
+            threading.Thread(
+                target=close_legacy_after_window, args=(legacy,), daemon=True
+            ).start()
+        Handler._recovery = _collect_recovery_state(module, server, legacy)
+    elif getattr(server, "_orebit_occupied_port", None):
+        Handler._recovery = {
+            "legacy_ports": {},
+            "occupied": [
+                {
+                    "module": module,
+                    "port": server._orebit_occupied_port,
+                    "role": "primary",
+                }
+            ],
+        }
 
     url = f"http://127.0.0.1:{port}/index.html"
 
@@ -1111,7 +2123,7 @@ def main():
     try:
         import webview
 
-        api = FileAPI(module)
+        api = FileAPI(module, mcp_controller=Handler._mcp)
 
         gui_options = ["edgechromium", "mshtml", "gtk", "qt"]
         last_err = None
@@ -1151,6 +2163,7 @@ def main():
                     private_mode=False,
                     storage_path=_webview_storage_path(),
                 )
+                Handler._mcp.stop()
                 server.shutdown()
                 return
             except Exception as _e:
@@ -1174,6 +2187,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            Handler._mcp.stop()
             server.shutdown()
 
 

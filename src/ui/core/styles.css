@@ -49,7 +49,7 @@
   --bad-soft: #fde8e8;
   /* Status text: the fills above are under 4.5:1 as text on white or their soft tints. */
   --good-ink: #166534;
-  --warn-ink: #b45309;
+  --warn-ink: #92400e;
   --bad-ink: #b91c1c;
   --info: var(--orebit-teal);
   --info-soft: #f0f9f9;
@@ -95,7 +95,7 @@
   --fg: #e6edf3;
   --fg-on-accent: #0f172a;
   --fg-body: #c9d1d9;
-  --fg-mute: #8b949e;
+  --fg-mute: #a3b1c2;
 
   --border: #21262d;
   --border-strong: #30363d;
@@ -507,7 +507,7 @@ nav.tabs .tab.active {
   font-feature-settings: "tnum" 1;
 }
 .insight-strip .chip.accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
-.insight-strip .chip.warn { background: rgba(217,119,6,0.12); border-color: var(--warn); color: var(--warn-ink); }
+.insight-strip .chip.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-ink); }
 .insight-strip .chip strong { color: var(--fg); font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -535,13 +535,13 @@ nav.tabs .tab.active {
   flex-shrink: 0;
 }
 .btn:hover { background: var(--border); }
-.btn-primary { background: var(--accent); color: var(--fg-on-dark); }
-.btn-primary:hover { background: var(--accent-h); color: var(--fg-on-dark); }
-.btn-cta { background: var(--orebit-orange); color: var(--fg-on-dark); padding: 12px 24px; }
-.btn-cta:hover { background: var(--orebit-orange-h); color: var(--fg-on-dark); }
+.btn-primary { background: var(--accent); color: var(--fg-on-accent); }
+.btn-primary:hover { background: var(--accent-h); color: var(--fg-on-accent); }
+.btn-cta { background: var(--orebit-orange); color: var(--orebit-dark-blue); padding: 12px 24px; }
+.btn-cta:hover { background: var(--orebit-orange-h); color: var(--orebit-dark-blue); }
 .btn-ghost { background: transparent; border: 1px solid var(--border-strong); color: var(--fg); }
 .btn-ghost:hover { background: var(--bg-alt); border-color: var(--accent); color: var(--accent); }
-.btn-success { background: var(--good); color: var(--fg-on-dark); }
+.btn-success { background: var(--good-ink); color: var(--bg); }
 .btn-danger { background: var(--bad); color: var(--fg-on-dark); }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -985,9 +985,9 @@ abbr[title]:hover {
   position: absolute;
   left: -16px;
 }
-.quick-insight .verdict-good { color: #047857; font-weight: 600; }
-.quick-insight .verdict-warn { color: #b45309; font-weight: 600; }
-.quick-insight .verdict-bad  { color: #b91c1c; font-weight: 600; }
+.quick-insight .verdict-good { color: var(--good-ink); font-weight: 600; }
+.quick-insight .verdict-warn { color: var(--warn-ink); font-weight: 600; }
+.quick-insight .verdict-bad  { color: var(--bad-ink); font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════
  * STEP NAVIGATION (Back / Next workflow buttons)
@@ -1539,17 +1539,17 @@ body .wrap .orebit-header .mobile-menu-toggle,
    mistaken for decoration either, since on sample data it is the only thing
    standing between an example dataset and a screenshot presented as real work. */
 .data-source-bar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 5px 12px; margin: 0 0 8px;
-  font-size: 12px; line-height: 1.4;
-  border-radius: var(--radius-sm); border: 1px solid var(--border);
-  background: var(--bg-hover); color: var(--fg-body);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 4px 10px; margin: 0 0 8px;
+  font-size: 11.5px; line-height: 1.35;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg-alt, #f8fafc); color: var(--fg-mute);
 }
 .data-source-bar .dsb-dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
   background: var(--good);
 }
-.data-source-bar.warn { background: var(--warn-soft); border-color: var(--warn); }
+.data-source-bar.warn { background: var(--bg-alt, #f8fafc); border-color: var(--border); color: var(--fg-mute); }
 .data-source-bar.warn .dsb-dot { background: var(--warn); }
 /* "How to read this" link into the embedded docs panel. The interpretive half
    of these captions lives in the docs (see src/shared/ui/index.js) — this is
@@ -1676,6 +1676,7 @@ a[data-docs]:hover, a[data-docs]:focus-visible, a[data-goto-tab]:hover, a[data-g
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+.dropzone:focus-visible { outline: 3px solid var(--focus, var(--accent)); outline-offset: 3px; }
 
 /* MODULE-LOCAL BADGES (legacy syntax: .badge.good, .badge.warn, .badge.bad, .badge.info) */
 .badge.good { background: var(--good-soft); color: var(--good-ink); border-color: var(--good); }
@@ -1766,7 +1767,7 @@ nav.tabs .tab.tab-done::after {
 .next-step .next-step-text strong { color: var(--accent); }
 .next-step button {
   background: var(--accent);
-  color: var(--fg-on-dark);
+  color: var(--fg-on-accent);
   border: none;
   padding: 8px 16px;
   border-radius: var(--radius-sm);
@@ -1899,7 +1900,7 @@ nav.tabs .tab.tab-done::after {
   letter-spacing: 0.3px; text-transform: uppercase;
 }
 .tour-card button {
-  background: var(--accent); color: var(--fg-on-dark);
+  background: var(--accent); color: var(--fg-on-accent);
   border: none; padding: 7px 14px; border-radius: var(--radius-sm);
   font-size: 13px; font-weight: 600; cursor: pointer;
   font-family: inherit;
@@ -2533,9 +2534,19 @@ a { text-decoration: underline !important; text-underline-offset: 2px; }
 /* Quick mode, Add data: the drop target leads the page, as in the owner mock. */
 .quick-add-actions { display: none; }
 .journey-quick #tab2.active { display: flex; flex-direction: column; }
+.journey-quick #tab2.active > #journeyBar { order: -7; }
+.journey-quick #tab2.active > #journeyExplain { order: -6; }
 .journey-quick #tab2.active > h2 { order: -3; }
 .journey-quick #tab2.active > #coreCheckSummaryImport { order: -2; }
 .journey-quick #tab2.active > .card:has(#dropzone) { order: -1; }
+/* Detailed mode after uploading own files: surface the data-check summary above the entry card without altering DOM hierarchy. */
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) { display: flex; flex-direction: column; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > #journeyBar { order: -7; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > #journeyExplain { order: -6; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > .assay-workflow-card { order: -4; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > h2 { order: -3; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > #coreCheckSummaryImport { order: -2; }
+#tab2.active:has(#coreCheckSummaryImport:not([hidden])) > .card:has(#dropzone) { order: -1; }
 .journey-quick .quick-add-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
 .quick-add-note { font-size: 12px; color: var(--fg-mute); }
 .core-check-findings { margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; }
@@ -2549,6 +2560,23 @@ a { text-decoration: underline !important; text-underline-offset: 2px; }
 .core-check-finding-list > li > button { grid-column: 3; grid-row: 1 / span 2; min-height: 44px; max-width: 100%; white-space: normal; }
 @media (max-width: 600px) { .core-check-finding-list > li { grid-template-columns: minmax(0, 1fr); } .core-check-finding-list > li > strong, .core-check-finding-list > li > small, .core-check-finding-list > li > button { grid-column: 1; grid-row: auto; } .core-check-finding-list > li > strong { justify-self: start; } .core-check-finding-list > li > button { width: 100%; } }
 
+.core-import-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.core-import-choice { border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 0; }
+.core-import-choice > h3 { margin-top: 0; }
+@media (max-width: 900px) { .core-import-choices { grid-template-columns: minmax(0, 1fr); } }
+
 .core-check-read { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; }
-.core-check-read.is-read { color: var(--good, #17803d); }
-.core-check-read.is-empty { color: var(--warn, #a85a06); }
+.core-check-read.is-read { color: var(--good-ink, #166534); }
+.core-check-read.is-empty { color: var(--warn-ink, #b45309); }
+
+/* Quick mode: collapse heavy KPI grid & legacy tables cleanly while keeping DOM IDs & #dashQualitySub text accessible. */
+body.journey-quick #tab1:has(#coreQuickMoreStats[hidden]) .kpi-grid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; border: 0; pointer-events: none; }
+body.journey-quick #tab1 > details.card { display: none; }
+body:not(.journey-quick) #coreQuickMoreWrap { border: none; padding: 0; background: transparent; box-shadow: none; margin: 0; }
+body:not(.journey-quick) #coreQuickMoreBtn { display: none; }
+#coreQuickMoreStats:not([hidden]) { margin-top: 12px; }
+body:not(.journey-quick) #coreQuickMoreStats { margin-top: 0; }
+body.journey-quick #tab1 .workflow-dashboard .workflow-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; align-items: stretch; }
+body.journey-quick #tab1 .workflow-dashboard .workflow-actions > button { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 12px; text-align: center; white-space: normal; }
+body.journey-quick #tab1 .workflow-dashboard .workflow-actions > button[data-choice-desc]::after { content: attr(data-choice-desc); font-size: 11.5px; font-weight: 400; opacity: .88; line-height: 1.35; }
+@media (max-width: 768px) { body.journey-quick #tab1 .workflow-dashboard .workflow-actions { grid-template-columns: 1fr; } }

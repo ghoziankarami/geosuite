@@ -14,7 +14,7 @@ import tempfile
 import threading
 
 import fitz
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 from journey_test_helpers import ensure_detailed_mode, open_detailed_tab
 from domain_native_fixture import write_domain_fixture
 
@@ -22,6 +22,18 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'build/build.mjs
 DIST = Path(os.environ.get('OREBIT_TEST_DIST', ROOT / 'dist'))
 passed = 0
 CAPTURE = os.environ.get('OREBIT_WORKSHOP_CAPTURE')
+
+
+def choose_stale_export(page):
+    # REC-01 asks before a handoff/export when an upstream revision changed since import.
+    # The confirm appears only in that case; choose "Export older results" when it does.
+    option = page.get_by_role('button', name='Export older results', exact=True)
+    try:
+        option.wait_for(state='visible', timeout=3000)
+    except PlaywrightTimeoutError:
+        return False
+    option.click()
+    return True
 
 
 def capture(page, name, selector=None):
@@ -180,9 +192,13 @@ def main():
             workshop_checkpoint(core,'02-Core-domain-reviewed')
             core.locator('.domain-steps [data-domain-step="handoff"]').click()
             assay_before=assay.evaluate('JSON.stringify(DATA.rows)')
-            core.wait_for_function("()=>document.querySelector('#tab14 .workflow-stage-bar-next')?.textContent===document.getElementById('returnAssayCheckpointFromCore')?.textContent")
-            check(core.locator('#tab14 .workflow-stage-bar-next').inner_text()==core.locator('#returnAssayCheckpointFromCore').inner_text(),'Contextual Domain footer mirrors the actual Assay-return owner')
-            core.locator('#tab14 .workflow-stage-bar-next').click()
+            footer_next=core.locator('#tab14 .workflow-stage-bar-next')
+            return_assay=core.locator('#returnAssayCheckpointFromCore')
+            footer_next.wait_for(state='hidden')
+            return_assay.wait_for(state='visible')
+            check(not footer_next.is_visible(),'Handoff hides its generic footer when the dedicated Assay checkpoint return is available')
+            check(return_assay.is_visible() and return_assay.is_enabled(),'Dedicated Core Handoff control owns the Assay checkpoint return')
+            return_assay.click()
             assay.wait_for_function("()=>document.querySelector('.assay-checkpoint-return-status')?.dataset.state==='restored'")
             check(assay.evaluate('JSON.stringify(DATA.rows)')==assay_before and raw_core(core)==original,'Actual Core return preserves Assay rows and original Core source')
             check(assay.evaluate("OrebitHandoff.domain()?.handoff.readiness==='validated'&&Math.abs(OrebitHandoff.domain().handoff.volume-60000)<1e-6"),'Assay receives the actual natively reviewed60,000 m³ geometry')
@@ -227,6 +243,7 @@ def main():
             stage(assay,13)
             with context.expect_page() as pending:
                 assay.locator('#tab13 .workflow-stage-bar-next').click()
+                choose_stale_export(assay)
             reserved=pending.value
             assay.wait_for_function("()=>typeof window.__releasePipelineDigest==='function'")
             stage(assay,7);reveal(assay,'#compLength');assay.locator('#compLength').fill('3');assay.locator('#compLength').press('Tab')
@@ -236,6 +253,7 @@ def main():
             reveal(assay,'#compLength');assay.locator('#compLength').fill('2');assay.locator('#compLength').press('Tab')
             with assay.expect_download() as download:
                 assay.get_by_role('button',name='Export reviewed Resource composites',exact=True).click()
+                choose_stale_export(assay)
             reviewed=Path(tmp)/'reviewed.csv';download.value.save_as(str(reviewed))
             if CAPTURE:
                 shutil.copyfile(reviewed,Path(CAPTURE).parent/'reviewed-resource-composites.csv')
@@ -245,6 +263,7 @@ def main():
             assay.once('dialog',lambda dialog:dialog.accept('reviewed-Assay.orebit'))
             with assay.expect_download() as project_download:
                 assay.locator('[data-act="export"]').click()
+                choose_stale_export(assay)
             assay_project=Path(tmp)/'reviewed-Assay.orebit';project_download.value.save_as(str(assay_project))
             reopened_assay=context.new_page();reopened_assay.goto(f'http://127.0.0.1:{server.server_port}/Assay.html');ready(reopened_assay)
             reopened_assay.evaluate('''()=>{const original=applyBundle;window.__assayImportFinished=false;
@@ -270,6 +289,7 @@ def main():
             check(assay.evaluate('JSON.stringify(DATA.rows)')==assay_before,'Standalone reviewed Master download preserves every raw Assay row')
             with context.expect_page() as popup:
                 assay.locator('#tab13 .workflow-stage-bar-next').click()
+                choose_stale_export(assay)
             resource=popup.value;resource.wait_for_load_state('domcontentloaded');ready(resource)
             try:
                 resource.wait_for_function("()=>DATA.rows.length>0&&OrebitHandoff.domain()?.handoff.readiness==='validated'")
@@ -354,8 +374,8 @@ def main():
             pdf_path=Path(os.environ.get('OREBIT_NATIVE_EVIDENCE_DIR',tmp))/'native-resource.pdf';pdf_path.parent.mkdir(parents=True,exist_ok=True);pdf_download.value.save_as(str(pdf_path))
             with fitz.open(pdf_path) as document:
                 pdf_text='\n'.join(page.get_text() for page in document)
-                check(len(document)>1 and 'Synthetic native pipeline' in pdf_text,'Native PDF contains the actual source/scope rationale and multiple report pages')
-                check('SAP' in pdf_text and re.search(r'\b1[.,]6(?:0+)?\s*t/m[3³]\b',pdf_text),'Native PDF retains reviewed geological scope and density, separately from screening classification')
+                check(len(document)>1 and 'Synthetic native pipeline' in ' '.join(pdf_text.split()),'Native PDF contains the actual source/scope rationale and multiple report pages')
+                check('Applied geological solid' in ' '.join(pdf_text.split()) and re.search(r'\b1[.,]6(?:0+)?\s*t/m[3³]\b',pdf_text),'Native PDF retains reviewed geological scope and density, separately from screening classification')
             after_pdf=resource.evaluate('window._resourceReportSnapshot')
             check(not after_pdf['useClass'] and abs(after_pdf['selected']['volume']-estimated_volume)<1e-6,'First PDF chart preparation preserves all-class selection and the independent estimated volume')
             check(resource.evaluate('JSON.stringify(DATA.rows)')==resource_rows,'Native variogram, estimation and CSV/PDF exports preserve every reviewed source composite')

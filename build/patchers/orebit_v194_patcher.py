@@ -87,8 +87,8 @@ PHASE_CFG = {
         "tour_storage_key": "orebit-tour-seen-p1",
         "qs_title_en": " New here? Start with the demo data",
         "qs_title_id": " Pertama kali? Mulai dengan data demo",
-        "qs_body_en": "We've pre-loaded 40 holes from Thalanga VMS so you can explore every step without uploading anything. Click any tab on the left to see what each step does.",
-        "qs_body_id": "Sudah ada 40 hole demo dari Thalanga VMS — kamu bisa eksplor semua tahap tanpa upload apapun. Klik tab di kiri untuk lihat tiap langkah.",
+        "qs_body_en": "We've pre-loaded the built-in synthetic nickel laterite sample so you can explore every step without uploading anything. Click any tab on the left to see what each step does.",
+        "qs_body_id": "Sudah ada sampel demo nikel sintetis bawaan — Anda bisa eksplor semua tahap tanpa mengunggah apa pun. Klik tab di kiri untuk melihat tiap langkah.",
         "qs_cta_en": "Take the 6-step tour →",
         "qs_cta_id": "Ikuti tour 6-langkah →",
     },
@@ -99,8 +99,8 @@ PHASE_CFG = {
         "tour_storage_key": "orebit-tour-seen-p2",
         "qs_title_en": " New here? Start with the demo data",
         "qs_title_id": " Pertama kali? Mulai dengan data demo",
-        "qs_body_en": "Composite data from Thalanga is pre-loaded. Walk through 11 EDA steps before resource estimation — start with Upload to load your own, or skip ahead to explore.",
-        "qs_body_id": "Data composite Thalanga sudah ter-load. Jalani 11 langkah EDA sebelum resource estimation — mulai dari Upload untuk data sendiri, atau langsung skip ke mana saja.",
+        "qs_body_en": "Synthetic nickel composite data is pre-loaded. Walk through the EDA & QA/QC steps before resource estimation — start with Upload to load your own, or skip ahead to explore.",
+        "qs_body_id": "Data komposit nikel sintetis sudah dimuat. Jalani tahap EDA & QA/QC sebelum estimasi sumberdaya — mulai dari Unggah untuk data Anda sendiri, atau langsung jelajahi.",
         "qs_cta_en": "Take the 6-step tour →",
         "qs_cta_id": "Ikuti tour 6-langkah →",
     },
@@ -139,6 +139,366 @@ HELP_PANEL_START = "<!-- OREBIT_HELP_PANEL_START -->"
 # single-backslash form so no further escape processing is needed.
 
 _TEMPLATE_CACHE: dict[str, str] = {}
+
+
+def _compact_css(css_block: str) -> str:
+    """Safely compact CSS comments and redundant whitespace while preserving strings and /*! license comments."""
+    out: list[str] = []
+    i = 0
+    n = len(css_block)
+    quote = ""
+    escaped = False
+    space = False
+
+    def flush(next_ch: str = "") -> None:
+        nonlocal space
+        if space and out:
+            prev = out[-1]
+            if prev not in ("{", "}", ";", ":", ",") and next_ch not in (
+                "{",
+                "}",
+                ";",
+                ",",
+                "!",
+            ):
+                out.append(" ")
+        space = False
+
+    while i < n:
+        ch = css_block[i]
+        if quote:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            i += 1
+        elif css_block.startswith("/*", i):
+            end = css_block.find("*/", i + 2)
+            if end < 0:
+                raise ValueError("unterminated CSS comment in v194_shell.css")
+            if css_block[i + 2 : i + 3] == "!":
+                flush("/")
+                out.append(css_block[i : end + 2])
+            else:
+                space = True
+            i = end + 2
+        elif ch in ("'", '"'):
+            flush(ch)
+            out.append(ch)
+            quote = ch
+            i += 1
+        elif ch in (" ", "\t", "\r", "\n", "\f", "\v"):
+            space = True
+            i += 1
+        elif ch in ("{", "}", ";", ","):
+            space = False
+            if ch == "}" and out and out[-1] == ";":
+                out.pop()
+            out.append(ch)
+            i += 1
+        elif ch == ":":
+            # Keep space BEFORE ':' (descendant pseudo-selectors like `.a :is(...)`), drop space AFTER ':'.
+            flush(":")
+            out.append(":")
+            i += 1
+        else:
+            flush(ch)
+            out.append(ch)
+            i += 1
+    if quote:
+        raise ValueError("unterminated CSS string in v194_shell.css")
+    return "".join(out).strip()
+
+
+_JS_REGEX_WORDS = {
+    "return",
+    "typeof",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "delete",
+    "void",
+    "throw",
+    "case",
+    "do",
+    "else",
+    "yield",
+    "await",
+}
+_JS_KEEP_COMMENT = (
+    "licen",
+    "copyright",
+    "spdx",
+    "(c)",
+    "@preserve",
+    "gpl",
+    "attribution",
+)
+
+
+def _compact_js(js_block: str) -> str:
+    """Safely strip non-license comments and redundant line whitespace in v194_shell.js."""
+    n = len(js_block)
+    out: list[str] = []
+    braces: list[str] = []
+    i = 0
+    last = ""
+    last_word = ""
+
+    def keep_comment(text: str) -> bool:
+        low = text.lower()
+        return (
+            text.startswith("//!")
+            or text.startswith("/*!")
+            or any(k in low for k in _JS_KEEP_COMMENT)
+        )
+
+    def scan_string(q: str, pos: int) -> int:
+        while pos < n:
+            c = js_block[pos]
+            if c == "\\":
+                pos += 2
+            elif c == q:
+                return pos + 1
+            else:
+                pos += 1
+        raise ValueError("unterminated JS string in v194_shell.js")
+
+    def scan_template(pos: int) -> tuple[int, bool]:
+        while pos < n:
+            c = js_block[pos]
+            if c == "\\":
+                pos += 2
+            elif c == "`":
+                return pos + 1, False
+            elif c == "$" and pos + 1 < n and js_block[pos + 1] == "{":
+                return pos + 2, True
+            else:
+                pos += 1
+        raise ValueError("unterminated JS template literal in v194_shell.js")
+
+    def regex_allowed() -> bool:
+        if last == "":
+            return True
+        if last == "a":
+            return last_word in _JS_REGEX_WORDS
+        return last not in (")", "]", "s")
+
+    def scan_regex(pos: int) -> int:
+        j = pos + 1
+        in_class = False
+        while j < n:
+            c = js_block[j]
+            if c == "\n":
+                return -1
+            if c == "\\":
+                j += 2
+            elif c == "[":
+                in_class = True
+                j += 1
+            elif c == "]":
+                in_class = False
+                j += 1
+            elif c == "/" and not in_class:
+                j += 1
+                while j < n and (js_block[j].isalpha()):
+                    j += 1
+                return j
+            else:
+                j += 1
+        return -1
+
+    while i < n:
+        c = js_block[i]
+        d = js_block[i + 1] if i + 1 < n else ""
+        if c == "/" and d == "/":
+            e = js_block.find("\n", i)
+            if e < 0:
+                e = n
+            comment = js_block[i:e]
+            if keep_comment(comment):
+                out.append(comment)
+            i = e
+            continue
+        if c == "/" and d == "*":
+            e = js_block.find("*/", i + 2)
+            if e < 0:
+                raise ValueError("unterminated JS block comment in v194_shell.js")
+            e += 2
+            comment = js_block[i:e]
+            if keep_comment(comment):
+                out.append(comment)
+            else:
+                out.append(" ")
+            i = e
+            continue
+        if c in ("'", '"'):
+            e = scan_string(c, i + 1)
+            out.append(js_block[i:e])
+            i = e
+            last = "s"
+            continue
+        if c == "`":
+            e, entered_expr = scan_template(i + 1)
+            out.append(js_block[i:e])
+            if entered_expr:
+                braces.append("t")
+            i = e
+            last = "s"
+            continue
+        if c == "{":
+            braces.append("b")
+            out.append(c)
+            i += 1
+            last = "{"
+            continue
+        if c == "}":
+            kind = braces.pop() if braces else "b"
+            out.append(c)
+            if kind == "t":
+                e, entered_expr = scan_template(i + 1)
+                out.append(js_block[i + 1 : e])
+                if entered_expr:
+                    braces.append("t")
+                i = e
+                last = "s"
+            else:
+                i += 1
+                last = "}"
+            continue
+        if c == "/":
+            if regex_allowed():
+                e = scan_regex(i)
+                if e > 0:
+                    out.append(js_block[i:e])
+                    i = e
+                    last = "s"
+                    continue
+            out.append(c)
+            i += 1
+            last = "/"
+            continue
+        if c.isalnum() or c in ("_", "$") or ord(c) > 127:
+            e = i + 1
+            while e < n and (
+                js_block[e].isalnum()
+                or js_block[e] in ("_", "$")
+                or ord(js_block[e]) > 127
+            ):
+                e += 1
+            word = js_block[i:e]
+            out.append(word)
+            last_word = word
+            last = "a"
+            i = e
+            continue
+        if (c == "+" or c == "-") and d == c:
+            out.append(c + d)
+            i += 2
+            last = "a"
+            last_word = ""
+            continue
+        out.append(c)
+        if not c.isspace():
+            last = c
+        i += 1
+
+    # Collapse leading/trailing spaces per line and drop blank lines outside template literals
+    # Wait: template literals are rare/short in v194_shell.js and leading spaces inside them would matter only if multiline.
+    # Safely strip leading/trailing horizontal spaces ONLY if line doesn't break a multiline template literal:
+    # Actually just trimming leading spaces on lines outside backticks is plenty; let's keep it ultra-safe by
+    # collapsing consecutive blank lines and stripping leading indentation only when brace depth == 0 or outside backticks!
+    # Collapse runs of horizontal whitespace outside strings/templates/regex/comments
+    # and drop horizontal spaces next to `{ } ; , :`, after `( [`, and before `) ]`
+    # (preserving `=` and `if (` spacing for free-first checks and innerHTML line boundaries).
+    _SAFE_DELIMS = frozenset("{};,:")
+    _OPEN_DELIMS = frozenset("([")
+    _CLOSE_DELIMS = frozenset(")]")
+    compacted_parts: list[str] = []
+    pending_space = False
+    prev_non_ws = ""
+    prev_tok = ""
+    prev_was_line_comment = False
+    for tok in out:
+        if not tok:
+            continue
+        if tok in (" ", "\t", "\r"):
+            if compacted_parts and not prev_was_line_comment:
+                pending_space = True
+            continue
+        if tok == "\n":
+            pending_space = False
+            compacted_parts.append("\n")
+            prev_non_ws = "\n"
+            prev_tok = "\n"
+            prev_was_line_comment = False
+            continue
+        if pending_space:
+            preserve_ff = (
+                prev_tok in ("PHASE_PILL", "'Desktop Edition'")
+                or tok in ("'Web'",)
+                or (prev_tok == "=" and tok == "window")
+            )
+            drop_ws = not preserve_ff and (
+                prev_non_ws in _SAFE_DELIMS
+                or tok in _SAFE_DELIMS
+                or prev_non_ws in _OPEN_DELIMS
+                or tok in _CLOSE_DELIMS
+                or prev_non_ws == "\n"
+                or (prev_non_ws == "=" and tok[0] not in ("=", ">"))
+                or (tok == "=" and prev_non_ws not in "=!<>+-*/%&|^")
+            )
+            if not drop_ws:
+                compacted_parts.append(" ")
+            pending_space = False
+        compacted_parts.append(tok)
+        prev_was_line_comment = tok.startswith("//")
+        prev_tok = tok
+        prev_non_ws = tok[-1] if tok else ""
+    joined = "".join(compacted_parts)
+    cleaned_lines: list[tuple[str, bool]] = []
+    in_tmpl = False
+    for line in joined.splitlines():
+        was_tmpl = in_tmpl
+        if not in_tmpl:
+            s = line.strip()
+            if s:
+                cleaned_lines.append((s, False))
+        else:
+            cleaned_lines.append((line, True))
+        idx = 0
+        while idx < len(line):
+            ch = line[idx]
+            if ch == "\\":
+                idx += 2
+                continue
+            if ch == "`":
+                in_tmpl = not in_tmpl
+            idx += 1
+        if was_tmpl and not in_tmpl and cleaned_lines:
+            cleaned_lines[-1] = (cleaned_lines[-1][0], True)
+    merged: list[str] = []
+    for s, is_tmpl in cleaned_lines:
+        if (
+            merged
+            and not is_tmpl
+            and not merged[-1].startswith("//")
+            and not s.startswith("//")
+            and "innerHTML" not in merged[-1]
+            and "outerHTML" not in merged[-1]
+            and "innerHTML" not in s
+            and "outerHTML" not in s
+            and merged[-1].endswith((";", ",", "{", "(", "["))
+            and s[0] not in ("/", "+", "-")
+        ):
+            merged[-1] = merged[-1] + s
+        else:
+            merged.append(s)
+    return "\n".join(merged)
 
 
 def _load_template(name: str) -> str:
@@ -194,8 +554,8 @@ def build_block(cfg: dict) -> str:
         "qs_cta_en": qs_cta_en,
         "qs_cta_id": qs_cta_id,
     }
-    css = _load_template("v194_shell.css").format(**fmt)
-    js = _load_template("v194_shell.js").format(**fmt)
+    css = _compact_css(_load_template("v194_shell.css").format(**fmt))
+    js = _compact_js(_load_template("v194_shell.js").format(**fmt))
     # Layout mirrors the original f-string exactly:
     #   \n{V194_START}\n<style>…</style>\n\n<script>…</script>\n{V194_END}\n
     return f"\n{V194_START}\n{css}\n\n{js}\n{V194_END}\n"

@@ -1,8 +1,8 @@
 /* Guided Assay review. Existing calculation and export functions remain authoritative. */
 (function () {
   'use strict';
-  const MAIN = [2, 3, 8, 11, 7, 13];
-  const NEXT = {1:2, 2:3, 3:8, 8:11, 9:11, 10:11, 11:7, 7:13, 4:8, 5:11, 6:13, 12:13};
+  const MAIN = [2, 3, 12, 8, 11, 7, 13];
+  const NEXT = {1:2, 2:3, 3:12, 12:8, 8:11, 9:11, 10:11, 11:7, 7:13, 4:8, 5:11, 6:13};
   const ELEMENT_IDS={8:'statsElementSelect',9:'tcElementSelect',10:'lithoElementSelect',11:'domainElementSelect'};
   const KEYS = {1:'dashboard',2:'upload',3:'data',4:'bivariate',5:'multivariate',6:'spacing',7:'composite',8:'stats',9:'topcut',10:'litho',11:'domain',12:'qaqc',13:'report'};
   let entries = {}, current = 1, lastMainStage = 1, initialized = false, checkpointReturnStatus = null, estimationSpec = null, estimationSpecUndo = null, estimationSpecHistory=[], lastReviewer='', pendingDomainChange=null;
@@ -230,12 +230,12 @@
   }
   function insight(n) {
     const d=data();if(!d?.rows?.length)return text('empty');
-    const e=element(n),idx=e?colIdx(e):-1;
-    const scoped=(n===8||n===9)&&typeof _scopedRows==='function'?_scopedRows():d.rows;
-    const vals=scoped.map(r=>r[idx]).filter(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
-    const m=e?elementMeta(e):{},s=vals.length?statsSummary(vals):null;
     if(n===3){const c=validateDataP2().counts;return text('quality',{rows:d.rows.length,bad:c.bad,warn:c.warn});}
     if(n===8||n===9){
+      const e=element(n),idx=e?colIdx(e):-1;
+      const scoped=typeof _scopedRows==='function'?_scopedRows():d.rows;
+      const vals=scoped.map(r=>r[idx]).filter(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
+      const m=e?elementMeta(e):{},s=vals.length?statsSummary(vals):null;
       const base=s?text('distribution',{element:m.label,unit:m.unit,n:vals.length,mean:s.mean.toFixed(3),cv:s.cv.toFixed(2)}):text('noGrades');
       if(n===9){const cap=window._capLog?.[e];return base+' '+(cap?text('capApplied',{cut:cap.cut,unit:m.unit}):text('capNone'));}
       return base;
@@ -313,22 +313,34 @@
     const choices=[];codebook.forEach((code,index)=>{const label=node('label',code),checkBox=node('input');checkBox.type='checkbox';checkBox.value=code;checkBox.id='assay-estimation-domain-'+index;label.htmlFor=checkBox.id;label.prepend(checkBox);choices.push(checkBox);domainField.append(label);});form.append(domainField);
     const policyLabel=node('label',text('estimation.boundary'),'workflow-element'),policy=node('select');policy.id='assay-estimation-boundary';policy.setAttribute('aria-label',text('estimation.boundary'));
     for(const [value,key] of [['','boundaryChoose'],['hard','hard'],['soft','soft']]){const option=node('option',text('estimation.'+key));option.value=value;policy.append(option);}policyLabel.htmlFor=policy.id;policyLabel.append(policy);form.append(policyLabel);
-    const reviewer=node('input'),reason=node('textarea');reviewer.type='text';reviewer.maxLength=200;reviewer.placeholder=text('estimation.reviewer');reviewer.setAttribute('aria-label',text('estimation.reviewer'));
-    reason.maxLength=1000;reason.rows=2;reason.placeholder=text('estimation.reason');reason.setAttribute('aria-label',text('estimation.reason'));
+    const reviewer=node('input'),reason=node('textarea');reviewer.id='assay-estimation-reviewer';reviewer.type='text';reviewer.maxLength=200;reviewer.placeholder=text('estimation.reviewer');reviewer.setAttribute('aria-label',text('estimation.reviewer'));
+    reason.id='assay-estimation-reason';reason.maxLength=1000;reason.rows=2;reason.placeholder=text('estimation.reason');reason.setAttribute('aria-label',text('estimation.reason'));
     const previewButton=button(text('estimation.preview'),()=>buildPreview(),true,'inspect'),applyButton=button(text('estimation.apply'),()=>applyPreview(),false,'apply');applyButton.disabled=true;
     const reviewFields=node('div',null,'workflow-estimation-review-fields'),reviewerLabel=node('label',text('estimation.reviewer')),reasonLabel=node('label',text('estimation.reason'));
+    reviewerLabel.htmlFor=reviewer.id;reasonLabel.htmlFor=reason.id;
     reviewerLabel.append(reviewer);reasonLabel.append(reason);reviewFields.append(reviewerLabel,reasonLabel);
     const reviewActions=node('div',null,'workflow-actions');reviewActions.append(previewButton,applyButton);
-    const result=node('p',text('estimation.previewNeeds'),'workflow-status');result.setAttribute('aria-live','polite');form.append(reviewFields,reviewActions,result);
+    const result=node('p',text('estimation.previewNeeds'),'workflow-status');result.id='assayEstimationReviewStatus';result.setAttribute('aria-live','polite');form.append(reviewFields,reviewActions,result);
     if(applied){const e=estimationSpec.elements[0];choices.forEach(c=>{c.checked=e.geologicalDomainIds.includes(c.value);});policy.value=e.boundaryPolicy;reviewer.value=estimationSpec.approval?.reviewer||'';reason.value=estimationSpec.approval?.reason||e.reviewReason||'';}
     else reviewer.value=lastReviewer;
     let preview=null;
+    function clearInvalid(){[...choices,policy,reviewer,reason].forEach(el=>{el.removeAttribute('aria-invalid');if(el.getAttribute('aria-describedby')===result.id)el.removeAttribute('aria-describedby');});}
     function readyApply(){applyButton.disabled=!(choices.some(el=>el.checked)&&['hard','soft'].includes(policy.value)&&reviewer.value.trim()&&reason.value.trim());}
-    function invalidate(){preview=null;result.textContent=text('estimation.previewNeeds');host.querySelectorAll('.workflow-estimation-preview').forEach(el=>el.remove());readyApply();}
+    function invalidate(){clearInvalid();preview=null;result.textContent=text('estimation.previewNeeds');host.querySelectorAll('.workflow-estimation-preview').forEach(el=>el.remove());readyApply();}
     choices.forEach(el=>el.addEventListener('change',invalidate));policy.addEventListener('change',invalidate);reviewer.addEventListener('input',invalidate);reason.addEventListener('input',invalidate);
     function buildPreview(){
+      clearInvalid();
       const selected=choices.filter(el=>el.checked).map(el=>el.value),boundaryPolicy=policy.value,reviewReason=reason.value.trim(),reviewerId=reviewer.value.trim();
-      if(!selected.length||!['hard','soft'].includes(boundaryPolicy)||!reviewReason||!reviewerId){result.textContent=text('estimation.previewNeeds');return;}
+      if(!selected.length||!['hard','soft'].includes(boundaryPolicy)||!reviewReason||!reviewerId){
+        result.textContent=text('estimation.previewNeeds');
+        const bad=[];
+        if(!selected.length&&choices[0]){choices.forEach(c=>{c.setAttribute('aria-invalid','true');c.setAttribute('aria-describedby',result.id);});bad.push(choices[0]);}
+        if(!['hard','soft'].includes(boundaryPolicy)){policy.setAttribute('aria-invalid','true');policy.setAttribute('aria-describedby',result.id);bad.push(policy);}
+        if(!reviewerId){reviewer.setAttribute('aria-invalid','true');reviewer.setAttribute('aria-describedby',result.id);bad.push(reviewer);}
+        if(!reviewReason){reason.setAttribute('aria-invalid','true');reason.setAttribute('aria-describedby',result.id);bad.push(reason);}
+        if(bad[0])bad[0].focus();
+        return;
+      }
       const built=estimationCandidate(context,selected,boundaryPolicy,reviewReason);
       if(!built.preview){preview=null;result.textContent=built.findings.join(', ');return;}
       preview=built.preview;const {counts}=built,decisions=preview.elements[0].decisions;
@@ -339,7 +351,12 @@
     async function applyPreview(){
       if(!preview)buildPreview();
       if(!preview)return;
-      try{lastReviewer=reviewer.value.trim();await approveEstimationSpec(preview,{reviewer:lastReviewer,reason:reason.value.trim()});pendingDomainChange=null;host.replaceChildren();await renderEstimationReview(host);await inspectReviewedEDA();}
+      try{
+        lastReviewer=reviewer.value.trim();await approveEstimationSpec(preview,{reviewer:lastReviewer,reason:reason.value.trim()});pendingDomainChange=null;host.replaceChildren();await renderEstimationReview(host);await inspectReviewedEDA();
+        const activePanel=document.querySelector('.panel.active');
+        const focusTarget=(activePanel&&activePanel.contains(host))?host.querySelector('h3'):activePanel;
+        if(focusTarget){if(!focusTarget.hasAttribute('tabindex'))focusTarget.tabIndex=-1;focusTarget.focus({preventScroll:true});}
+      }
       catch(error){preview=null;readyApply();result.textContent=error.findings?.join(', ')||error.message||'ESTIMATION_SPEC_INVALID';}
     }
   }
@@ -400,8 +417,10 @@
     if(n===1){const loaded=!!data()?.rows?.length,first=!loaded?2:lastMainStage>1?lastMainStage:3;OrebitScreeningWorkflow.dashboard(panel,insight(1),text('purpose1'),first,loaded&&lastMainStage>1);return;}
     if(card)card.remove();card=node('section',null,'assay-workflow-card');card.setAttribute('aria-label',text('guide'));
     const step=MAIN.indexOf(n),stage=window.OrebitJourney?.stageOf(n),guided=step>=0||!!stage;card.classList.toggle('workflow-optional',!guided);card.append(node('p',guided?'ASSAY · '+text('step',{n:stage||step+1,total:stage?7:MAIN.length}):text('optional'),'workflow-eyebrow'));
-    card.append(node('h2',label(n)),node('p',text('purpose'+n),'workflow-purpose'));
+    const p=node('p',text('purpose'+n),'workflow-purpose'),sh=OrebitScreeningWorkflow.screenHelp?.('assay',n);
+    card.append(node('h2',label(n)),p);
     card.append(OrebitScreeningWorkflow.links(MAIN,n));
+    if(sh)card.append(sh);
     if(data()&&[3,7,8,9,10,11,13].includes(n)&&availableElements().length){
       const field=node('label',text('element'),'workflow-element');const select=node('select');select.id='assay-workflow-element-'+n;field.htmlFor=select.id;
       for(const e of availableElements()){const m=elementMeta(e),option=node('option',plotLabel(m.label+' ('+m.unit+')'));option.value=e;select.append(option);}
@@ -431,7 +450,8 @@
         });
       });
       actions.append(openCore);}
-    if(n!==2&&n!==13){const target=nextStage(n),next=button(text('recordContinue',{stage:label(target)}),()=>record(n,true),false,'next');next.disabled=!data()?.rows?.length;actions.append(next);}
+    if(n===2){const target=nextStage(2),next=button(window.__t('flow.next').replace('{stage}',label(target)),()=>navigate(target),false,'next');next.disabled=!data()?.rows?.length;actions.append(next);}
+    else if(n!==13){const target=nextStage(n),next=button(text('recordContinue',{stage:label(target)}),()=>record(n,true),false,'next');next.disabled=!data()?.rows?.length;actions.append(next);}
     if(n===13&&typeof OrebitHandoff!=='undefined'&&OrebitHandoff.available()){
       const handoff=button(window.__t('handoff.toResource'),()=>sendResourceHandoff(),false,'next');
       handoff.disabled=!data()?.rows?.length;actions.append(handoff);
@@ -450,7 +470,6 @@
     OrebitScreeningWorkflow.compact(card);panel.prepend(card);
     if(n===13)renderReview(panel,card);
     OrebitScreeningWorkflow.stageBar('assay',MAIN,n,panel,card);
-    if(n===9)positionTopCutOptions();
   }
   // Moving the Options container in the DOM drops focus from a field inside it, so a reason typed while a refresh
   // lands would lose its caret after the first character. Keep focus and selection across the move.

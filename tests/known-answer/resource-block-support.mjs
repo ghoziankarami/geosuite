@@ -48,4 +48,15 @@ const invalidImported={...imported,domains:[seal('SAP',0,.5,{terrainSurface:{...
 assert.throws(()=>owner.build(invalidImported,model,measurements,['SAP'],{reviewer:'r',reason:'x'}),/BLOCK_SUPPORT_TERRAIN_REVIEW_REQUIRED/);checks++;
 const hollow={...received,domains:[{code:'SAP',build:{...domains[0].build,review:null}}]};
 assert.throws(()=>owner.build(hollow,model,measurements,['SAP'],{reviewer:'r',reason:'x'}),/BLOCK_SUPPORT_DOMAIN_REVIEW_STALE/);checks++;
+// NUM-01: full versus filled support, and geometry that must never become a full
+// cell. Same analytic protocol as above; only the measured fill changes.
+const fullCell=owner.build(received,model,[{code:'SAP',filled:[1,0]}],['SAP'],{reviewer:'r',reason:'Fully filled cell'});
+ok(fullCell.records.length===1&&fullCell.records[0].filledVolume===1,'A cell wholly inside the reviewed solid keeps the complete cell volume as its own filled record');
+ok(fullCell.counts.partialRecords===0&&fullCell.counts.records===1,'A full cell is not misreported as partial support');
+ok(fullCell.supportedBlockIndexes.join()==='0','An unsupported neighbour never gains support from the filled cell');
+const mixedSupport=owner.build(received,model,[{code:'SAP',filled:[1,.25]}],['SAP'],{reviewer:'r',reason:'Full plus partial'});
+ok(mixedSupport.records.map(r=>r.filledVolume).sort().join()==='0.25,1'&&mixedSupport.counts.partialRecords===1,'Full and partial support stay distinguishable in one snapshot');
+ok(mixedSupport.records.map(r=>r.filledVolume).reduce((a,b)=>a+b,0)===1.25,'The snapshot reports the measured fill, not two full cells');
+assert.throws(()=>owner.build(received,model,[{code:'SAP',filled:[0,0]}],['SAP'],{reviewer:'r',reason:'x'}),/BLOCK_SUPPORT_EMPTY/);checks++;
+assert.throws(()=>owner.build(received,model,[{code:'SAP',filled:[null,0]}],['SAP'],{reviewer:'r',reason:'x'}),/BLOCK_SUPPORT_VOLUME_INVALID/);checks++;
 console.log(`resource filled-block support P5.01: ${checks} checks passed`);

@@ -59,11 +59,56 @@
    pdf._orebitCardsTail={module,title:opts.title,page:pdf.internal.getNumberOfPages(),y,nextNumber:numbering};
    pdf.setPage(pdf.internal.getNumberOfPages());
  }
- function append(pdf,module,rows,opts={}){
+ function recordAudit(module,rows){
    window._reportAuditSnapshot={module,rows:rows.map(row=>row.map(ascii)),generated:new Date().toISOString()};
-   cards(pdf,module,window._reportAuditSnapshot.rows,{title:'Screening due-diligence insight',subtitle:'Data, assumptions and calculation audit | Orebit '+module,startY:opts.startY});
+   return window._reportAuditSnapshot;
  }
- function quantity(value,digits=6){
+ function append(pdf,module,rows,opts={}){
+   const snap=recordAudit(module,rows);
+   cards(pdf,module,snap.rows,{title:'Screening due-diligence insight',subtitle:'Data, assumptions and calculation audit | Orebit '+module,startY:opts.startY});
+ }
+ function auditTable(pdf,module,rows,opts={}){
+   const snap=recordAudit(module,rows);
+   const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
+   const title=opts.title||'Screening due-diligence insight';
+   const subtitle=opts.subtitle||'Data, assumptions and calculation audit | Orebit '+module;
+   const startAuditPage=()=>{pdf.addPage();header(pdf,module,title,subtitle);return 46;};
+   let y=startAuditPage();
+   const labelW=48,valW=W-30-labelW,lineH=3.1;
+   const compact=(value,label)=>{
+     const text=readable(value,label).replace(/\n+/g,' · ');
+     return text.length>210?text.slice(0,207)+'...':text;
+   };
+   snap.rows.forEach(([label,value],idx)=>{
+     pdf.setFont('helvetica','bold');pdf.setFontSize(7.2);
+     const lblLines=pdf.splitTextToSize(ascii(label).replace(/^\d+\.\s*/,''),labelW-4);
+     pdf.setFont('helvetica','normal');pdf.setFontSize(7.2);
+     const valLines=pdf.splitTextToSize(compact(value,label),valW-4);
+     const rowH=Math.max(lblLines.length,valLines.length)*lineH+2.6;
+     if(y+rowH>H-18)y=startAuditPage();
+     if(idx%2===1){pdf.setFillColor(245,248,249);pdf.rect(15,y,W-30,rowH,'F');}
+     pdf.setDrawColor(219,228,231);pdf.setLineWidth(0.2);pdf.line(15,y+rowH,W-15,y+rowH);
+     pdf.setFont('helvetica','bold');pdf.setTextColor(...teal);
+     lblLines.forEach((l,i)=>pdf.text(l,17,y+3.3+i*lineH));
+     pdf.setFont('helvetica','normal');pdf.setTextColor(...ink);
+     valLines.forEach((l,i)=>pdf.text(l,15+labelW+2,y+3.3+i*lineH));
+     y+=rowH;
+   });
+   pdf.setPage(pdf.internal.getNumberOfPages());
+ }
+  // One formatter for headline, summary card and PDF: three significant digits,
+  // counts (blocks, validation pairs) kept whole. CSV/audit/project
+  // exports keep their own fixed-precision format and are not touched.
+  function summaryNumber(value,{count=false}={}){
+    // A blank field is not a zero: '' would otherwise coerce to 0 and print as "0".
+    if(value==null||(typeof value==='string'&&value.trim()===''))return null;
+    const n=Number(value);
+    if(!Number.isFinite(n))return null;
+    const locale=document.documentElement.lang==='id'?'id-ID':'en-US';
+    if(count&&Number.isInteger(n))return n.toLocaleString(locale);
+    return new Intl.NumberFormat(locale,{maximumSignificantDigits:3}).format(n);
+  }
+  function quantity(value,digits=6){
    if(value==null||!Number.isFinite(Number(value)))return null;
    const n=Number(value),locale=document.documentElement.lang==='id'?'id-ID':'en-US';
    return n!==0&&Math.abs(n)<10**-digits?n.toExponential(2):n.toLocaleString(locale,{maximumFractionDigits:digits});
@@ -104,30 +149,90 @@
      if(lines.length>maxLines){lines=lines.slice(0,maxLines);lines[maxLines-1]=lines[maxLines-1].replace(/\s+\S*$/,'')+'...';}
      pdf.text(lines,x,y,{lineHeightFactor:1.3});
    };
-   text(tr('brief.scope'),15,48,width,1,8,muted,true);
-   text(brief.scope,15,54,width,2,10);
-   const gap=6,cell=(width-gap)/2,top=69,cardH=34;
-   brief.metrics.slice(0,4).forEach((metric,i)=>{
-     const x=15+(i%2)*(cell+gap),y=top+Math.floor(i/2)*(cardH+gap);
-     pdf.setFillColor(245,248,249);pdf.roundedRect(x,y,cell,cardH,2,2,'F');
-     text(metric.label,x+5,y+7,cell-10,1,8,muted,true);
-     const value=ascii(metric.value==null?tr('brief.unavailable'):metric.value);
-     pdf.setFont('helvetica','bold');let size=22;pdf.setFontSize(size);
-     while(size>12&&pdf.getTextWidth(value)>cell-10){size--;pdf.setFontSize(size);}
-     text(value,x+5,y+19,cell-10,1,size,teal,true);
-     text(metric.detail||'',x+5,y+28,cell-10,1,8,muted);
-   });
-   const y=151,warning=brief.attentionRequired;
-   pdf.setFillColor(...(warning?[255,246,225]:[230,245,242]));pdf.roundedRect(15,y,width,23,2,2,'F');
-   text(tr('brief.readout'),20,y+7,width-10,1,8,warning?[125,83,8]:teal,true);
-   text(brief.interpretation,20,y+14,width-10,2,10);
-   text(tr('brief.attentionTitle'),15,185,width,1,9,teal,true);
-   text(brief.attention,15,193,width,3,10);
-   pdf.setDrawColor(219,228,231);pdf.line(15,210,W-15,210);
-   text(tr('brief.nextTitle'),15,221,width,1,9,teal,true);
-   text(brief.next,15,229,width,3,11);
-   text(tr('brief.limits'),15,H-38,width,2,9,muted);
-   text(tr('brief.details'),15,H-23,width,1,8,teal,true);
+   const hasQ5=Boolean(brief.headline||brief.cutoffTable);
+   if(hasQ5){
+     text(tr('brief.scope'),15,45.5,width,1,7.5,muted,true);
+     text(brief.scope,15,50,width,1,9);
+     pdf.setFillColor(236,245,244);pdf.roundedRect(15,52.5,width,16,2,2,'F');
+     pdf.setFillColor(...teal);pdf.roundedRect(15,52.5,1.2,16,0.5,0.5,'F');
+     text(brief.headline||'',19,57.5,width-7,1,10,teal,true);
+     if(brief.basis)text(brief.basis,19,62.3,width-7,1,7.5,ink);
+     if(brief.assumed)text(brief.assumed,19,66.6,width-7,1,7.5,muted);
+     const gap=5,cell=(width-gap)/2,top=70.5,cardH=23.5;
+     brief.metrics.slice(0,4).forEach((metric,i)=>{
+       const x=15+(i%2)*(cell+gap),y=top+Math.floor(i/2)*(cardH+gap);
+       pdf.setFillColor(245,248,249);pdf.roundedRect(x,y,cell,cardH,2,2,'F');
+       text(metric.label,x+4,y+5.5,cell-8,1,7.5,muted,true);
+       const value=ascii(metric.value==null?tr('brief.unavailable'):metric.value);
+       pdf.setFont('helvetica','bold');let size=19;pdf.setFontSize(size);
+       while(size>12&&pdf.getTextWidth(value)>cell-8){size--;pdf.setFontSize(size);}
+       text(value,x+4,y+14.5,cell-8,1,size,teal,true);
+       text(metric.detail||'',x+4,y+20.5,cell-8,1,7,muted);
+     });
+     const y=125.5,warning=brief.attentionRequired,hasCv=Boolean(brief.cvVerdict?.text);
+     const readoutH=hasCv?20.5:16.5;
+     pdf.setFillColor(...(warning?[255,246,225]:[230,245,242]));pdf.roundedRect(15,y,width,readoutH,2,2,'F');
+     text(tr('brief.readout'),19,y+5,width-8,1,7.5,warning?[125,83,8]:teal,true);
+     text(brief.interpretation,19,y+10,width-8,2,8.5);
+     if(hasCv){
+       const tier=brief.cvVerdict.tier;
+       const cvColor=tier==='good'?[22,163,74]:tier==='review'?[180,83,9]:tier==='weak'?[185,28,28]:muted;
+       text(brief.cvVerdict.text,19,y+18.2,width-8,1,7.5,cvColor,true);
+     }
+     const ct=brief.cutoffTable;
+     if(ct&&Array.isArray(ct.rows)&&ct.rows.length){
+       let ty=150;
+       text(ct.title||'',15,ty,width,1,8.5,teal,true);ty+=3;
+       const cols=ct.columns||[],xs=[17,64,114,162];
+       pdf.setFillColor(236,244,245);pdf.rect(15,ty,width,5,'F');
+       pdf.setFont('helvetica','bold');pdf.setFontSize(7.5);pdf.setTextColor(...ink);
+       cols.slice(0,4).forEach((c,ci)=>pdf.text(ascii(c),xs[ci],ty+3.6));
+       ty+=5;
+       ct.rows.slice(0,5).forEach((r,ri)=>{
+         if(ri%2===1){pdf.setFillColor(248,250,251);pdf.rect(15,ty,width,4.6,'F');}
+         pdf.setFont('helvetica','normal');pdf.setFontSize(7.5);pdf.setTextColor(...ink);
+         r.slice(0,4).forEach((v,ci)=>pdf.text(ascii(v),xs[ci],ty+3.4));
+         ty+=4.6;
+       });
+       pdf.setDrawColor(219,228,231);pdf.setLineWidth(0.2);pdf.line(15,ty,W-15,ty);
+       text(tr('brief.attentionTitle'),15,187,width,1,8.5,teal,true);
+       text(brief.attention,15,192.5,width,3,9);
+       pdf.setDrawColor(219,228,231);pdf.line(15,212,W-15,212);
+       text(tr('brief.nextTitle'),15,219,width,1,8.5,teal,true);
+       text(brief.next,15,225,width,3,9.5);
+     }else{
+       text(tr('brief.attentionTitle'),15,185,width,1,9,teal,true);
+       text(brief.attention,15,193,width,3,10);
+       pdf.setDrawColor(219,228,231);pdf.line(15,210,W-15,210);
+       text(tr('brief.nextTitle'),15,221,width,1,9,teal,true);
+       text(brief.next,15,229,width,3,11);
+     }
+   }else{
+     text(tr('brief.scope'),15,48,width,1,8,muted,true);
+     text(brief.scope,15,54,width,2,10);
+     const gap=6,cell=(width-gap)/2,top=69,cardH=34;
+     brief.metrics.slice(0,4).forEach((metric,i)=>{
+       const x=15+(i%2)*(cell+gap),y=top+Math.floor(i/2)*(cardH+gap);
+       pdf.setFillColor(245,248,249);pdf.roundedRect(x,y,cell,cardH,2,2,'F');
+       text(metric.label,x+5,y+7,cell-10,1,8,muted,true);
+       const value=ascii(metric.value==null?tr('brief.unavailable'):metric.value);
+       pdf.setFont('helvetica','bold');let size=22;pdf.setFontSize(size);
+       while(size>12&&pdf.getTextWidth(value)>cell-10){size--;pdf.setFontSize(size);}
+       text(value,x+5,y+19,cell-10,1,size,teal,true);
+       text(metric.detail||'',x+5,y+28,cell-10,1,8,muted);
+     });
+     const y=151,warning=brief.attentionRequired;
+     pdf.setFillColor(...(warning?[255,246,225]:[230,245,242]));pdf.roundedRect(15,y,width,23,2,2,'F');
+     text(tr('brief.readout'),20,y+7,width-10,1,8,warning?[125,83,8]:teal,true);
+     text(brief.interpretation,20,y+14,width-10,2,10);
+     text(tr('brief.attentionTitle'),15,185,width,1,9,teal,true);
+     text(brief.attention,15,193,width,3,10);
+     pdf.setDrawColor(219,228,231);pdf.line(15,210,W-15,210);
+     text(tr('brief.nextTitle'),15,221,width,1,9,teal,true);
+     text(brief.next,15,229,width,3,11);
+   }
+   text(tr('brief.limits'),15,H-36,width,2,8.5,muted);
+   text(tr('brief.details'),15,H-22,width,1,8,teal,true);
    window._reportBriefSnapshot={module,...brief,detailStartPage:2};
  }
  function prepend(pdf,module,sections,brief){
@@ -218,9 +323,12 @@
  }
  async function save(pdf,module,filename){
    footers(pdf,module);const data=pdf.output('datauristring');
-   try{await window.orebitSaveFile(filename,data,'application/pdf');}
-   catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);}
+   let saved=true;
+   try{saved=await window.orebitSaveFile(filename,data,'application/pdf');}
+   catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);saved=true;}
+   if(saved===false)return false;
    if(typeof window._recordExport==='function')window._recordExport('PDF','Orebit '+module+' - PDF Report',{filename,mime:'application/pdf',content:data.length<=1900000?data:''});
+   return true;
  }
  // Carry source-declared exclusions through the CSV chain; this is provenance,
  // never a claim that a downstream app independently validated the raw source.
@@ -233,5 +341,100 @@
      return {lines:['# '+line],summary:(id?'Lingkup sumber Core: ':'Core source scope: ')+r.included.length+(id?' lubang dipakai; ':' holes retained; ')+r.excluded.length+(id?' baris sumber dikecualikan. Alasan: ':' source records excluded. Reason: ')+r.note};
    }catch(_error){return {lines:[],summary:''};}
  }
- window.OrebitScreeningReport={prepare,append,prepend,interpretation,formatParameters,unitLabel,quantity,save,sourceScope};
+ function parseResourceSnapshotCSV(csvText){
+   const text=String(csvText||'').replace(/^\uFEFF/,'');
+   const lines=text.split(/\r?\n/);
+   const meta={};
+   let summary=null;
+   const dataLines=[];
+   for(const raw of lines){
+     const line=raw.trim();
+     if(!line)continue;
+     if(line.startsWith('#')){
+       const body=line.slice(1).trim();
+       if(body.startsWith('snapshot_summary:')){
+         try{summary=JSON.parse(body.slice('snapshot_summary:'.length).trim());}catch(_e){}
+       }else{
+         const idx=body.indexOf(':');
+         if(idx>0)meta[body.slice(0,idx).trim()]=body.slice(idx+1).trim();
+       }
+       continue;
+     }
+     dataLines.push(raw);
+   }
+   if(!dataLines.length)throw new Error('RESOURCE_SNAPSHOT_CSV_EMPTY');
+   const splitRow=row=>{
+     const out=[];let cur='',inQ=false;
+     for(let i=0;i<row.length;i++){
+       const ch=row[i];
+       if(inQ){
+         if(ch==='"'&&row[i+1]==='"'){cur+='"';i++;}
+         else if(ch==='"')inQ=false;
+         else cur+=ch;
+       }else if(ch==='"'){inQ=true;}
+       else if(ch===','){out.push(cur);cur='';}
+       else cur+=ch;
+     }
+     out.push(cur);
+     return out;
+   };
+   const headers=splitRow(dataLines[0].trim()).map(h=>h.trim());
+   const idx=name=>headers.indexOf(name);
+   const iGrade=idx('OK_GRADE')>=0?idx('OK_GRADE'):idx('OK');
+   const iDens=idx('DENSITY');
+   const iSup=idx('SUPPORT_VOLUME_M3');
+   const iDx=idx('DX')>=0?idx('DX'):idx('X_INC');
+   const iDy=idx('DY')>=0?idx('DY'):idx('Y_INC');
+   const iDz=idx('DZ')>=0?idx('DZ'):idx('Z_INC');
+   const iEst=idx('ESTIMATED');
+   const isAuditFormat=idx('OK_GRADE')<0&&idx('OK')>=0;
+   const unit=summary?.gradeUnit||'';
+   const volumetric=unit==='kg/m³'||unit==='g/m³'||unit==='kg/m3'||unit==='g/m3';
+   const blocks=[];
+   let estimatedBlocks=0,tonnes=0,volume=0,gradeWeight=0,gradeDenom=0,metalTonnes=0;
+   const metalFactor=unit==='%'?0.01:unit==='g/t'||unit==='ppm'||unit==='g/m³'||unit==='g/m3'?1e-6:unit==='ppb'?1e-9:unit==='kg/m³'||unit==='kg/m3'?1e-3:0;
+   for(let r=1;r<dataLines.length;r++){
+     const cells=splitRow(dataLines[r]);
+     if(cells.length<headers.length)continue;
+     const rawG=(iGrade>=0?cells[iGrade]:'').trim();
+     const grade=(rawG===''||(isAuditFormat&&Number(rawG)===-999))?null:Number(rawG);
+     const finiteGrade=grade!==null&&Number.isFinite(grade);
+     const dens=iDens>=0&&cells[iDens].trim()!==''?Number(cells[iDens]):(summary?.uniformDensity??1);
+     const dx=iDx>=0?Number(cells[iDx]):1,dy=iDy>=0?Number(cells[iDy]):1,dz=iDz>=0?Number(cells[iDz]):1;
+     const cellVol=dx*dy*dz;
+     const rawSup=iSup>=0?Number(cells[iSup]):0;
+     const effVol=rawSup>0?rawSup:cellVol;
+     const isEst=iEst>=0?(cells[iEst].trim()==='1'||cells[iEst].trim()==='true'):finiteGrade;
+     blocks.push({grade:finiteGrade?grade:null,density:dens,supportVolume:rawSup,estimated:isEst});
+     if(isEst&&finiteGrade){
+       estimatedBlocks++;
+       if(rawSup>0||iSup<0||!summary?.solid){
+         const m=effVol*dens;
+         const w=volumetric?effVol:m;
+         tonnes+=m;volume+=effVol;gradeWeight+=w*grade;gradeDenom+=w;
+         if(volumetric)metalTonnes+=effVol*grade*metalFactor;
+         else metalTonnes+=m*grade*metalFactor;
+       }
+     }
+   }
+   const totalBlocks=blocks.length;
+   const notEstimatedBlocks=totalBlocks-estimatedBlocks;
+   const coveragePct=totalBlocks>0?(estimatedBlocks/totalBlocks)*100:null;
+   const meanGrade=estimatedBlocks>0&&gradeDenom>0?gradeWeight/gradeDenom:null;
+   return {
+     meta,summary,headers,blocks,
+     totals:{
+       blocks:totalBlocks,estimatedBlocks,notEstimatedBlocks,coveragePct,
+       tonnes,mt:tonnes/1e6,volume,volMm3:volume/1e6,
+       meanGrade,metalTonnes:meanGrade===null?null:metalTonnes
+     }
+   };
+ }
+ function reset(){
+   window._reportBriefSnapshot=null;
+   window._reportAuditSnapshot=null;
+   window._reportExecutiveSnapshot=null;
+   window._reportInterpretationSnapshot=null;
+ }
+ window.OrebitScreeningReport={prepare,header,recordAudit,append,auditTable,prepend,interpretation,formatParameters,unitLabel,quantity,summaryNumber,save,sourceScope,parseResourceSnapshotCSV,reset};
 })();

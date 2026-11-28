@@ -5,6 +5,7 @@
 var OrebitRevision = (function () {
   var KEY = 'orebit.project.rev.v1', UP = {Assay: 'Core', Resource: 'Assay'}, ME = null, chip = null, channel = null, pending = false, debounceTimer = null;
   var resend = {};
+  var allowStaleNext = false;
   function read() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   function write(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* private mode: chip stays local-only */ } }
   function fnv(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + str.length; }
@@ -15,6 +16,7 @@ var OrebitRevision = (function () {
     if (!key) return 0;
     var s = read(), mine = s[ME] || {rev: 0, hash: ''}, hash = fnv(key);
     if (hash !== mine.hash) { s[ME] = {rev: mine.rev + 1, hash: hash, ts: Date.now()}; write(s); mine = s[ME]; }
+    paint();
     return mine.rev;
   }
   // rev == null: the data did not come from a handoff, so no upstream link.
@@ -110,5 +112,35 @@ var OrebitRevision = (function () {
     window.addEventListener('pagehide', touch);
     if (document.readyState === 'complete') setTimeout(wire, 800); else window.addEventListener('load', function () { setTimeout(wire, 800); });
   }
-  return {init: init, touch: touch, consume: consume, status: status, register: register, paint: paint};
+  function isStale() {
+    paint();
+    return status().state === 'stale';
+  }
+  async function confirmExport() {
+    paint();
+    if (allowStaleNext) { allowStaleNext = false; return true; }
+    var st = status();
+    if (st.state !== 'stale') return true;
+    if (typeof toast === 'function') toast(fill('rev.stale', {src: st.up}), 'warn');
+    var msg = fill('rev.exportStaleConfirm', {src: st.up});
+    if (typeof orebitConfirm === 'function') {
+      return !!(await orebitConfirm(msg, {okText: t('rev.exportAnyway'), cancelText: t('rev.cancel')}));
+    }
+    return typeof window.confirm === 'function' ? !!window.confirm(msg) : false;
+  }
+  function guardSyncExport(retryFn) {
+    paint();
+    if (allowStaleNext) { allowStaleNext = false; return true; }
+    var st = status();
+    if (st.state !== 'stale') return true;
+    if (typeof toast === 'function') toast(fill('rev.stale', {src: st.up}), 'warn');
+    confirmExport().then(function (ok) {
+      if (ok && typeof retryFn === 'function') {
+        allowStaleNext = true;
+        try { retryFn(); } finally { allowStaleNext = false; }
+      }
+    });
+    return false;
+  }
+  return {init: init, touch: touch, consume: consume, status: status, register: register, paint: paint, isStale: isStale, confirmExport: confirmExport, guardSyncExport: guardSyncExport};
 })();

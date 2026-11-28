@@ -62,11 +62,40 @@
 
   /* ---------------- flatten ---------------- */
   var FLAT = [];
-  DATA.d.forEach(function (sec) {
-    sec.pages.forEach(function (pg) {
-      FLAT.push({ sec: sec, page: pg, route: sec.id + '/' + pg.id });
+  var _readyPromise = null;
+  function hydrate(arr) {
+    DATA.d = arr;
+    FLAT = [];
+    arr.forEach(function (sec) {
+      sec.pages.forEach(function (pg) {
+        FLAT.push({ sec: sec, page: pg, route: sec.id + '/' + pg.id });
+      });
     });
-  });
+  }
+  function ensureData() {
+    if (Array.isArray(DATA.d)) {
+      if (!FLAT.length) hydrate(DATA.d);
+      return Promise.resolve();
+    }
+    if (_readyPromise) return _readyPromise;
+    if (!DATA.gz || typeof DecompressionStream !== 'function') {
+      DATA.d = [];
+      return Promise.resolve();
+    }
+    try {
+      var bin = atob(DATA.gz), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      _readyPromise = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')))
+        .json()
+        .then(function (arr) { hydrate(arr); })
+        .catch(function () { DATA.d = []; });
+      return _readyPromise;
+    } catch (e) {
+      DATA.d = [];
+      return Promise.resolve();
+    }
+  }
+  ensureData();
   function byRoute(r) {
     for (var i = 0; i < FLAT.length; i++) if (FLAT[i].route === r) return FLAT[i];
     return null;
@@ -218,7 +247,7 @@
   }
 
   /* ---------------- DOM ---------------- */
-  var scrim, panel, input, body, ctxPill, view = { route: null, symptom: null, find: null };
+  var scrim, panel, input, body, ctxPill, opener = null, view = { route: null, symptom: null, find: null };
 
   function build() {
     scrim = document.createElement('div');
@@ -227,6 +256,7 @@
     panel = document.createElement('aside');
     panel.className = 'obh-panel';
     panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', 'Documentation');
     panel.innerHTML =
       '<div class="obh-head"><b class="obh-t"></b><span class="obh-ctx"></span>'
@@ -365,7 +395,15 @@
 
   /* ---------------- open / close ---------------- */
   function open(route, symptom, find) {
+    if (!Array.isArray(DATA.d) && DATA.gz) {
+      ensureData().then(function () { open(route, symptom, find); });
+      return;
+    }
     if (!panel) build();
+    var act = document.activeElement;
+    opener = (act && act.closest && act.closest('.orebit-help-menu'))
+      ? document.querySelector('button.orebit-help-bubble')
+      : act;
     buildIndex();
     view = { route: route || null, symptom: symptom || null, find: find || null };
     if (input) input.value = '';
@@ -378,13 +416,28 @@
     if (!panel) return;
     scrim.classList.remove('obh-on');
     panel.classList.remove('obh-on');
+    if (opener && opener.isConnected) {
+      try { opener.focus({ preventScroll: true }); } catch (e) {}
+    }
+    opener = null;
   }
   function isOpen() { return panel && panel.classList.contains('obh-on'); }
 
   /* ---------------- triggers ---------------- */
   document.addEventListener('keydown', function (e) {
     if (e.key === 'F1') { e.preventDefault(); isOpen() ? close() : open(); }
-    else if (e.key === 'Escape' && isOpen()) { e.preventDefault(); close(); }
+    else if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab' && isOpen() && panel) {
+      var controls = Array.from(panel.querySelectorAll('button,[href],input,select,textarea,summary,[tabindex]'))
+        .filter(function (el) { return el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0; });
+      if (!controls.length) return;
+      var first = controls[0], last = controls[controls.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        e.preventDefault(); last.focus({ preventScroll: true });
+      } else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        e.preventDefault(); first.focus({ preventScroll: true });
+      }
+    }
   });
 
   // Entry point. The app already ships a per-tab "Help & Technical Reference"
@@ -435,13 +488,19 @@
     var menu = document.querySelector('.orebit-help-menu');
     if (!menu || menu.querySelector('[data-action="obh-docs"]')) return !!menu;
     var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
     b.setAttribute('data-action', 'obh-docs');
-    b.innerHTML = '<span class="icon">📖</span><span class="label"></span>';
+    b.innerHTML = '<span class="icon" aria-hidden="true">📖</span><span class="label"></span>';
     b.querySelector('.label').textContent = S('menu');
     b.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      menu.classList.remove('open', 'show', 'visible');
-      menu.style.display = '';
+      if (typeof menu.__closeMenu === 'function') menu.__closeMenu();
+      else {
+        menu.classList.remove('open', 'show', 'visible');
+        menu.style.display = '';
+        document.querySelector('button.orebit-help-bubble')?.setAttribute('aria-expanded', 'false');
+      }
       open();
     });
     menu.insertBefore(b, menu.firstChild);

@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../..');
+const publicRoot = path.resolve(here, '../..');
+const publicCore = path.join(publicRoot, 'phases/Core.html');
+const isPublic = existsSync(publicCore);
+const root = isPublic ? publicRoot : path.resolve(here, '../../..');
+const corePath = isPublic ? publicCore : path.join(root, 'exe-wrapper/pywebview/phases/Core.html');
 const sample = JSON.parse(readFileSync(path.join(root, 'src/assets/sample/core.json'), 'utf8'));
 const source = JSON.parse(readFileSync(path.join(root, 'src/assets/sample/core-source.json'), 'utf8'));
-const core = readFileSync(path.join(root, 'exe-wrapper/pywebview/phases/Core.html'), 'utf8');
+const core = readFileSync(corePath, 'utf8');
 const workflow = readFileSync(path.join(root, 'src/shared/ui/screening-workflow.js'), 'utf8');
 const en = JSON.parse(readFileSync(path.join(root, 'src/locales/core/en.json'), 'utf8'));
 const id = JSON.parse(readFileSync(path.join(root, 'src/locales/core/id.json'), 'utf8'));

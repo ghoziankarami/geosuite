@@ -149,7 +149,8 @@ def regression_metrics(actual, predicted):
         "mae": sum(abs(e) for e in errors) / n,
         "rmse": (sum(e * e for e in errors) / n) ** 0.5,
         "r2": (sxy * sxy / (sxx * syy)) if sxx > 0 and syy > 0 else 0,
-        "slope": sxy / sxx if sxx > 0 else 0,
+        # Slope of regression: actual on estimate (sxy/syy), matching SPEC 6.1.
+        "slope": sxy / syy if syy > 0 else None,
         "meanAct": ma,
         "meanPred": mp,
         "bias": mp - ma,

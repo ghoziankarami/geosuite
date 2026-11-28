@@ -26,7 +26,14 @@ def run_step(label: str, cmd: list[str], cwd: Path) -> None:
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     res = subprocess.run(
-        cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        cmd,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     )
     dt = int(time.monotonic() - t0)
     if res.returncode == 0:
@@ -48,13 +55,19 @@ def main(argv: list[str]) -> int:
 
     root = Path(__file__).resolve().parents[1]
     py = sys.executable
-    npm_bin = shutil.which("npm.cmd" if sys.platform.startswith("win") else "npm") or "npm"
+    npm_bin = (
+        shutil.which("npm.cmd" if sys.platform.startswith("win") else "npm") or "npm"
+    )
     started = time.monotonic()
 
     run_step("build", [npm_bin, "run", "build"], root)
     run_step("node-tests", [npm_bin, "test"], root)
     if (root / "tests" / "known-answer" / "csv-parser-characterization.py").is_file():
-        run_step("csv-parser-characterization", [py, "tests/known-answer/csv-parser-characterization.py"], root)
+        run_step(
+            "csv-parser-characterization",
+            [py, "tests/known-answer/csv-parser-characterization.py"],
+            root,
+        )
 
     if args.mode == "full":
         servers = []

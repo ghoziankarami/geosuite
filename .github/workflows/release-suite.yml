@@ -74,7 +74,16 @@ jobs:
         run: |
           set -eu
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller pywebview
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            # AUD-05: the release path installs exactly what CI installs, from the
+            # same hash-locked files. Unpinned names let a rebuild differ silently.
+            python -m pip install --require-hashes --only-binary=:all: -r desktop/requirements-windows-build.lock
+            python -m pip install --require-hashes --no-build-isolation --no-cache-dir --only-binary=:all: --no-binary=proxy-tools -r desktop/requirements-windows.lock
+          else
+            # macOS/Linux keeps its own pinned path; the Windows lock is not portable.
+            python -m pip install -r desktop/requirements.txt
+          fi
+          python -m pip check
 
       - name: Build the single artifact
         shell: bash
@@ -121,6 +130,29 @@ jobs:
             python ../verify-single-artifact.py Orebit-GeoSuite.app "$TAG"
           fi
 
+      - name: Preflight exact source, CI and immutability
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          asset="${{ matrix.asset }}"
+          version=$(python -c "import json;print(json.load(open('package.json'))['version'])")
+          source=$(git rev-parse HEAD)
+          tag_commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          ci=$(gh run list --workflow ci.yml --commit "$source" --limit 50 --json conclusion \
+                --jq 'if ([.[] | select(.conclusion == "success")] | length) > 0
+                      and ([.[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length) == 0
+                      then "success" else "missing" end')
+          flag=""
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
+            flag="--asset-exists"
+            echo "refusing to publish: $asset already exists in $TAG; release assets are immutable" >&2
+          fi
+          python scripts/release-preflight.py --tag "$TAG" --version "$version" \
+            --source "$source" --tag-commit "$tag_commit" --main "$main" --ci "$ci" $flag
+
       - name: Attach to the release
         shell: bash
         env:
@@ -130,10 +162,15 @@ jobs:
           cd desktop/dist
           asset="${{ matrix.asset }}"
           ls -l "$asset"
+          cd ../..
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
+            echo "refusing to overwrite $asset: release assets are immutable" >&2
+            exit 1
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$asset" --clobber
+            gh release upload "$TAG" "desktop/dist/$asset"
           else
-            gh release create "$TAG" "$asset" --title "GeoSuite ${TAG#v}" --generate-notes
+            gh release create "$TAG" "desktop/dist/$asset" --title "GeoSuite ${TAG#v}" --generate-notes
           fi
 
       - name: Upload the workflow artifact

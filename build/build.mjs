@@ -20,7 +20,7 @@
 //
 // Usage: node build/build.mjs [Core] [Assay] [Resource]   (default: all three)
 
-import { stripScriptComments } from "./strip-comments.mjs";
+import { stripScriptComments, generatedRanges } from "./strip-comments.mjs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, readdirSync, cpSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -62,13 +62,18 @@ const MARKER_CLOSE = Buffer.from(" */");
 function compactCss(buf) {
   const source = buf.toString("utf8");
   let out = "", quote = "", escaped = false, space = false, newlines = 0;
-  const flushSpace = () => {
+  const flushSpace = (nextCh = "") => {
     if (newlines) {
       out = out.replace(/ +$/, "") + "\n".repeat(newlines);
       newlines = 0;
       space = false;
     } else if (space && out) {
-      out += " ";
+      const prev = out[out.length - 1];
+      // Keep space BEFORE ':' (descendant pseudo-selectors like `.a :is(...)`); drop around `{ } ; ,` and after `:`.
+      if (prev !== "{" && prev !== "}" && prev !== ";" && prev !== ":" && prev !== "," &&
+          nextCh !== "{" && nextCh !== "}" && nextCh !== ";" && nextCh !== ",") {
+        out += " ";
+      }
       space = false;
     }
   };
@@ -83,7 +88,7 @@ function compactCss(buf) {
       const end = source.indexOf("*/", i + 2);
       if (end < 0) throw new Error("unterminated CSS comment");
       if (source[i + 2] === "!") {
-        flushSpace();
+        flushSpace("/");
         out += source.slice(i, end + 2);
       } else {
         space = true;
@@ -91,23 +96,26 @@ function compactCss(buf) {
       }
       i = end + 1;
     } else if (ch === "'" || ch === '"') {
-      flushSpace();
+      flushSpace(ch);
       out += ch; quote = ch; space = false;
     } else if (ch === "\n") newlines++;
     else if (/\s/.test(ch)) space = true;
     else {
-      flushSpace();
+      flushSpace(ch);
       out += ch; space = false;
     }
   }
   if (quote) throw new Error("unterminated CSS string");
-  flushSpace();
-  return Buffer.from(out);
+  flushSpace("");
+  return Buffer.from(out.trim());
 }
 
 if (compactCss(Buffer.from(`/* note */ .x { content: "a  b"; color: red; } /*! license */`)).toString() !==
-    `.x { content: "a  b"; color: red; } /*! license */`)
+    `.x{content:"a  b";color:red;}/*! license */`)
   throw new Error("CSS compaction self-check failed");
+if (compactCss(Buffer.from(`.a :is(.b, .c) { color: red; }`)).toString() !==
+    `.a :is(.b,.c){color:red;}`)
+  throw new Error("CSS compaction descendant pseudo-selector check failed");
 if ((compactCss(Buffer.from(`.a {\n  --accent: #0d9488;\n  color: var(--accent, #0d9488);\n}`)).toString().match(/\n/g) || []).length !== 3)
   throw new Error("CSS compaction changed source line numbers");
 
@@ -188,7 +196,13 @@ function resolveInlineMarkers(buf, phaseName, depth = 0) {
     const assetBytes = readFileSync(assetAbsPath); // Buffer
     chunks.push(buf.subarray(cursor, openAt));
     const resolved = resolveInlineMarkers(assetBytes, phaseName, depth + 1);
-    chunks.push(assetRelPath.endsWith(".css") ? compactCss(resolved) : resolved);
+    if (assetRelPath.endsWith(".css")) {
+      chunks.push(compactCss(resolved));
+    } else if (assetRelPath.endsWith(".json")) {
+      chunks.push(Buffer.from(JSON.stringify(JSON.parse(resolved.toString("utf8")))));
+    } else {
+      chunks.push(resolved);
+    }
     cursor = closeAt + MARKER_CLOSE.length;
   }
   return Buffer.concat(chunks);
@@ -217,18 +231,68 @@ function stampSourceDigest(buf, name) {
     `window.OREBIT_BUILD_ID="${existing}";`, `window.OREBIT_BUILD_ID="${id}";`);
 }
 
+const STYLE_TAG = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi;
+const PROTECTED_HTML = /<(script|style|pre|textarea)\b[\s\S]*?<\/\1>/gi;
+
+function compactInlineStyles(buf, name) {
+  const html = buf.toString("utf8");
+  if (!Buffer.from(html, "utf8").equals(buf)) throw new Error(`${name}: not valid UTF-8, refusing to compact styles`);
+  const generated = generatedRanges(html);
+  const out = html.replace(STYLE_TAG, (whole, open, body, close, offset) => {
+    if (!body.trim() || generated.some(([from, to]) => offset >= from && offset < to)) return whole;
+    const compacted = compactCss(Buffer.from(body, "utf8")).toString("utf8").replace(/\n+/g, "");
+    return open + compacted + close;
+  });
+  return Buffer.from(out, "utf8");
+}
+
+function compactHtmlChunk(chunk) {
+  return chunk
+    .replace(/<!--(?![!\[])[\s\S]*?-->/g, "")
+    .split("\n")
+    .map((line) => line.replace(/^[ \t\r]+|[ \t\r]+$/g, ""))
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
+
+function compactNonGeneratedHtml(buf, name) {
+  const html = buf.toString("utf8");
+  const generated = generatedRanges(html);
+  const protectedRanges = [...generated];
+  for (const m of html.matchAll(PROTECTED_HTML)) {
+    protectedRanges.push([m.index, m.index + m[0].length]);
+  }
+  protectedRanges.sort((a, b) => a[0] - b[0]);
+  // Merge overlapping protected intervals so non-protected slices are scanned once.
+  const merged = [];
+  for (const [s, e] of protectedRanges) {
+    if (!merged.length || s > merged[merged.length - 1][1]) merged.push([s, e]);
+    else if (e > merged[merged.length - 1][1]) merged[merged.length - 1][1] = e;
+  }
+  let out = "", cursor = 0;
+  for (const [s, e] of merged) {
+    if (s > cursor) out += compactHtmlChunk(html.slice(cursor, s));
+    out += html.slice(s, e);
+    cursor = e;
+  }
+  if (cursor < html.length) out += compactHtmlChunk(html.slice(cursor));
+  return Buffer.from(out, "utf8");
+}
+
 for (const name of phases) {
   const srcPath = path.join(SRC_DIR, `${name}.html`);
   const dstPath = path.join(DIST_DIR, `${name}.html`);
   const srcBytes = readFileSync(srcPath); // Buffer, no text decoding
   const outBytes = stampSourceDigest(resolveInlineMarkers(srcBytes, name), name);
-  writeFileSync(dstPath, outBytes); // Buffer, no text encoding
+  const prePatch = compactInlineStyles(compactNonGeneratedHtml(outBytes, name), name);
+  writeFileSync(dstPath, prePatch); // Buffer, no text encoding
   patchToFixedPoint(dstPath, name);
-  // Last step, after the patchers: whole-line developer comments do not ship (build/strip-comments.mjs).
+  // Last step, after the patchers: non-generated <script> blocks are compacted losslessly.
   const stripped = stripScriptComments(readFileSync(dstPath), name);
   writeFileSync(dstPath, stripped.bytes);
   const finalBytes = readFileSync(dstPath);
-  console.log(`  ${name}.html  ${srcBytes.length.toLocaleString("en-US")} bytes (src) -> ${finalBytes.length.toLocaleString("en-US")} bytes (dist, patched; ${stripped.removed.toLocaleString("en-US")} comment lines dropped, ${stripped.saved.toLocaleString("en-US")} bytes saved)`);
+  const totalSaved = (outBytes.length - prePatch.length) + stripped.saved;
+  console.log(`  ${name}.html  ${srcBytes.length.toLocaleString("en-US")} bytes (src) -> ${finalBytes.length.toLocaleString("en-US")} bytes (dist, patched; ${stripped.removed.toLocaleString("en-US")} comments dropped, ${totalSaved.toLocaleString("en-US")} post-inline bytes saved)`);
 }
 
 // The installable-app layer (src/pwa/: manifest, service worker, icons) so that

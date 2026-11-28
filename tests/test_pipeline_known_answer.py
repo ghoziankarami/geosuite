@@ -759,6 +759,231 @@ def test_assay_3d_exports_restored(tmpdir):
     check("DXF: a DOMAIN_ layer names the domain", any(l.startswith("DOMAIN_") for l in dxf))
 
 
+def _metal_tonnes(mass_t, volume_m3, grade, unit):
+    """Contained metal from the metric definition, not from the product."""
+    if unit == "%":
+        return mass_t * grade / 100.0
+    if unit in ("g/t", "ppm"):
+        return mass_t * grade / 1e6
+    if unit == "ppb":
+        return mass_t * grade / 1e9
+    if unit in ("kg/m³", "kg/m3"):
+        return volume_m3 * grade / 1e3
+    if unit in ("g/m³", "g/m3"):
+        return volume_m3 * grade / 1e6
+    raise AssertionError(f"unhandled unit {unit!r}")
+
+
+def _displayed(text, pattern):
+    """First captured number in a display string, or None when the sink lacks it."""
+    import re
+    match = re.search(pattern, text)
+    return float(match.group(1).replace(",", "")) if match else None
+
+
+def _present(text, value):
+    """True when `value` appears in a document printed to at most six decimals."""
+    import re
+    for token in re.findall(r"-?\d[\d,]*(?:\.\d+)?", text):
+        try:
+            printed = float(token.replace(",", ""))
+        except ValueError:
+            continue
+        if abs(printed - value) <= 1e-6 * max(1.0, abs(value)):
+            return True
+    return False
+
+
+def test_one_snapshot_parity(tmpdir):
+    print("─── NUM-01: quick, detailed, audit CSV, PDF and Grade-Tonnage read one snapshot ───")
+    import re
+    import pymupdf
+
+    source = tmpdir / "parity-source.csv"
+    with source.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["hole_id", "x", "y", "z", "from_m", "to_m", "au_gpt", "density"])
+        for hole in range(10):
+            for depth in range(6):
+                index = hole * 6 + depth
+                writer.writerow([f"D{hole + 1}", 1000 + (hole % 5) * 40, 2000 + (hole // 5) * 40, 300,
+                                 depth, depth + 1, round(1.4 + index * 0.13, 3), 2.7])
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-gpu"])
+        page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
+        errors = []
+        page.on("pageerror", lambda event: errors.append(str(event)))
+        page.goto(RESOURCE_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_function("() => window.__i18nBooted === true", timeout=30000)
+        page.evaluate("document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove());"
+                      "applyLanguage('en');window.orebitConfirm=async()=>true")
+        page.evaluate("showTab(2)")
+        page.wait_for_timeout(400)
+        page.locator("#fileInput").set_input_files(str(source))
+        page.wait_for_function("() => DATA.source === 'upload' && DATA.rows.length === 60", timeout=30000)
+        page.evaluate("showTab(1)")
+        page.wait_for_timeout(500)
+
+        summary = page.locator("#resultSummary")
+        if page.locator("#resultSummaryEstimate").is_disabled():
+            page.locator("[data-summary-choose-element]").first.click()
+            choices = page.locator("#setupElement option").evaluate_all(
+                "items=>items.map(o=>o.value).filter(Boolean)")
+            chosen = page.evaluate(
+                "choices=>choices.find(e=>gradeUnitFor(e)==='g/t')||choices[0]", choices)
+            page.locator("#setupElement").select_option(chosen)
+            page.locator('#journeyBar [data-journey-stage="4"]').click()
+            if page.locator("[data-summary-confirm-element]").count():
+                page.locator("[data-summary-confirm-element]").click()
+        page.locator("#resultSummaryEstimate").click()
+        page.wait_for_function(
+            "()=>['ready','partial','empty'].includes(document.getElementById('resultSummary').dataset.state)",
+            timeout=300000)
+        page.wait_for_function("()=>!window.OrebitResourceFlow.active", timeout=120000)
+
+        state = page.evaluate("""() => {
+          const ok=Array.from(estimState.results.ok,v=>Number.isFinite(v)?v:null),vol=blockState.size.reduce((a,b)=>a*b,1);
+          const support=window.__resourceBlockSupport,filled=new Map();
+          if(support?.blocks===blockState.blocks)for(const r of support.snapshot.records)filled.set(r.blockIndex,(filled.get(r.blockIndex)||0)+r.filledVolume);
+          return {ok,vol,density:Array.from(blockState.blocks,(_,i)=>blockState.blockDensities?Number(blockState.blockDensities[i]):Number(blockState.density)),
+            filled:support?.blocks===blockState.blocks?blockState.blocks.map((_,i)=>filled.get(i)||0):null,
+            unit:gradeUnitFor(setupState.element),signature:resourceCalculationSignature(),
+            revision:window.__resourceResultSnapshot?.revision??null,
+            snapshotSignature:window.__resourceResultSnapshot?.calculationSignature??null,
+            estimated:Array.from(estimState.results.ok).filter(v=>Number.isFinite(v)).length,
+            blocks:blockState.blocks.length};
+        }""")
+        check("One accepted snapshot, bound to the current calculation signature",
+              state["revision"] is not None and state["signature"] == state["snapshotSignature"])
+        check(f"Every generated block received an estimate ({state['estimated']}/{state['blocks']})",
+              state["estimated"] > 0 and state["estimated"] == state["blocks"])
+
+        def mass_of(index):
+            volume = state["filled"][index] if state["filled"] else state["vol"]
+            return volume * state["density"][index]
+
+        estimated = [i for i, grade in enumerate(state["ok"]) if grade is not None]
+        tonnes = sum(mass_of(i) for i in estimated)
+        metal = sum(_metal_tonnes(mass_of(i), (state["filled"][i] if state["filled"] else state["vol"]),
+                                  state["ok"][i], state["unit"]) for i in estimated)
+        weight = (lambda i: mass_of(i)) if state["unit"] not in ("kg/m³", "g/m³") else \
+                 (lambda i: state["filled"][i] if state["filled"] else state["vol"])
+        grade = sum(weight(i) * state["ok"][i] for i in estimated) / sum(weight(i) for i in estimated)
+        mt = tonnes / 1e6
+        check("Independent oracle: the weighted mean grade lies inside the estimated grade range",
+              min(state["ok"][i] for i in estimated) <= grade <= max(state["ok"][i] for i in estimated))
+
+        report = page.evaluate("""() => {const r=resourceReportSummary(null,false);
+          return {mt:r.estimated.mt,grade:r.estimated.meanGrade,metal:r.metalTonnes,blocks:r.estimated.blocks,
+            revision:r.resultSnapshot.revision,signature:r.resultSnapshot.calculationSignature};}""")
+        check("The report owner (PDF/CSV source) reports the same accepted revision and signature",
+              report["revision"] == state["revision"] and report["signature"] == state["signature"])
+        check(f"Report owner equals the independent oracle: {report} vs mt={mt}, grade={grade}, metal={metal}",
+              close_enough(report["mt"], mt, rel_tol=1e-9) and close_enough(report["grade"], grade, rel_tol=1e-9)
+              and close_enough(report["metal"], metal, rel_tol=1e-9))
+
+        headline = summary.locator(".result-summary-headline").inner_text()
+        check("The quick dashboard shows a complete result",
+              page.evaluate("document.getElementById('resultSummary').dataset.state") == "ready")
+        # The headline prints three decimals (metal none), so a displayed value is
+        # exact only to half its last digit; compare at that precision, not tighter.
+        shown_mt = _displayed(headline, r"([\d,]+\.?\d*) Mt at")
+        shown_grade = _displayed(headline, r"at ([\d,]+\.?\d*) ")
+        shown_metal = _displayed(headline, r"([\d,.]+) t contained metal")
+        # GEO-02: compare against independently rounded values in their own fields.
+        def states(value, shown):
+            return shown == float(format(value, ".3g"))
+        check(f"Quick headline names the independently computed tonnage ({mt} Mt): {headline!r}", states(mt, shown_mt))
+        check(f"Quick headline names the independently computed grade ({grade}): {headline!r}", states(grade, shown_grade))
+        check(f"Quick headline names the independently computed contained metal ({metal} t): {headline!r}", states(metal, shown_metal))
+
+        page.evaluate("showTab(10)")
+        page.wait_for_timeout(700)
+        page.evaluate("""() => {const setv=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v};
+          setv('gtMin',0);setv('gtMax',10);setv('gtSteps',11);
+          const cb=document.getElementById('gtClass');if(cb)cb.checked=false;}""")
+        page.evaluate("computeGT()")
+        page.wait_for_timeout(700)
+        gt = page.evaluate("""() => ({cutoffs:Array.from(_gtCurveSnapshot.cutoffs),tons:Array.from(_gtCurveSnapshot.tons),
+          grades:Array.from(_gtCurveSnapshot.meanG),counts:Array.from(_gtCurveSnapshot.blockCounts),
+          revision:_gtCurveSnapshot.resultRevision,signature:_gtCurveSnapshot.calculationSignature})""")
+        check("The Grade-Tonnage curve records the same accepted revision and signature",
+              gt["revision"] == state["revision"] and gt["signature"] == state["signature"])
+        gt_ok = True
+        for point, cut in enumerate(gt["cutoffs"]):
+            above = [i for i in estimated if state["ok"][i] >= cut]
+            expected_mt = sum(mass_of(i) for i in above) / 1e6
+            expected_grade = (sum(weight(i) * state["ok"][i] for i in above) / sum(weight(i) for i in above)) if above else None
+            grade_ok = (gt["grades"][point] is None) if expected_grade is None else \
+                (gt["grades"][point] is not None and close_enough(gt["grades"][point], expected_grade, rel_tol=1e-9, abs_tol=1e-12))
+            if gt["counts"][point] != len(above) or not close_enough(gt["tons"][point], expected_mt, rel_tol=1e-9, abs_tol=1e-12) or not grade_ok:
+                gt_ok = False
+                print(f"    GT cutoff {cut}: app={gt['counts'][point]}/{gt['tons'][point]}/{gt['grades'][point]} "
+                      f"expected={len(above)}/{expected_mt}/{expected_grade}")
+        check("Every Grade-Tonnage point equals the independent recomputation over the same snapshot", gt_ok)
+        check("Cutoff 0 on the curve is the same population and tonnage as the summary",
+              close_enough(gt["tons"][0], mt, rel_tol=1e-9, abs_tol=1e-12) and gt["counts"][0] == len(estimated))
+
+        with page.expect_download(timeout=120000) as download:
+            page.evaluate("exportBlockCSV('audit')")
+        audit_path = tmpdir / "parity-audit.csv"
+        download.value.save_as(str(audit_path))
+        audit_text = audit_path.read_text(encoding="utf-8-sig")
+        totals = re.search(r"# Quantity totals: supported=(\S+) Mt; estimated=(\S+) Mt; selected=(\S+) Mt; "
+                           r"selected metal=(\S+) t", audit_text)
+        check("The downloaded audit CSV names the same accepted revision",
+              totals is not None and f"# Accepted result revision: {state['revision']}" in audit_text)
+        if totals:
+            csv_mt, csv_metal = float(totals.group(3)), float(totals.group(4))
+            check(f"Audit CSV totals equal the independent oracle: {csv_mt} Mt / {csv_metal} t vs {mt} Mt / {metal} t",
+                  close_enough(csv_mt, mt, rel_tol=1e-9) and close_enough(csv_metal, metal, rel_tol=1e-9))
+        else:
+            check("Audit CSV carries a quantity-totals line", False)
+
+        page.evaluate("showTab(1)")
+        page.wait_for_timeout(600)
+        with page.expect_download(timeout=180000) as download:
+            page.locator('button[data-action-role="export"]').first.click()
+        pdf_path = tmpdir / "parity-report.pdf"
+        download.value.save_as(str(pdf_path))
+        dismiss = page.locator("#orebit-support-moment .support-dismiss-btn")
+        if dismiss.count():
+            dismiss.click()
+        with pymupdf.open(pdf_path) as pdf:
+            pdf_text = " ".join(page.get_text() for page in pdf)
+        # The PDF prints each quantity at display precision (243,000 t; 0.243 Mt; 6.18 g/t; 1.5 t).
+        # Compare against the same rounding of the independent oracle, never a looser number.
+        check(f"The exported PDF prints the same tonnage, grade and metal from the snapshot "
+              f"({tonnes} t / {grade} / {metal} t)",
+              _present(pdf_text, round(tonnes)) and _present(pdf_text, round(mt, 3))
+              and _present(pdf_text, round(grade, 2)) and _present(pdf_text, round(metal, 1)))
+
+        page.evaluate("window.OrebitJourney && window.OrebitJourney.setMode('detailed')")
+        page.wait_for_timeout(400)
+        page.evaluate("showTab(10)")
+        page.wait_for_timeout(800)
+        insight = page.locator(".panel.active .workflow-insight p").first.inner_text()
+        insight_mt = _displayed(insight, r"([\d,]+\.?\d*) Mt")
+        insight_metal = _displayed(insight, r"([\d,]+) t contained metal")
+        check(f"Detailed mode states the same tonnage as quick mode ({mt} Mt): {insight!r}",
+              insight_mt is not None and abs(insight_mt - mt) <= 5e-4)
+        check(f"Detailed mode states the same contained metal ({metal} t): {insight!r}",
+              insight_metal is not None and abs(insight_metal - metal) <= 0.51)
+        page.evaluate("window.OrebitJourney && window.OrebitJourney.setMode('quick')")
+        page.wait_for_timeout(400)
+        page.evaluate("showTab(1)")
+        page.wait_for_timeout(500)
+        after = page.evaluate("({revision:window.__resourceResultSnapshot?.revision??null,"
+                              "signature:resourceCalculationSignature()})")
+        check("Reading quick, detailed, CSV, PDF and Grade-Tonnage changed no revision or signature",
+              after["revision"] == state["revision"] and after["signature"] == state["signature"])
+        check("Returning from detailed mode to quick mode shows the identical headline",
+              summary.locator(".result-summary-headline").inner_text() == headline)
+        check(f"No page error while reading the one snapshot: {errors}", not errors)
+        browser.close()
+
+
 def main():
     import tempfile
     from pathlib import Path
@@ -1025,6 +1250,7 @@ def main():
     test_auto_domain_host_k1(tmpdir)
     test_safe_render_reports_failures()
     test_assay_3d_exports_restored(tmpdir)
+    test_one_snapshot_parity(tmpdir)
 
     print("\n" + "=" * 50)
     print(f"  PIPELINE KNOWN-ANSWER: {PASSED} passed, {FAILED} failed")

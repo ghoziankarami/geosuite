@@ -103,9 +103,9 @@ def native_master(browser, base, folder):
         nav(page, 2)
         page.locator("#fileInput").set_input_files(str(source))
         page.wait_for_function("(n)=>DATA.rows.length===n&&currentTab===3", arg=N, timeout=60000)
-        nav(page, 11)
+        nav(page, 13)
         with page.expect_download(timeout=60000) as result:
-            page.locator('#tab11 button[onclick="exportMasterForEstimation()"]:visible').click()
+            page.locator('#tab13 button[onclick="exportMasterForEstimation()"]:visible').click()
         master = folder / "native-assay-master.csv"
         result.value.save_as(str(master))
         text = master.read_text()
@@ -222,6 +222,142 @@ def main():
                 check(repeated["replaced"] and repeated["rows"] == repeated["oldRows"] == N, "repeat upload replaces the prior large dataset without truncating the full population")
                 nav(page, 5)
                 check(repeated["blocks"] is None and not repeated["estimate"] and page.locator("#bmGenBtn").is_visible() and not page.evaluate("__largeExtentFailures") and not page.audit_errors, "repeat large upload releases stale grid/results and revisiting Block Model stays clean")
+                # PERF-02 regressions: full-population preview, exact k-d tree collar spacing, and non-blocking Compute All overlay yield.
+                nav(page, 2)
+                preview_text = page.locator("#tab2 #dataPreview").inner_text()
+                check("150,000" in preview_text and "5000" in preview_text and "5.5" in preview_text, "data preview reports exact 150k composites, 5000 holes and 5.5 mean")
+                page.evaluate("""() => {
+                  window.__origHypot = Math.hypot;
+                  window._setupNnHypotCalls = 0;
+                  Math.hypot = function(...xs) {
+                    if (++window._setupNnHypotCalls > 500000) throw new Error('Setup NN hypot budget exceeded');
+                    return window.__origHypot.apply(this, xs);
+                  };
+                  setupState.declusterCell = null;
+                }""")
+                nav(page, 3)
+                setup_check = page.evaluate("""() => {
+                  Math.hypot = window.__origHypot;
+                  const brute = (pts) => {
+                    if (pts.length < 2) return 100;
+                    let s = 0, c = 0;
+                    for (const p of pts) {
+                      let nd = Infinity;
+                      for (const q of pts) {
+                        if (p === q) continue;
+                        const d = Math.hypot(p.x - q.x, p.y - q.y);
+                        if (d < nd) nd = d;
+                      }
+                      if (Number.isFinite(nd)) { s += nd; c++; }
+                    }
+                    return c > 0 ? s / c : 100;
+                  };
+                  const cases = [
+                    Array.from({length: 100}, (_, i) => ({x: (i % 10) * 45.3, y: Math.floor(i / 10) * 51.9})),
+                    Array.from({length: 80}, () => ({x: 12.5, y: -34.5})),
+                    Array.from({length: 120}, (_, i) => ({x: 10, y: i * 3.7})),
+                    Array.from({length: 150}, (_, i) => ({x: Math.sin(i * 12.9898) * 1000, y: Math.cos(i * 78.233) * 1000})),
+                  ];
+                  const nnExact = cases.every(pts => Math.abs(_meanCollarNNSpacing(pts) - brute(pts)) === 0);
+                  return {
+                    calls: window._setupNnHypotCalls,
+                    declusterCell: setupState.declusterCell,
+                    nnExact,
+                    text: document.getElementById('setupContent')?.textContent || ''
+                  };
+                }""")
+                check(setup_check["calls"] < 500000 and setup_check["nnExact"] and setup_check["declusterCell"] == 45 and "5000" in setup_check["text"] and "45.3 m" in setup_check["text"],
+                      "Setup collar spacing uses bounded exact k-d tree (5000 holes, 45.3 m exact spacing): " + str({k: v for k, v in setup_check.items() if k != "text"}))
+                # PERF-03 regression: betweenHoleStats uses exact 3D k-d tree with zero brute-force drift.
+                bh_check = page.evaluate("""() => {
+                  const brute = (pts, holeIdx) => {
+                    const n = pts.length;
+                    if (n < 2) return { medNN: 0, p90NN: 0, maxNN: 0 };
+                    const stride = Math.max(1, Math.floor(n / 300));
+                    const probe = [];
+                    for (let i = 0; i < n; i += stride) probe.push(i);
+                    const nnDist = [];
+                    for (const pi of probe) {
+                      const a = pts[pi];
+                      let best = Infinity;
+                      for (let j = 0; j < n; j++) {
+                        if (j === pi) continue;
+                        if (holeIdx >= 0 && a.rid !== undefined && pts[j].rid !== undefined && a.rid === pts[j].rid) continue;
+                        const dx = a.x - pts[j].x, dy = a.y - pts[j].y, dz = a.z - pts[j].z;
+                        const d2 = dx * dx + dy * dy + dz * dz;
+                        if (d2 < best) best = d2;
+                      }
+                      if (best < Infinity) nnDist.push(Math.sqrt(best));
+                    }
+                    nnDist.sort((a, b) => a - b);
+                    return {
+                      medNN: nnDist[Math.floor(nnDist.length / 2)] || 0,
+                      p90NN: nnDist[Math.floor(nnDist.length * 0.9)] || 0,
+                      maxNN: nnDist[nnDist.length - 1] || 0
+                    };
+                  };
+                  const pts = Array.from({length: 420}, (_, i) => ({
+                    x: Math.sin(i * 12.9898) * 500,
+                    y: Math.cos(i * 78.233) * 500,
+                    z: -(i % 15) * 3.5,
+                    rid: 'H' + Math.floor(i / 14)
+                  }));
+                  const sameHole = Array.from({length: 300}, (_, i) => ({ x: i * 10, y: 0, z: -i, rid: 'ONLY1' }));
+                  const got = betweenHoleStats(pts, 0);
+                  const exp = brute(pts, 0);
+                  const gotSame = betweenHoleStats(sameHole, 0);
+                  const exactParity = got.medNN === exp.medNN && got.p90NN === exp.p90NN && got.maxNN === exp.maxNN &&
+                                      gotSame.medNN === 0 && gotSame.p90NN === 0 && gotSame.maxNN === 0;
+                  const s150 = getSamples();
+                  const bh150 = betweenHoleStats(s150, colIdx('hole_id'));
+                  const nanPts = Array.from({length: 300}, (_, i) => ({
+                    x: i === 17 ? NaN : Math.sin(i * 12.9898) * 500,
+                    y: i === 111 ? Infinity : Math.cos(i * 78.233) * 500,
+                    z: -(i % 15) * 3.5,
+                    rid: 'H' + Math.floor(i / 14)
+                  }));
+                  const gotNan = betweenHoleStats(nanPts, 0);
+                  const expNan = brute(nanPts, 0);
+                  const nanParity = gotNan.medNN === expNan.medNN && gotNan.p90NN === expNan.p90NN && gotNan.maxNN === expNan.maxNN;
+                  const fp0 = _resourceDatasetFingerprint();
+                  const orig0 = DATA.rows[0][1], orig1 = DATA.rows[1][1];
+                  DATA.rows[0][1] = 888;
+                  const fpMut0 = _resourceDatasetFingerprint();
+                  DATA.rows[1][1] = 999;
+                  const fpMut1 = _resourceDatasetFingerprint();
+                  DATA.rows[0][1] = orig0;
+                  DATA.rows[1][1] = orig1;
+                  const fpRestored = _resourceDatasetFingerprint();
+                  const fpMutationOk = fp0 && fpMut0 !== fp0 && fpMut1 !== fpMut0 && fpRestored === fp0;
+                  return { exactParity, nanParity, fpMutationOk, bh150 };
+                }""")
+                check(bh_check["exactParity"] and bh_check["nanParity"] and bh_check["fpMutationOk"] and abs(bh_check["bh150"]["medNN"] - 45.3) < 1e-6,
+                      "betweenHoleStats 3D k-d tree (incl. NaN >=256 fallback) & _resourceDatasetFingerprint in-place cell mutations match brute-force/main exactly: " + str(bh_check))
+                nav(page, 1)
+                page.evaluate("""() => {
+                  window.__setupRanYet = false;
+                  window.__overlayPaintedBeforeSetup = false;
+                  const origSetup = window.renderSetupTab;
+                  window.__origRenderSetupTab = origSetup;
+                  window.renderSetupTab = function() {
+                    window.__setupRanYet = true;
+                    return origSetup.apply(this, arguments);
+                  };
+                  document.getElementById('btnComputeAll').addEventListener('click', () => {
+                    setTimeout(() => {
+                      window.__overlayPaintedBeforeSetup = !!document.getElementById('computeOverlayCancel') && !window.__setupRanYet;
+                    }, 0);
+                  }, { capture: true, once: true });
+                }""")
+                page.locator("#btnComputeAll").click()
+                page.wait_for_function("()=>!!document.getElementById('computeOverlayCancel')", timeout=30000)
+                page.locator("#computeOverlayCancel").click()
+                page.wait_for_function("()=>window.__resourceEstimateAttempt?.status==='cancelled'", timeout=90000)
+                yield_ok = page.evaluate("""() => {
+                  window.renderSetupTab = window.__origRenderSetupTab;
+                  return window.__overlayPaintedBeforeSetup && window.__largeExtentRaw === JSON.stringify(DATA.rows);
+                }""")
+                check(yield_ok, "Compute All renders #computeOverlayCancel and yields to the event loop before Setup, and cancel preserves all 150k raw rows")
                 context.close()
                 complete = True
             finally:

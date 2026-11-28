@@ -154,7 +154,9 @@
   function exportState() { return clone(active); }
   async function importFile(file) {
     if (!file || file.size > 4 * 1024 * 1024) throw Error('EDA_REFERENCE_TOO_LARGE');
-    const record = JSON.parse(await file.text());
+    const text = await file.text();
+    if (new TextEncoder().encode(text).length > 4 * 1024 * 1024) throw Error('EDA_REFERENCE_TOO_LARGE');
+    const record = JSON.parse(text);
     return receive(record);
   }
 

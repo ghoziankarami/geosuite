@@ -13,6 +13,10 @@
 
   const RAIL_KEY = 'orebit.rail.collapsed';
   try {{ if (localStorage.getItem(RAIL_KEY) === '1') document.documentElement.classList.add('orebit-rail-collapsed'); }} catch (e) {{}}
+  const _mcpBridge = (window.__OREBIT_MCP_BRIDGE__ && typeof window.__OREBIT_MCP_BRIDGE__.bridgeId === 'string')
+    ? window.__OREBIT_MCP_BRIDGE__ : null;
+  try {{ delete window.__OREBIT_MCP_BRIDGE__; }} catch (e) {{}}
+  function isDesktopRuntime() {{ return !!(window.__OREBIT_RT__ || window.__OREBIT_DESKTOP__); }}
 
   const PHASE_PILL = window.__OREBIT_RT__ ? 'Desktop Edition' : 'Web';
   const LABEL_EN = {label_en!r};
@@ -25,26 +29,16 @@
   const QS_CTA_EN = {qs_cta_en!r};
   const QS_CTA_ID = {qs_cta_id!r};
 
-  function orebitIssueUrl(kind) {{
-    var meta = document.querySelector('meta[name="product-version"]');
-    var version = meta ? meta.getAttribute('content') : 'unknown';
-    var build = window.OREBIT_BUILD_ID || 'unknown';
-    var wrong = kind === 'numbers';
-    var title = '[' + LABEL_EN + '] ' + (wrong ? 'Wrong number: ' : 'Bug: ');
-    var body = 'Module: ' + LABEL_EN + '\nVersion: ' + version +
-      '\nBuild ID: ' + build + '\n\nSteps to reproduce:\n\nExpected:\n\nActual:\n';
-    return 'https://github.com/ghoziankarami/geosuite/issues/new?template=' +
-      (wrong ? 'wrong-numbers.md' : 'bug-report.md') +
-      '&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
-  }}
-
   const STRINGS = {{
     en: {{
-      'nav.tour': 'Tour', 'nav.glossary': 'Glossary', 'nav.help': 'Help',
+      'nav.tour': 'Tour', 'nav.glossary': 'Glossary', 'nav.help': 'Help', 'nav.profile': 'Project & profile',
+      'nav.ai': 'AI', 'nav.aiTitle': 'AI Chat & Connect Claude',
       'nav.theme': 'Theme', 'nav.lang': 'Language', 'nav.visit': 'orebit.id ↗', 'nav.analysis': 'Analysis', 'nav.results': 'Results', 'nav.workflow': 'Steps', 'nav.advanced': 'Advanced', 'nav.close': 'Close navigation',
       'phase.label': LABEL_EN,
       'help.tour': 'Take the tour', 'help.glossary': 'Browse glossary',
       'help.help': 'Help & FAQ', 'help.theme': 'Toggle theme',
+      'help.contactUs': 'Contact us',
+      'shell.offlineBanner': 'Working offline — local calculations still work. Map and update checks are paused.',
       'lang.picker.title': 'Choose your language',
       'lang.picker.subtitle': 'You can change this anytime in the navbar.',
       'lang.picker.aria': 'Language picker',
@@ -151,11 +145,14 @@
       'welcome.cta': 'Start Tour →'
     }},
     id: {{
-      'nav.tour': 'Tour', 'nav.glossary': 'Glosarium', 'nav.help': 'Bantuan',
+      'nav.tour': 'Tour', 'nav.glossary': 'Glosarium', 'nav.help': 'Bantuan', 'nav.profile': 'Proyek & profil',
+      'nav.ai': 'AI', 'nav.aiTitle': 'Obrolan AI & Konek Claude',
       'nav.theme': 'Tema', 'nav.lang': 'Bahasa', 'nav.visit': 'orebit.id ↗', 'nav.analysis': 'Analisis', 'nav.results': 'Hasil', 'nav.workflow': 'Alur', 'nav.advanced': 'Lanjutan', 'nav.close': 'Tutup navigasi',
       'phase.label': LABEL_ID,
       'help.tour': 'Ikuti tour', 'help.glossary': 'Buka glosarium',
       'help.help': 'Bantuan & FAQ', 'help.theme': 'Ganti tema',
+      'help.contactUs': 'Hubungi kami',
+      'shell.offlineBanner': 'Mode offline — perhitungan lokal tetap jalan. Peta dan cek pembaruan dijeda.',
       'lang.picker.title': 'Pilih bahasa Anda',
       'lang.picker.subtitle': 'Bisa diubah kapan saja dari navbar.',
       'lang.picker.aria': 'Pemilih bahasa',
@@ -280,6 +277,8 @@
   }}
 
   function applyI18n() {{
+    const activeLang = typeof window.__lang === 'function' ? window.__lang() : (document.documentElement.getAttribute('lang') || currentLang);
+    if (STRINGS[activeLang]) currentLang = activeLang;
     document.querySelectorAll('[data-orebit-i18n]').forEach(el => {{
       const key = el.getAttribute('data-orebit-i18n');
       el.textContent = t(key);
@@ -287,6 +286,10 @@
     document.querySelectorAll('[data-orebit-i18n-title]').forEach(el => {{
       const key = el.getAttribute('data-orebit-i18n-title');
       el.setAttribute('title', t(key));
+    }});
+    document.querySelectorAll('[data-orebit-i18n-aria]').forEach(el => {{
+      const key = el.getAttribute('data-orebit-i18n-aria');
+      el.setAttribute('aria-label', t(key));
     }});
     const railToggle = document.querySelector('.orebit-rail-toggle');
     if (railToggle && railToggle.__sync) railToggle.__sync();
@@ -297,6 +300,12 @@
     if (h1) {{
       const txtNode = Array.from(h1.childNodes).find(n => n.nodeType === 3);
       if (txtNode) txtNode.textContent = t('phase.label') + ' ';
+    }}
+    if (typeof window.__orebitRefreshProfileMenu === 'function') {{
+      try {{ window.__orebitRefreshProfileMenu(); }} catch (e) {{}}
+    }}
+    if (window.OrebitChat && typeof window.OrebitChat.refreshI18n === 'function') {{
+      try {{ window.OrebitChat.refreshI18n(); }} catch (e) {{}}
     }}
   }}
 
@@ -359,6 +368,13 @@
         '<button class="lang-picker-skip" data-pick="skip">' + t('lang.picker.skip') + '</button>' +
       '</div>';
     document.body.appendChild(overlay);
+    if (typeof openModalDialog === 'function') {{
+      openModalDialog(overlay.querySelector('.lang-picker'), {{
+        overlay: overlay,
+        label: t('lang.picker.aria'),
+        close: function () {{ localStorage.setItem(PICKER_SHOWN_KEY, '1'); overlay.remove(); }}
+      }});
+    }}
     overlay.addEventListener('click', (e) => {{
       const pick = e.target.closest('[data-pick]');
       if (!pick) return;
@@ -429,6 +445,20 @@
 
     // ── Breadcrumb: reflect the active tab name beside the pill ──
     injectBreadcrumb(header);
+
+    // ── Pointer click on brand / crumb returns cleanly to Dashboard without changing Tab order ──
+    var brandEl = header.querySelector('.brand');
+    if (brandEl && !brandEl.dataset.orebitDashBound) {{
+      brandEl.dataset.orebitDashBound = '1';
+      brandEl.addEventListener('click', function(e) {{
+        if (e.target.closest('button, a, input, select, #journeyMode')) return;
+        if (typeof window.__resourceQuickView !== 'undefined') window.__resourceQuickView = 'result';
+        if (typeof window.showTab === 'function') window.showTab(1);
+        if (typeof window.renderResultSummary === 'function' && typeof window.safeRender === 'function') {{
+          window.safeRender('result summary', window.renderResultSummary);
+        }}
+      }});
+    }}
 
     // Section labels are now defined directly in each app's template.html nav
     // (single source of truth, 4 clean groups). The old addTabSections() injector
@@ -560,110 +590,396 @@
           .catch(function () {{}});
       }} catch (e) {{}}
     }})();
+    var projectSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+    function makeProjectIcon() {{
+      var ns = 'http://www.w3.org/2000/svg', el = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+      el.setAttribute('viewBox', '0 0 24 24'); el.setAttribute('width', '18'); el.setAttribute('height', '18');
+      el.setAttribute('fill', 'none'); el.setAttribute('stroke', 'currentColor'); el.setAttribute('stroke-width', '1.8');
+      el.setAttribute('stroke-linecap', 'round'); el.setAttribute('stroke-linejoin', 'round'); el.setAttribute('aria-hidden', 'true');
+      p.setAttribute('d', 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z');
+      el.appendChild(p);
+      return el;
+    }}
     av.type = 'button';
+    av.id = 'orebitProfileBtn';
     av.className = 'orebit-avatar';
-    av.setAttribute('aria-label', 'Profile & project');
-    av.title = prof.name + ' · ' + LABEL_EN;
-    av.textContent = initials;
+    av.setAttribute('data-orebit-i18n-aria', 'nav.profile');
+    av.setAttribute('aria-label', t('nav.profile'));
+    av.setAttribute('aria-haspopup', 'menu');
+    av.setAttribute('aria-expanded', 'false');
+    av.setAttribute('aria-controls', 'orebitProfileMenu');
+    av.title = (prof.custom ? prof.name : (document.documentElement.lang === 'id' ? 'Proyek lokal' : 'Local project')) + ' · ' + LABEL_EN;
+    // The app has no accounts; use a clean project icon unless custom user initials exist.
+    if (prof.custom) av.textContent = initials;
+    else av.replaceChildren(makeProjectIcon());
+
+    const aiBtn = document.createElement('button');
+    aiBtn.type = 'button';
+    aiBtn.id = 'orebitAiHeaderBtn';
+    aiBtn.className = 'orebit-ai-header-btn';
+    aiBtn.setAttribute('data-orebit-i18n-aria', 'nav.aiTitle');
+    aiBtn.setAttribute('data-orebit-i18n-title', 'nav.aiTitle');
+    aiBtn.setAttribute('aria-label', t('nav.aiTitle'));
+    aiBtn.title = t('nav.aiTitle');
+    const aiLbl = document.createElement('span');
+    aiLbl.className = 'orebit-ai-lbl';
+    aiLbl.setAttribute('data-orebit-i18n', 'nav.ai');
+    aiLbl.textContent = t('nav.ai');
+    const aiDot = document.createElement('span');
+    aiDot.className = 'orebit-ai-dot';
+    aiDot.setAttribute('aria-hidden', 'true');
+    aiBtn.append(aiLbl, aiDot);
+    toolbar.appendChild(aiBtn);
     toolbar.appendChild(av);
 
     const backdrop = document.createElement('div');
     backdrop.className = 'orebit-profile-backdrop';
     const menu = document.createElement('div');
+    menu.id = 'orebitProfileMenu';
     menu.className = 'orebit-profile-menu';
     menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-orebit-i18n-aria', 'nav.profile');
+    menu.setAttribute('aria-label', t('nav.profile'));
     document.body.appendChild(backdrop);
     document.body.appendChild(menu);
 
-    function close() {{ menu.classList.remove('open'); backdrop.classList.remove('open'); }}
-    function render() {{
+    let mcpState = {{ enabled: false, url: null, token: null, busy: false, error: '', copied: '' }};
+    let profileView = 'menu';
+    let menuOpener = av;
+
+    function syncAiHeaderBtn() {{
+      var chatOn = !!(window.OrebitChat && typeof window.OrebitChat.isActive === 'function' && window.OrebitChat.isActive());
+      aiBtn.classList.toggle('is-active', !!(mcpState.enabled || chatOn));
+    }}
+    window.__orebitSyncAiHeaderBtn = syncAiHeaderBtn;
+    syncAiHeaderBtn();
+
+    function mcpTr(key, enFb, idFb) {{
+      if (typeof window.__t === 'function') {{
+        var v = window.__t('mcp.' + key);
+        if (v && v !== 'mcp.' + key) return v;
+      }}
+      var lang = typeof window.__lang === 'function' ? window.__lang() : (document.documentElement.lang || currentLang);
+      return lang === 'id' ? (idFb || enFb) : enFb;
+    }}
+
+    async function mcpCall(action) {{
+      if (!_mcpBridge || !_mcpBridge.bridgeId) {{
+        var api = window.pywebview && window.pywebview.api;
+        var fnMap = {{ status: 'mcp_status', enable: 'mcp_enable', disable: 'mcp_disable', rotate: 'mcp_rotate_token' }};
+        if (api && typeof api[fnMap[action]] === 'function') return await api[fnMap[action]]();
+        throw new Error(mcpTr('error', 'Could not update local MCP server.', 'Gagal memperbarui server MCP lokal.'));
+      }}
+      var res = await fetch('/__mcp/control', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json', 'X-Orebit-Bridge': _mcpBridge.bridgeId }},
+        body: JSON.stringify({{ action: action }})
+      }});
+      if (!res.ok) throw new Error(mcpTr('error', 'Could not update local MCP server.', 'Gagal memperbarui server MCP lokal.'));
+      return await res.json();
+    }}
+
+    function syncMcpState(data) {{
+      mcpState.enabled = !!(data && data.enabled);
+      mcpState.url = (data && data.url) || null;
+      mcpState.token = (data && data.token) || null;
+      mcpState.error = (data && data.error) || '';
+      if (mcpState.enabled) startMcpBridge(); else stopMcpBridge();
+      syncAiHeaderBtn();
+    }}
+
+    function close(restoreFocus) {{
+      var wasOpen = menu.classList.contains('open');
+      profileView = 'menu';
+      menu.classList.remove('open'); backdrop.classList.remove('open'); av.setAttribute('aria-expanded', 'false');
+      if (wasOpen && restoreFocus && menuOpener && menuOpener.isConnected) menuOpener.focus({{ preventScroll: true }});
+      menuOpener = av;
+    }}
+    function render(focusTarget) {{
+      profileView = 'menu';
       var st = getProjectStats();
-      var L = (document.documentElement.lang === 'id')
-        ? {{ project:'Project aktif', openProject:'Buka project', importBundle:'Import bundle', exportBundle:'Export bundle', theme:'Ganti tema', edit:'Edit profil', save:'Simpan', cancel:'Batal', name:'Nama', company:'Perusahaan', role:'Peran' }}
-        : {{ project:'Active project', openProject:'Open project', importBundle:'Import bundle', exportBundle:'Export bundle', theme:'Toggle theme', edit:'Edit profile', save:'Save', cancel:'Cancel', name:'Name', company:'Company', role:'Role' }};
+      var isId = (document.documentElement.lang === 'id');
+      var L = isId
+        ? {{ projectGroup:'Proyek', displayGroup:'Tampilan & alat', aboutGroup:'Tentang', localTitle:'Proyek lokal', localSub:'Tanpa akun · hanya di perangkat ini', openProject:'Buka project', importBundle:'Import bundle', exportBundle:'Export bundle', theme:'Ganti tema', edit:'Edit profil', save:'Simpan', cancel:'Batal', name:'Nama', company:'Perusahaan', role:'Peran' }}
+        : {{ projectGroup:'Project', displayGroup:'Display & tools', aboutGroup:'About', localTitle:'Local project', localSub:'No account · stored on this device', openProject:'Open project', importBundle:'Import bundle', exportBundle:'Export bundle', theme:'Toggle theme', edit:'Edit profile', save:'Save', cancel:'Cancel', name:'Name', company:'Company', role:'Role' }};
+      var headBadge = prof.custom ? esc(initials) : projectSvg;
+      var headTitle = prof.custom ? esc(prof.name) : esc(L.localTitle);
+      var headSub = prof.custom ? (esc(prof.role) + (prof.company ? ' · ' + esc(prof.company) : '')) : esc(L.localSub);
       menu.innerHTML =
         '<div class="orebit-profile-head">'
-          + '<div class="pa">' + initials + '</div>'
-          + '<div style="flex:1;min-width:0;"><div class="pn">' + esc(prof.name) + '</div><div class="pr">' + esc(prof.role) + (prof.company ? ' · ' + esc(prof.company) : '') + '</div></div>'
-          + '<button class="orebit-profile-edit" data-act="edit" title="' + esc(L.edit) + '" aria-label="' + esc(L.edit) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>'
+          + '<div class="pa" aria-hidden="true">' + headBadge + '</div>'
+          + '<div style="flex:1;min-width:0;"><div class="pn">' + headTitle + '</div><div class="pr">' + headSub + '</div></div>'
+          + '<button type="button" role="menuitem" class="orebit-profile-edit" data-act="edit" title="' + esc(L.edit) + '" aria-label="' + esc(L.edit) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>'
         + '</div>'
-        + '<div class="orebit-profile-sec">'
-          + '<div class="lbl">' + esc(L.project) + '</div>'
+        + '<div class="orebit-profile-sec" data-profile-group="project">'
+          + '<div class="lbl">' + esc(L.projectGroup) + '</div>'
           + '<div class="orebit-profile-row"><span class="k">' + esc(st.nameLabel) + '</span><span class="v">' + esc(st.projectName) + '</span></div>'
           + '<div class="orebit-profile-row"><span class="k">' + esc(st.rowsLabel) + '</span><span class="v num">' + st.rows + '</span></div>'
           + '<div class="orebit-profile-row"><span class="k">' + esc(st.stageLabel) + '</span><span class="v">' + PHASE_PILL + '</span></div>'
+          + '<button type="button" role="menuitem" class="orebit-profile-act" data-act="open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>' + esc(L.openProject) + '</span></button>'
+          + '<button type="button" role="menuitem" class="orebit-profile-act" data-act="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>' + esc(L.importBundle) + '</span></button>'
+          + '<button type="button" role="menuitem" class="orebit-profile-act" data-act="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>' + esc(L.exportBundle) + '</span></button>'
         + '</div>'
-        // Voluntary support CTA, shown in both the web and the Desktop profile
-        // menu. User-initiated, never a paywall.
-        + (function(){{
-          var isId = document.documentElement.lang === 'id';
-          var supportLbl = isId ? 'Dukung Orebit' : 'Support Orebit';
-          // One compact voluntary link (no card): support is never a paywall and never crowds the menu.
-          return '<div class="orebit-profile-upgrade" style="margin:4px 12px;padding:0;text-align:left;">'
-            + '<a href="{SUPPORT_URL}" target="_blank" rel="noopener" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#087e82;color:#fff;font-size:12px;font-weight:600;text-decoration:none;">💚 ' + supportLbl + '</a>'
-            + '</div>';
-        }})()
-        + '<div class="orebit-profile-sec" style="padding:6px 0;">'
-          + '<button class="orebit-profile-act" data-act="open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>' + esc(L.openProject) + '</span></button>'
-          + '<button class="orebit-profile-act" data-act="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>' + esc(L.importBundle) + '</span></button>'
-          + '<button class="orebit-profile-act" data-act="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>' + esc(L.exportBundle) + '</span></button>'
-          + '<button class="orebit-profile-act" data-act="theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>' + esc(L.theme) + '</span></button>'
+        + '<div class="orebit-profile-sec" data-profile-group="display" style="padding:6px 0;border-top:1px solid var(--border,#e2e8f0);">'
+          + '<div class="lbl">' + esc(L.displayGroup) + '</div>'
+          + '<button type="button" role="menuitem" class="orebit-profile-act" data-act="theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>' + esc(L.theme) + '</span></button>'
         + '</div>'
-        + '<div class="orebit-profile-sec" style="padding:2px 0;border-top:1px solid #e2e8f0;margin-top:2px;">'
-          + '<div style="padding:8px 16px 2px;font-size:11px;color:#94a3b8;"><span style="font-weight:600;color:#0d9488;">GeoSuite</span> ' + (VERSION.indexOf('v') === 0 ? VERSION : 'v' + VERSION)
+        + '<div class="orebit-profile-sec" data-profile-group="about" style="padding:2px 0;border-top:1px solid var(--border,#e2e8f0);margin-top:2px;">'
+          + '<div class="lbl">' + esc(L.aboutGroup) + '</div>'
+          + '<div style="padding:4px 16px 2px;font-size:11px;color:var(--fg-mute,#94a3b8);"><span style="font-weight:600;color:var(--accent,#0d9488);">GeoSuite</span> ' + (VERSION.indexOf('v') === 0 ? VERSION : 'v' + VERSION)
             + (window.__orebitLatest
-                ? ' <span style="color:#0d9488;font-weight:600;">&#9679; ' + esc(window.__orebitLatest)
-                  + (document.documentElement.lang === 'id' ? ' tersedia' : ' available') + '</span>'
+                ? ' <span style="color:var(--accent,#0d9488);font-weight:600;">&#9679; ' + esc(window.__orebitLatest)
+                  + (isId ? ' tersedia' : ' available') + '</span>'
                 : '')
             + '</div>'
-          // Both of these were hardcoded English and stayed English in ID
-          // mode, sitting directly above "Kirim Masukan" which does switch --
-          // reported from a screenshot 2026-09-04. i18n-coverage.py never saw
-          // them because it walks tabs, not opened menus.
-          + '<a href="{GITHUB_RELEASES_URL}" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span>⟳ ' + (document.documentElement.lang === 'id' ? 'Cek Pembaruan' : 'Check for Updates') + '</span></a>'
-          // Documentation intentionally NOT repeated here (removed 2026-09-04):
-          // the header already carries a Documentation link to the same URL,
-          // and the help bubble opens the embedded manual. Three doors to one
-          // room is what made this menu feel crowded.
-           // About Orebit: the app's links live here once; reporting a problem is in the Help menu.
-           + '<a href="https://orebit.id" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span>↗ orebit.id</span></a>'
-           + '<a href="https://github.com/ghoziankarami/geosuite" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span>⌘ ' + (document.documentElement.lang === 'id' ? 'Kode Sumber (GPL-3.0)' : 'Source Code (GPL-3.0)') + '</span></a>'
-           + '<a href="https://www.instagram.com/orebit.id" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span>◎ Instagram</span></a>'
-           + '<a href="https://www.linkedin.com/company/orebit-id" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span>in LinkedIn</span></a>'
-           + '<div style="padding:4px 16px 8px;font-size:11px;color:#64748b;">' + (document.documentElement.lang === 'id' ? 'Mengutamakan privasi: data diproses hanya di perangkat Anda.' : 'Privacy-first: data is processed only on your device.') + '</div>'
+          + '<a role="menuitem" href="{GITHUB_RELEASES_URL}" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">⟳</span> ' + (isId ? 'Cek Pembaruan' : 'Check for Updates') + '</span></a>'
+          + '<a role="menuitem" href="https://orebit.id" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">↗</span> orebit.id</span></a>'
+          + '<a role="menuitem" href="https://github.com/ghoziankarami/geosuite" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">⌘</span> ' + (isId ? 'Kode Sumber (GPL-3.0)' : 'Source Code (GPL-3.0)') + '</span></a>'
+          + '<div class="orebit-profile-upgrade" style="margin:6px 12px 4px;padding:0;text-align:left;"><a role="menuitem" href="{SUPPORT_URL}" target="_blank" rel="noopener" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#087e82;color:#fff;font-size:12px;font-weight:600;text-decoration:none;"><span aria-hidden="true">💚</span> ' + (isId ? 'Dukung Orebit' : 'Support Orebit') + '</a></div>'
+          + '<div style="padding:4px 16px 8px;font-size:11px;color:var(--fg-mute,#64748b);">' + (isId ? 'Mengutamakan privasi: data diproses hanya di perangkat Anda.' : 'Privacy-first: data is processed only on your device.') + '</div>'
         + '</div>';
+      var actSecs = menu.querySelectorAll('.orebit-profile-sec');
+      var chatSec = actSecs[1];
+      if (chatSec) {{
+        var chatActive = !!(window.OrebitChat && typeof window.OrebitChat.isActive === 'function' && window.OrebitChat.isActive());
+        var chatBtn = document.createElement('button');
+        chatBtn.type = 'button';
+        chatBtn.id = 'orebitChatMenuBtn';
+        chatBtn.className = 'orebit-profile-act';
+        chatBtn.setAttribute('role', 'menuitem');
+        chatBtn.setAttribute('data-act', 'ai-chat');
+        var chatLbl = document.createElement('span');
+        chatLbl.textContent = mcpTr('chatMenu', 'AI Chat', 'Obrolan AI');
+        if (typeof window.__t === 'function') {{
+          var ct = window.__t('chat.menuItem');
+          if (ct && ct !== 'chat.menuItem') chatLbl.textContent = ct;
+        }}
+        var chatBadge = document.createElement('span');
+        chatBadge.className = 'orebit-mcp-badge orebit-chat-badge' + (chatActive ? ' on' : '');
+        chatBadge.textContent = chatActive ? mcpTr('statusOn', 'Active', 'Aktif') : mcpTr('statusOff', 'Off', 'Mati');
+        chatBtn.append(chatLbl, chatBadge);
+        chatSec.appendChild(chatBtn);
+      }}
+      if (isDesktopRuntime()) {{
+        var acts = menu.querySelectorAll('.orebit-profile-sec');
+        var actSec = acts[1];
+        if (actSec) {{
+          var mcpBtn = document.createElement('button');
+          mcpBtn.type = 'button';
+          mcpBtn.id = 'orebitMcpMenuBtn';
+          mcpBtn.className = 'orebit-profile-act';
+          mcpBtn.setAttribute('role', 'menuitem');
+          mcpBtn.setAttribute('data-act', 'mcp');
+          var lblSpan = document.createElement('span');
+          lblSpan.textContent = mcpTr('menuItem', 'Local MCP server', 'Server MCP lokal');
+          var badge = document.createElement('span');
+          badge.className = 'orebit-mcp-badge' + (mcpState.enabled ? ' on' : '');
+          badge.textContent = mcpState.enabled ? mcpTr('statusOn', 'Active', 'Aktif') : mcpTr('statusOff', 'Off', 'Mati');
+          mcpBtn.append(lblSpan, badge);
+          actSec.appendChild(mcpBtn);
+        }}
+      }}
       menu.querySelectorAll('.orebit-profile-act, .orebit-profile-edit').forEach(function(b) {{
         b.addEventListener('click', function() {{
           var a = b.getAttribute('data-act');
           if (a === 'edit') {{ renderEdit(L); return; }}
-          close();
+          if (a === 'mcp') {{
+            renderMcp();
+            mcpCall('status').then(function(d) {{ syncMcpState(d); if (profileView === 'mcp') renderMcp(); }}).catch(function() {{}});
+            return;
+          }}
+          if (a === 'ai-chat') {{
+            close(false);
+            if (window.OrebitChat && typeof window.OrebitChat.open === 'function') window.OrebitChat.open(av);
+            return;
+          }}
+          close(false);
           if (a === 'theme' && typeof toggleTheme === 'function') toggleTheme();
-          else if (a === 'open') {{ if (typeof openProjectManager === 'function') openProjectManager(); else if (typeof openProject === 'function') openProject(); }}
-          else if (a === 'import') {{ if (typeof importBundle === 'function') importBundle(); else if (typeof openProjectManager === 'function') openProjectManager(); }}
+          else if (a === 'open') {{ if (typeof openProjectManager === 'function') openProjectManager(av); else if (typeof openProject === 'function') openProject(); }}
+          else if (a === 'import') {{ if (typeof importBundle === 'function') importBundle(); else if (typeof openProjectManager === 'function') openProjectManager(av); }}
           else if (a === 'export') {{ if (typeof exportBundle === 'function') exportBundle(); else if (typeof exportProject === 'function') exportProject(); }}
         }});
       }});
+      if (focusTarget === 'first') menu.querySelector('[role="menuitem"]')?.focus({{ preventScroll: true }});
+      else if (focusTarget === 'last') {{ var items = menu.querySelectorAll('[role="menuitem"]'); items[items.length - 1]?.focus({{ preventScroll: true }}); }}
+      else if (focusTarget === 'edit') menu.querySelector('.orebit-profile-edit')?.focus({{ preventScroll: true }});
+    }}
+    function renderMcp() {{
+      if (!isDesktopRuntime()) {{ render(); return; }}
+      profileView = 'mcp';
+      var sec = document.createElement('div');
+      sec.className = 'orebit-profile-sec orebit-mcp-panel';
+      var head = document.createElement('div');
+      head.className = 'orebit-mcp-head';
+      var backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'orebit-mcp-back';
+      backBtn.textContent = '← ' + mcpTr('back', 'Back', 'Kembali');
+      backBtn.addEventListener('click', function() {{ render('first'); }});
+      var titleEl = document.createElement('strong');
+      titleEl.style.fontSize = '13px';
+      titleEl.textContent = mcpTr('title', 'Local MCP Server', 'Server MCP Lokal');
+      var badge = document.createElement('span');
+      badge.id = 'orebitMcpStatus';
+      badge.className = 'orebit-mcp-badge' + (mcpState.enabled ? ' on' : '');
+      badge.textContent = mcpState.enabled ? mcpTr('statusOn', 'Active', 'Aktif') : mcpTr('statusOff', 'Off', 'Mati');
+      head.append(backBtn, titleEl, badge);
+      sec.appendChild(head);
+
+      var toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.id = 'orebitMcpToggle';
+      toggleBtn.className = 'orebit-mcp-toggle' + (mcpState.enabled ? ' on' : '');
+      toggleBtn.disabled = mcpState.busy;
+      toggleBtn.textContent = mcpState.enabled
+        ? mcpTr('disable', 'Disable MCP server', 'Nonaktifkan server MCP')
+        : mcpTr('enable', 'Enable MCP server', 'Aktifkan server MCP');
+      toggleBtn.addEventListener('click', async function() {{
+        mcpState.busy = true; mcpState.error = ''; mcpState.copied = ''; renderMcp();
+        try {{
+          var res = await mcpCall(mcpState.enabled ? 'disable' : 'enable');
+          syncMcpState(res);
+        }} catch (e) {{
+          mcpState.error = (e && e.message) || mcpTr('error', 'Could not update local MCP server.', 'Gagal memperbarui server MCP lokal.');
+        }}
+        mcpState.busy = false;
+        if (profileView === 'mcp') renderMcp();
+      }});
+      sec.appendChild(toggleBtn);
+
+      if (mcpState.enabled && mcpState.url) {{
+        var copyText = function(val, tag) {{
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {{
+            navigator.clipboard.writeText(val).catch(function() {{}});
+          }}
+          mcpState.copied = tag;
+          if (profileView === 'mcp') renderMcp();
+        }};
+        var mkField = function(id, labelText, value, tag, withRotate) {{
+          var wrap = document.createElement('div');
+          wrap.className = 'orebit-mcp-field';
+          var lbl = document.createElement('label');
+          lbl.setAttribute('for', id);
+          lbl.textContent = labelText;
+          var row = document.createElement('div');
+          row.className = 'orebit-mcp-row';
+          var inp = document.createElement('input');
+          inp.id = id; inp.type = 'text'; inp.readOnly = true; inp.value = value || '';
+          var copyBtn = document.createElement('button');
+          copyBtn.type = 'button'; copyBtn.className = 'orebit-mcp-btn';
+          copyBtn.setAttribute('data-mcp-copy', tag);
+          copyBtn.textContent = mcpState.copied === tag ? mcpTr('copied', 'Copied', 'Tersalin') : mcpTr('copy', 'Copy', 'Salin');
+          copyBtn.addEventListener('click', function() {{ copyText(inp.value, tag); }});
+          row.append(inp, copyBtn);
+          wrap.append(lbl, row);
+          if (withRotate) {{
+            var rotBtn = document.createElement('button');
+            rotBtn.type = 'button'; rotBtn.id = 'orebitMcpRotate'; rotBtn.className = 'orebit-mcp-btn';
+            rotBtn.disabled = mcpState.busy;
+            rotBtn.textContent = mcpTr('rotate', 'Rotate token', 'Putar token');
+            rotBtn.addEventListener('click', async function() {{
+              mcpState.busy = true; mcpState.error = ''; mcpState.copied = ''; renderMcp();
+              try {{ syncMcpState(await mcpCall('rotate')); }}
+              catch (e) {{ mcpState.error = (e && e.message) || mcpTr('error', 'Could not update local MCP server.', 'Gagal memperbarui server MCP lokal.'); }}
+              mcpState.busy = false;
+              if (profileView === 'mcp') renderMcp();
+            }});
+            wrap.appendChild(rotBtn);
+          }}
+          return wrap;
+        }};
+        sec.appendChild(mkField('orebitMcpUrl', mcpTr('urlLabel', 'Endpoint (127.0.0.1 only)', 'Endpoint (hanya 127.0.0.1)'), mcpState.url, 'url', false));
+        sec.appendChild(mkField('orebitMcpToken', mcpTr('tokenLabel', 'One-time Bearer token', 'Token Bearer sekali pakai'), mcpState.token || '', 'token', true));
+        if (mcpState.token) {{
+          var toolCount = (window.OrebitCommands && typeof window.OrebitCommands.list === 'function')
+            ? window.OrebitCommands.list().length : 0;
+          var readyEl = document.createElement('p');
+          readyEl.id = 'orebitMcpToolsReady';
+          readyEl.className = 'orebit-mcp-tools-ready';
+          readyEl.textContent = mcpTr(
+            'toolsReady',
+            '{{count}} GeoSuite tools ready · 1. Copy command/JSON 2. Paste in Claude 3. Ask Claude',
+            '{{count}} alat GeoSuite siap · 1. Salin perintah/JSON 2. Tempel di Claude 3. Tanya Claude'
+          ).replace('{{count}}', String(toolCount));
+          sec.appendChild(readyEl);
+
+          var connectWrap = document.createElement('div');
+          connectWrap.className = 'orebit-mcp-connect-acts';
+          var cliCmd = 'claude mcp add --transport http orebit-geosuite ' + mcpState.url + ' --header "Authorization: Bearer ' + mcpState.token + '"';
+          var jsonCfg = JSON.stringify({{ mcpServers: {{ 'orebit-geosuite': {{ url: mcpState.url, headers: {{ Authorization: 'Bearer ' + mcpState.token }} }} }} }});
+          var mkCopyAction = function(id, tag, key, enLabel, idLabel, val) {{
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = id;
+            btn.className = 'orebit-mcp-btn';
+            btn.textContent = mcpState.copied === tag ? mcpTr('copied', 'Copied', 'Tersalin') : mcpTr(key, enLabel, idLabel);
+            btn.addEventListener('click', function() {{ copyText(val, tag); }});
+            return btn;
+          }};
+          connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeCode', 'claude-code', 'copyClaudeCode', 'Copy Claude Code CLI', 'Salin CLI Claude Code', cliCmd));
+          connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeJson', 'claude-json', 'copyClaudeJson', 'Copy Claude Desktop JSON', 'Salin JSON Claude Desktop', jsonCfg));
+          sec.appendChild(connectWrap);
+        }}
+      }}
+
+      if (mcpState.error) {{
+        var errEl = document.createElement('p');
+        errEl.className = 'orebit-mcp-err';
+        errEl.textContent = mcpState.error;
+        sec.appendChild(errEl);
+      }}
+      var hint = document.createElement('p');
+      hint.className = 'orebit-mcp-hint';
+      hint.textContent = mcpState.enabled
+        ? mcpTr('onHint', 'Loopback only. Actions that change data or expose raw rows still wait for your in-app confirmation.', 'Hanya loopback. Aksi yang mengubah data atau membuka baris mentah tetap menunggu konfirmasi di aplikasi.')
+        : mcpTr('offHint', 'Off by default. Lets local desktop AI clients on this machine list and run OrebitCommands.', 'Mati secara default. Klien AI desktop lokal di perangkat ini dapat melihat dan menjalankan OrebitCommands.');
+      sec.appendChild(hint);
+      var chatSwitchBtn = document.createElement('button');
+      chatSwitchBtn.type = 'button';
+      chatSwitchBtn.id = 'orebitMcpOpenChatBtn';
+      chatSwitchBtn.className = 'orebit-mcp-btn';
+      chatSwitchBtn.textContent = mcpTr('openChat', 'Open AI Chat', 'Buka Obrolan AI');
+      chatSwitchBtn.addEventListener('click', function() {{
+        close(false);
+        if (window.OrebitChat && typeof window.OrebitChat.open === 'function') window.OrebitChat.open(aiBtn);
+      }});
+      sec.appendChild(chatSwitchBtn);
+      menu.replaceChildren(sec);
+      var focusId = mcpState.copied === 'claude-code' ? 'orebitMcpCopyClaudeCode'
+        : mcpState.copied === 'claude-json' ? 'orebitMcpCopyClaudeJson' : null;
+      var focusNode = focusId ? sec.querySelector('#' + focusId) : null;
+      (focusNode || toggleBtn).focus({{ preventScroll: true }});
+    }}
+    window.__orebitRefreshProfileMenu = function() {{
+      syncAiHeaderBtn();
+      if (!menu.classList.contains('open')) return;
+      if (profileView === 'mcp') renderMcp();
+      else if (profileView === 'menu') render();
+    }};
+    if (isDesktopRuntime() && _mcpBridge && _mcpBridge.bridgeId) {{
+      mcpCall('status').then(function(d) {{ syncMcpState(d); }}).catch(function() {{}});
     }}
     function renderEdit(L) {{
+      profileView = 'edit';
       var p = getOrebitProfile();
       menu.innerHTML =
-        '<div class="orebit-profile-head"><div class="pa">' + (p.initials || 'GK') + '</div>'
+        '<div class="orebit-profile-head"><div class="pa" aria-hidden="true">' + (p.custom ? esc(p.initials) : projectSvg) + '</div>'
           + '<div><div class="pn">' + esc(L.edit) + '</div><div class="pr">Local · Privacy-first</div></div></div>'
         + '<div class="orebit-profile-sec orebit-edit-form">'
-          + '<label class="orebit-edit-lbl">' + esc(L.name) + '</label>'
+          + '<label class="orebit-edit-lbl" for="opfName">' + esc(L.name) + '</label>'
           + '<input class="orebit-edit-inp" id="opfName" type="text" maxlength="40" value="' + esc(p.name) + '">'
-          + '<label class="orebit-edit-lbl">' + esc(L.company) + '</label>'
+          + '<label class="orebit-edit-lbl" for="opfCompany">' + esc(L.company) + '</label>'
           + '<input class="orebit-edit-inp" id="opfCompany" type="text" maxlength="50" value="' + esc(p.company || '') + '">'
-          + '<label class="orebit-edit-lbl">' + esc(L.role) + '</label>'
+          + '<label class="orebit-edit-lbl" for="opfRole">' + esc(L.role) + '</label>'
           + '<input class="orebit-edit-inp" id="opfRole" type="text" maxlength="40" value="' + esc(p.role) + '">'
           + '<div class="orebit-edit-btns">'
-            + '<button class="orebit-edit-cancel" data-edit="cancel">' + esc(L.cancel) + '</button>'
-            + '<button class="orebit-edit-save" data-edit="save">' + esc(L.save) + '</button>'
+            + '<button type="button" class="orebit-edit-cancel" data-edit="cancel">' + esc(L.cancel) + '</button>'
+            + '<button type="button" class="orebit-edit-save" data-edit="save">' + esc(L.save) + '</button>'
           + '</div>'
         + '</div>';
       var nameInp = menu.querySelector('#opfName');
       if (nameInp) nameInp.focus();
-      menu.querySelector('[data-edit="cancel"]').addEventListener('click', function() {{ render(); }});
+      menu.querySelector('[data-edit="cancel"]').addEventListener('click', function() {{ render('edit'); }});
       menu.querySelector('[data-edit="save"]').addEventListener('click', function() {{
         var nm = (menu.querySelector('#opfName').value || '').trim() || 'Geologist';
         var co = (menu.querySelector('#opfCompany').value || '').trim();
@@ -672,27 +988,59 @@
         try {{ localStorage.setItem('orebit_profile', JSON.stringify({{ name:nm, company:co, role:rl, initials:ini }})); }} catch(e) {{}}
         prof = getOrebitProfile(); initials = prof.initials;
         av.textContent = initials; av.title = prof.name + ' · ' + LABEL_EN;
-        render();
+        render('edit');
       }});
     }}
+    function positionProfileMenu(anchor) {{
+      var r = anchor.getBoundingClientRect();
+      var mw = menu.offsetWidth || Math.min(300, innerWidth - 24);
+      menu.style.top = Math.min(r.bottom + 6, Math.max(8, innerHeight - 140)) + 'px';
+      menu.style.right = Math.max(8, Math.min(innerWidth - r.right, innerWidth - mw - 8)) + 'px';
+      menu.style.maxHeight = Math.max(140, innerHeight - r.bottom - 16) + 'px';
+    }}
+    function openProfile(focusWhich) {{
+      menuOpener = av;
+      render(focusWhich);
+      menu.classList.add('open'); backdrop.classList.add('open'); av.setAttribute('aria-expanded', 'true');
+      positionProfileMenu(av);
+      if (focusWhich === 'first') menu.querySelector('[role="menuitem"]')?.focus({{ preventScroll: true }});
+      else if (focusWhich === 'last') {{ var items = menu.querySelectorAll('[role="menuitem"]'); items[items.length - 1]?.focus({{ preventScroll: true }}); }}
+    }}
+    aiBtn.addEventListener('click', function(e) {{
+      e.stopPropagation();
+      if (isDesktopRuntime()) {{
+        if (menu.classList.contains('open') && profileView === 'mcp') {{ close(true); return; }}
+        menuOpener = aiBtn;
+        renderMcp();
+        menu.classList.add('open'); backdrop.classList.add('open'); av.setAttribute('aria-expanded', 'true');
+        positionProfileMenu(aiBtn);
+        mcpCall('status').then(function(d) {{ syncMcpState(d); if (profileView === 'mcp') renderMcp(); }}).catch(function() {{}});
+        return;
+      }}
+      close(false);
+      if (window.OrebitChat && typeof window.OrebitChat.open === 'function') window.OrebitChat.open(aiBtn);
+    }});
     av.addEventListener('click', function(e) {{
       e.stopPropagation();
-      if (menu.classList.contains('open')) {{ close(); return; }}
-      render();
-      menu.classList.add('open'); backdrop.classList.add('open');
+      if (menu.classList.contains('open')) {{ close(false); return; }}
+      openProfile('first');
     }});
-    backdrop.addEventListener('click', close);
-    document.addEventListener('keydown', function(e) {{ if (e.key === 'Escape') close(); }});
+    backdrop.addEventListener('click', function() {{ close(false); }});
+    _bindMenuKeyboard(av, menu, function() {{ return menu.classList.contains('open'); }}, function(open, restore) {{
+      if (open) openProfile(restore === 'last' ? 'last' : 'first');
+      else close(!!restore);
+    }});
   }}
 
   function getOrebitProfile() {{
     var name = 'Geologist', role = 'Local user · Privacy-first', initials = 'GK', company = '';
+    var custom = false;
     try {{
       var raw = localStorage.getItem('orebit_profile');
-      if (raw) {{ var p = JSON.parse(raw); name = p.name || name; role = p.role || role; company = p.company || '';
+      if (raw) {{ var p = JSON.parse(raw); custom = true; name = p.name || name; role = p.role || role; company = p.company || '';
         initials = (p.initials || (name.split(/\s+/).map(function(w){{return w[0];}}).join('').slice(0,2)) || 'GK').toUpperCase(); }}
     }} catch(e) {{}}
-    return {{ name: name, role: role, initials: initials, company: company }};
+    return {{ name: name, role: role, initials: initials, company: company, custom: custom }};
   }}
 
   function getProjectStats() {{
@@ -862,16 +1210,57 @@
     rail.prepend(btn);
   }}
 
-  function helpLinksHtml() {{
-    return (
-      '<div class="divider" role="separator"></div>' +
-      '<div class="orebit-help-links-label" data-orebit-i18n="help.links">' + t('help.links') + '</div>' +
-      '<a data-action="link" href="https://orebit.id" target="_blank" rel="noopener"><span class="icon">↗</span><span class="label">orebit.id</span></a>' +
-      '<a data-action="link" href="https://github.com/ghoziankarami/geosuite" target="_blank" rel="noopener"><span class="icon">⌘</span><span class="label" data-orebit-i18n="help.source">' + t('help.source') + '</span></a>' +
-      '<a data-action="link" href="https://www.instagram.com/orebit.id" target="_blank" rel="noopener"><span class="icon">◎</span><span class="label">Instagram</span></a>' +
-      '<a data-action="link" href="https://www.linkedin.com/company/orebit-id" target="_blank" rel="noopener"><span class="icon">in</span><span class="label">LinkedIn</span></a>' +
-      '<a data-action="link" href="{SUPPORT_URL}" target="_blank" rel="noopener"><span class="icon">💚</span><span class="label" data-orebit-i18n="help.support">' + t('help.support') + '</span></a>' +
-      '<p class="orebit-help-privacy" data-orebit-i18n="help.privacy">' + t('help.privacy') + '</p>');
+  function _bindMenuKeyboard(trigger, menu, isOpen, setOpen) {{
+    function items() {{
+      return Array.from(menu.querySelectorAll('[role="menuitem"]')).filter(function(el) {{
+        return el.isConnected && !el.disabled && el.getClientRects().length > 0;
+      }});
+    }}
+    trigger.addEventListener('keydown', function(e) {{
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
+        e.preventDefault(); e.stopPropagation();
+        if (!isOpen()) setOpen(true, e.key === 'ArrowUp' ? 'last' : 'first');
+        else {{
+          var list = items();
+          (e.key === 'ArrowUp' ? list[list.length - 1] : list[0])?.focus({{ preventScroll: true }});
+        }}
+      }}
+    }});
+    menu.addEventListener('keydown', function(e) {{
+      if (!isOpen()) return;
+      if (e.key === 'Escape') {{
+        e.preventDefault(); e.stopPropagation();
+        setOpen(false, true);
+        return;
+      }}
+      if (e.key === 'Tab') {{
+        if (!menu.querySelector('.orebit-mcp-panel, .orebit-edit-form')) setOpen(false, false);
+        return;
+      }}
+      if (e.target.matches('input,textarea,select')) return;
+      var list = items();
+      if (!list.length) return;
+      var idx = list.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {{
+        e.preventDefault();
+        list[(idx + 1) % list.length].focus({{ preventScroll: true }});
+      }} else if (e.key === 'ArrowUp') {{
+        e.preventDefault();
+        list[(idx <= 0 ? list.length - 1 : idx - 1)].focus({{ preventScroll: true }});
+      }} else if (e.key === 'Home') {{
+        e.preventDefault();
+        list[0].focus({{ preventScroll: true }});
+      }} else if (e.key === 'End') {{
+        e.preventDefault();
+        list[list.length - 1].focus({{ preventScroll: true }});
+      }}
+    }});
+    document.addEventListener('keydown', function(e) {{
+      if (e.key === 'Escape' && isOpen()) {{
+        e.preventDefault(); e.stopPropagation();
+        setOpen(false, true);
+      }}
+    }});
   }}
 
   /* ─── Floating Help bubble ─── */
@@ -887,6 +1276,7 @@
     // while ignoring prose that merely mentions the control.
     if (document.querySelector('button.orebit-help-bubble')) return;
     const btn = document.createElement('button');
+    btn.id = 'orebitHelpBtn';
     btn.className = 'orebit-help-bubble';
     btn.type = 'button';
     btn.setAttribute('aria-label', t('help.bubble.title'));
@@ -897,82 +1287,96 @@
     const toolbar = document.querySelector('header.orebit-header .toolbar');
     if (toolbar) {{
       btn.classList.add('orebit-help-header');
-      btn.setAttribute('aria-haspopup', 'true');
+      btn.setAttribute('aria-haspopup', 'menu');
       btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-controls', 'orebitHelpMenu');
       btn.innerHTML = '<svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg> <span data-orebit-i18n="nav.help">' + t('nav.help') + '</span>';
     }}
 
     const menu = document.createElement('div');
+    menu.id = 'orebitHelpMenu';
     menu.className = 'orebit-help-menu';
-    // Help-only menu: task help, nothing else. Trimmed 2026-09-04 after a
-    // duplication audit found the same functions reachable from three
-    // different surfaces at once (verified in code, not eyeballed):
-    //   - Toggle theme: header button + this menu + the profile menu.
-    //     Theme is a preference, not help; its one home is the profile menu.
-    // Glossary is back here (2026-09-04, same day, corrected): it was first
-    // removed on the theory that the header's magnifier button was the
-    // better, more discoverable home for it -- but that button's own label
-    // ("Search · Ctrl+K" behind a magnifier icon) promised a data search and
-    // opened a terminology list instead, so the button was removed, not
-    // relabelled. Leaving glossary out of BOTH surfaces would have made it
-    // reachable only via Ctrl+K, which nobody discovers unless they already
-    // know it exists. This menu is where someone actually looking for
-    // terminology help would think to check.
-    // Left in place: tour, Help & FAQ, and help_panel.js's own "search
-    // documentation" entry, which opens the embedded manual -- a different
-    // surface from the Help & FAQ overlay, not a duplicate of it.
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-orebit-i18n-aria', 'nav.help');
+    menu.setAttribute('aria-label', t('nav.help'));
     menu.innerHTML =
-      '<button data-action="tour">' +
-        '<span class="icon"></span><span class="label" data-orebit-i18n="help.tour">Take the tour</span>' +
+      '<button type="button" role="menuitem" data-action="tour">' +
+        '<span class="icon" aria-hidden="true"></span><span class="label" data-orebit-i18n="help.tour">Take the tour</span>' +
       '</button>' +
-      '<button data-action="glossary">' +
-        '<span class="icon"></span><span class="label" data-orebit-i18n="help.glossary">Browse glossary</span>' +
+      '<button type="button" role="menuitem" data-action="glossary">' +
+        '<span class="icon" aria-hidden="true"></span><span class="label" data-orebit-i18n="help.glossary">Browse glossary</span>' +
       '</button>' +
-      '<button data-action="help">' +
-        '<span class="icon"></span><span class="label" data-orebit-i18n="help.help">Help & FAQ</span>' +
+      '<button type="button" role="menuitem" data-action="help">' +
+        '<span class="icon" aria-hidden="true"></span><span class="label" data-orebit-i18n="help.help">Help & FAQ</span>' +
       '</button>' +
-      '<a data-action="report-bug" href="' + esc(orebitIssueUrl('bug')) + '" target="_blank" rel="noopener">' +
-        '<span class="icon">🐛</span><span class="label">' + (document.documentElement.lang === 'id' ? 'Laporkan Bug' : 'Report Bug') + '</span></a>' +
-      '<a data-action="report-numbers" href="' + esc(orebitIssueUrl('numbers')) + '" target="_blank" rel="noopener">' +
-        '<span class="icon">∑</span><span class="label">' + (document.documentElement.lang === 'id' ? 'Laporkan Angka Salah' : 'Report Wrong Number') + '</span></a>';
-    // Orebit links, source and support are "about the app", not help: their one desktop home is the profile menu
-    // (phones keep them in the drawer below).
+      '<a role="menuitem" data-action="contact-us" href="mailto:contact@orebit.id?subject=Orebit%20GeoSuite">' +
+        '<span class="icon" aria-hidden="true">✉</span><span class="label" data-orebit-i18n="help.contactUs">' + t('help.contactUs') + '</span></a>';
+    // Orebit links, source and support are "about the app", not help: their one desktop home is the profile menu.
 
     document.body.appendChild(menu);
     if (toolbar) toolbar.insertBefore(btn, toolbar.querySelector('#lang-switch')); else document.body.appendChild(btn);
-    const setOpen = (open) => {{
+    const setOpen = (open, focusOrRestore) => {{
+      const wasOpen = menu.classList.contains('open');
+      menu.classList.toggle('open', open);
       if (open && toolbar) {{
         const r = btn.getBoundingClientRect();
-        menu.style.top = (r.bottom + 8) + 'px';
-        menu.style.right = Math.max(8, innerWidth - r.right) + 'px';
+        const mw = menu.offsetWidth || Math.min(280, innerWidth - 24);
+        menu.style.top = Math.min(r.bottom + 8, Math.max(8, innerHeight - 140)) + 'px';
+        menu.style.right = Math.max(8, Math.min(innerWidth - r.right, innerWidth - mw - 8)) + 'px';
+        menu.style.left = 'auto';
         menu.style.bottom = 'auto';
-        menu.style.maxHeight = (innerHeight - r.bottom - 24) + 'px';
+        menu.style.maxHeight = Math.max(140, innerHeight - r.bottom - 16) + 'px';
       }}
-      menu.classList.toggle('open', open);
       if (toolbar) btn.setAttribute('aria-expanded', String(open));
+      if (open) {{
+        var items = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter(function(el) {{ return el.getClientRects().length > 0; }});
+        (focusOrRestore === 'last' ? items[items.length - 1] : items[0])?.focus({{ preventScroll: true }});
+      }} else if (wasOpen && focusOrRestore && btn.isConnected) {{
+        btn.focus({{ preventScroll: true }});
+      }}
     }};
+    menu.__closeMenu = () => setOpen(false, false);
 
     btn.addEventListener('click', (e) => {{
       e.stopPropagation();
-      setOpen(!menu.classList.contains('open'));
+      setOpen(!menu.classList.contains('open'), 'first');
     }});
 
     document.addEventListener('click', (e) => {{
-      if (!menu.contains(e.target) && !btn.contains(e.target)) setOpen(false);
+      if (!menu.contains(e.target) && !btn.contains(e.target)) setOpen(false, false);
     }});
+
+    _bindMenuKeyboard(btn, menu, () => menu.classList.contains('open'), setOpen);
 
     menu.addEventListener('click', (e) => {{
       const action = e.target.closest('[data-action]');
       if (!action) return;
       const a = action.getAttribute('data-action');
-      setOpen(false);
+      setOpen(false, false);
       try {{
-        if (a === 'tour' && typeof window.startTour === 'function') {{ window.startTour(); }}
+        if (a === 'tour' && typeof window.startTour === 'function') {{ window.startTour({{ fromActive: true }}); }}
         else if (a === 'glossary' && typeof window.openGlossary === 'function') {{ window.openGlossary(); }}
         else if (a === 'help' && typeof window.openHelp === 'function') {{ window.openHelp(); }}
         else if (a === 'theme' && typeof window.toggleTheme === 'function') {{ window.toggleTheme(); }}
       }} catch (err) {{ console.warn('[orebit-v194] help action:', err); }}
     }});
+  }}
+
+  function injectOfflineBanner() {{
+    if (document.getElementById('offlineBanner')) return;
+    const banner = document.createElement('div');
+    banner.id = 'offlineBanner';
+    banner.className = 'orebit-offline-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    banner.innerHTML = '<span class="offline-dot" aria-hidden="true"></span><span data-orebit-i18n="shell.offlineBanner">' + t('shell.offlineBanner') + '</span>';
+    const sync = () => {{ banner.hidden = navigator.onLine !== false; }};
+    sync();
+    const anchor = document.getElementById('dataSourceBar') || document.querySelector('header.orebit-header');
+    if (anchor && anchor.parentNode) anchor.insertAdjacentElement('afterend', banner);
+    else document.body.prepend(banner);
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
   }}
 
   /* ─── Quick Start card ─── */
@@ -1060,21 +1464,70 @@
       if(opener?.isConnected) opener.focus({{preventScroll:true}});
     }}
     function renderDrawer(key) {{
-      var group=inventory().find(g=>g.key===key); if(!group) return;
+      var groups=inventory();
+      var group=groups.find(g=>g.key===key); if(!group) return;
       drawerKey=key; drawer.replaceChildren();
       var heading=document.createElement('div'); heading.className='drawer-heading';
       var title=document.createElement('strong');title.id='mobileDrawerTitle';title.textContent=group.label;
       var close=document.createElement('button');close.type='button';close.className='drawer-close';close.textContent='×';close.setAttribute('aria-label',t('nav.close'));close.onclick=closeDrawer;
       heading.append(title,close);drawer.append(heading);
       var active=Array.from(document.querySelectorAll('nav.tabs .tab')).findIndex(tb=>tb.classList.contains('active'))+1;
-      group.tabs.forEach(function(tb) {{
+      if(key==='analysis' && document.body.classList.contains('journey-quick')) {{
+        var quickNodes=Array.from(document.querySelectorAll('#journeyBar.is-quick [data-journey-stage]'));
+        if(quickNodes.length) {{
+          quickNodes.forEach(function(node) {{
+            var stepNum=node.dataset.journeyStage||'';
+            var stepName=node.querySelector('.journey-name')?.textContent?.trim()||node.textContent.trim();
+            var button=document.createElement('button');button.type='button';button.className='sub-tab';
+            button.dataset.journeyStage=stepNum;
+            if(stepNum==='1'&&document.getElementById('coreCheckSummary'))button.dataset.tab='2';
+            var numEl=document.createElement('span');numEl.className='drawer-step-num';numEl.setAttribute('aria-hidden','true');numEl.textContent=stepNum;
+            var text=document.createElement('span');text.textContent=stepName;
+            button.append(numEl,text);
+            var isCurrent=node.getAttribute('aria-current')==='step';
+            button.classList.toggle('active',isCurrent);
+            if(isCurrent)button.setAttribute('aria-current','page');
+            var canAct=node.tagName==='BUTTON' && !node.disabled;
+            button.disabled=!canAct;
+            if(node.title)button.title=node.title;
+            button.onclick=function(){{closeDrawer();if(canAct)node.click();window.scrollTo(0,0);}};
+            drawer.append(button);
+          }});
+          return;
+        }}
+      }}
+      function appendTabButton(tb) {{
         var button=document.createElement('button');button.type='button';button.className='sub-tab';button.dataset.tab=String(tb.idx);
         button.innerHTML=svg(tb.icon);var text=document.createElement('span');text.textContent=tb.label;button.append(text);
         button.classList.toggle('active',tb.idx===active);if(tb.idx===active)button.setAttribute('aria-current','page');
         button.onclick=function(){{closeDrawer();if(typeof showTab==='function')showTab(tb.idx);window.scrollTo(0,0);}};
         drawer.append(button);
-      }});
-      var links=document.createElement('div');links.className='drawer-links';links.innerHTML=helpLinksHtml();drawer.append(links);
+      }}
+      if(key==='analysis') {{
+        var exportTabs=groups.find(g=>g.key==='export')?.tabs||[];
+        var allTabs=group.tabs.concat(exportTabs.filter(e=>!group.tabs.some(g=>g.idx===e.idx)));
+        var stageOf=window.OrebitJourney?.stageOf;
+        if(typeof stageOf==='function') {{
+          var lastStage=null;
+          allTabs.forEach(function(tb) {{
+            var st=stageOf(tb.idx);
+            if(st!==lastStage) {{
+              lastStage=st;
+              var lbl=document.createElement('div');lbl.className='drawer-group-label';
+              var stripEl=document.querySelector('#journeyBar [data-journey-stage="'+st+'"] .journey-name');
+              var stageKey='journey.s'+st;
+              var stageName=(stripEl&&stripEl.textContent.trim())||(typeof window.__t==='function'&&window.__t(stageKey)!==stageKey?window.__t(stageKey):'');
+              lbl.textContent=stageName?(st+'. '+stageName):String(st);
+              drawer.append(lbl);
+            }}
+            appendTabButton(tb);
+          }});
+        }} else {{
+          allTabs.forEach(appendTabButton);
+        }}
+        return;
+      }}
+      group.tabs.forEach(appendTabButton);
     }}
     function openDrawer(key,button) {{
       renderDrawer(key); opener=button; opener?.setAttribute('aria-expanded','true');
@@ -1098,11 +1551,25 @@
     inventory().forEach(function(g) {{
       var button=document.createElement('button');button.type='button';button.className='nav-item';button.dataset.group=g.key;
       var icon=g.tabs[0]?.icon || '<path d="M4 7h16M4 12h16M4 17h16"/>';
+      // Group icons name the group, not its first tab: Advanced is not a map pin and
+      // Steps is not an upload. (audit 17 Nov F-05)
+      var groupIcons={{analysis:'<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>',results:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>'}};
+      if(groupIcons[g.key])icon=groupIcons[g.key];
       button.innerHTML=svg(icon)+'<span></span>';
       if(g.key==='analysis'||g.key==='results'){{button.setAttribute('aria-controls',drawer.id);button.setAttribute('aria-expanded','false');}}
       button.onclick=function(){{
         if(g.key==='analysis'||g.key==='results')openDrawer(g.key,button);
-        else {{closeDrawer();var target=inventory().find(group=>group.key===g.key)?.tabs[0];if(target&&typeof showTab==='function')showTab(target.idx);window.scrollTo(0,0);}}
+        else {{
+          closeDrawer();
+          var target=inventory().find(group=>group.key===g.key)?.tabs[0];
+          if(g.key==='home'&&typeof window.resourceEstimateHeadline==='function'){{
+            var h=window.resourceEstimateHeadline();
+            window.__resourceQuickView=(h&&h.ready&&!h.stale)?'result':'settings';
+          }}
+          if(target&&typeof showTab==='function')showTab(target.idx);
+          window.scrollTo({{top:0,behavior:'smooth'}});
+          if(g.key==='home')requestAnimationFrame(function(){{var dash=document.querySelector('#tab1 .workflow-dashboard h2, #tab1 #resultSummary h3, #tab1 h2');if(dash){{if(!dash.hasAttribute('tabindex'))dash.setAttribute('tabindex','-1');dash.focus({{preventScroll:true}});}}}});
+        }}
       }};
       items.append(button);
     }});
@@ -1118,10 +1585,78 @@
     window.__updateMobileNavigation();
   }}
 
+  /* ─── Desktop MCP Page Bridge (off unless enabled in desktop) ─── */
+  var _mcpRunning = false, _mcpAbort = null, _mcpClientId = null;
+  function stopMcpBridge() {{
+    _mcpRunning = false;
+    if (_mcpAbort) {{ try {{ _mcpAbort.abort(); }} catch (e) {{}} _mcpAbort = null; }}
+  }}
+  function startMcpBridge() {{
+    if (_mcpRunning || !isDesktopRuntime() || !_mcpBridge || !_mcpBridge.bridgeId || typeof window.OrebitCommands !== 'object') return;
+    _mcpRunning = true;
+    if (!_mcpClientId) {{
+      _mcpClientId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+    }}
+    var sendReply = function(id, ok, result, error) {{
+      fetch('/__mcp/bridge/reply', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json', 'X-Orebit-Bridge': _mcpBridge.bridgeId }},
+        body: JSON.stringify({{ id: id, ok: !!ok, result: result, error: error || null }})
+      }}).catch(function() {{}});
+    }};
+    (async function loop() {{
+      while (_mcpRunning) {{
+        try {{
+          _mcpAbort = typeof AbortController === 'function' ? new AbortController() : null;
+          var res = await fetch('/__mcp/bridge/poll', {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json', 'X-Orebit-Bridge': _mcpBridge.bridgeId }},
+            body: JSON.stringify({{ clientId: _mcpClientId }}),
+            signal: _mcpAbort ? _mcpAbort.signal : undefined
+          }});
+          if (!res.ok) {{ await new Promise(function(r) {{ setTimeout(r, 400); }}); continue; }}
+          var data = await res.json();
+          if (!data || !data.enabled) {{ _mcpRunning = false; break; }}
+          var job = data.job;
+          if (job && job.id) {{
+            if (job.type === 'list') {{
+              try {{ sendReply(job.id, true, window.OrebitCommands.list()); }}
+              catch (err) {{ sendReply(job.id, false, null, (err && err.message) || 'list failed'); }}
+            }} else if (job.type === 'call') {{
+              Promise.resolve(window.OrebitCommands.run(job.name, job.arguments || {{}}))
+                .then(function(out) {{ sendReply(job.id, true, out); }})
+                .catch(function(err) {{ sendReply(job.id, false, null, (err && err.message) || 'run failed'); }});
+            }} else {{
+              sendReply(job.id, false, null, 'Unknown bridge job');
+            }}
+          }}
+        }} catch (e) {{
+          if (!_mcpRunning) break;
+          await new Promise(function(r) {{ setTimeout(r, 300); }});
+        }}
+      }}
+    }})();
+  }}
+  window.addEventListener('pagehide', function() {{
+    stopMcpBridge();
+    if (_mcpBridge && _mcpBridge.bridgeId && _mcpClientId) {{
+      try {{
+        fetch('/__mcp/bridge/unregister', {{
+          method: 'POST', keepalive: true,
+          headers: {{ 'Content-Type': 'application/json', 'X-Orebit-Bridge': _mcpBridge.bridgeId }},
+          body: JSON.stringify({{ clientId: _mcpClientId }})
+        }}).catch(function() {{}});
+      }} catch (e) {{}}
+    }}
+  }});
+
   /* ─── Init ─── */
   function init() {{
     try {{ transformHeader(); }} catch (e) {{ console.warn('[orebit-v194] header:', e); }}
     try {{ injectHelpBubble(); }} catch (e) {{ console.warn('[orebit-v194] help bubble:', e); }}
+    try {{ injectOfflineBanner(); }} catch (e) {{ console.warn('[orebit-v194] offline banner:', e); }}
     try {{ injectRailToggle(); }} catch (e) {{ console.warn('[orebit-v194] rail toggle:', e); }}
     try {{ injectQuickStart(); }} catch (e) {{ console.warn('[orebit-v194] quickstart:', e); }}
 

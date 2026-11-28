@@ -311,8 +311,8 @@ def run_dataset(browser, repo, name, tmp):
     xyz = pg.evaluate("(() => { const x = colIdx('midx'), z = colIdx('midz');"
                       " return x >= 0 && DATA.rows.every(r => Number.isFinite(+r[x]) && Number.isFinite(+r[z])); })()")
     check("Assay: every sample has real coordinates", xyz is True)
-    pg.locator("nav.tabs .tab").nth(10).click()
-    ahdr, arows = table(export_text(pg, tmp, '#tab11 button[onclick="exportMasterForEstimation()"]', f"{name}-assay.csv"))
+    pg.locator("nav.tabs .tab").nth(12).click()
+    ahdr, arows = table(export_text(pg, tmp, '#tab13 button[onclick="exportMasterForEstimation()"]', f"{name}-assay.csv"))
     check('Assay: no page or swallowed-render errors', not pg.corpus_errors and not pg.evaluate('__corpusRenderErrors.length'))
     pg.close()
     total_len = sum(float(r["informed_length"]) for r in arows)
@@ -410,8 +410,8 @@ def run_sg_null_density_regression(browser, tmp):
               and [r["density"] for r in imported["rows"]] == [2.5, 2.7, 2.9, 3.1, 2.4]
               and [r["from"] for r in imported["rows"]] == [0, 0.4, 1, 1.5, 0])
         stage = "open detailed Assay estimation export"
-        open_detailed_tab(page, 11)
-        page.wait_for_function("() => document.querySelector('#tab11 button[onclick=\"exportMasterForEstimation()\"]')?.getClientRects().length > 0")
+        open_detailed_tab(page, 13)
+        page.wait_for_function("() => document.querySelector('#tab13 button[onclick=\"exportMasterForEstimation()\"]')?.getClientRects().length > 0")
         stage = "download estimation export"
         with page.expect_download(timeout=60000) as download:
             page.evaluate("exportMasterForEstimation()")

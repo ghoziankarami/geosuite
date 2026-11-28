@@ -181,6 +181,14 @@ function shareBarsHtml(entries, total, showCount) {
 
 // Shown once, after the first completed export. Support is voluntary and one-time.
 function maybeShowSupportMoment() {
+  // The first export of a session should simply succeed; the voluntary support
+  // moment waits for a later export, so it never interrupts the first result.
+  try {
+    if (sessionStorage.getItem('orebit_support_export_v1') !== '1') {
+      sessionStorage.setItem('orebit_support_export_v1', '1');
+      return;
+    }
+  } catch (e) { return; }
   try {
     if (localStorage.getItem('orebit_support_moment_v1') === '1') return;
     localStorage.setItem('orebit_support_moment_v1', '1');
@@ -228,11 +236,171 @@ function filterGlossary(q) { renderGlossaryList(q || ''); }
 
 let _tourOpener = null;
 let _tourReturnTab = 1;
-function startTour() {
+let _tourFromActive = false;
+
+function _tourPickTarget(candidates) {
+  const list = Array.isArray(candidates) ? candidates : [candidates];
+  for (const sel of list) {
+    if (!sel) continue;
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return sel;
+  }
+  return list.find(Boolean) || null;
+}
+
+function _tourQuickSteps() {
+  const isCore = document.getElementById('coreCheckSummary') !== null || document.getElementById('coreCheckSummaryImport') !== null;
+  const isRes = document.getElementById('blockModelContent') !== null;
+  if (isCore) {
+    const ownData = document.body.classList.contains('core-own-data');
+    const blockedSample = typeof window.OrebitCoreRepair?.candidate === 'function' && !!window.OrebitCoreRepair.candidate();
+    const s2BodyKey = blockedSample ? 'tour.quick.s2.bodyBlocked' : ownData ? 'tour.quick.s2.bodyOwn' : 'tour.quick.s2.bodyReady';
+    const s1Tab = ownData ? 2 : 1;
+    const s2Tab = ownData ? 2 : 1;
+    return [
+      {
+        titleKey: 'tour.quick.s1.title',
+        bodyKey: 'tour.quick.s1.body',
+        tab: s1Tab,
+        candidates: ['#tab1 .workflow-actions [data-action-role="next"]', '#dropzone', '#journeyBar [data-journey-stage="1"]'],
+        target: '#journeyBar [data-journey-stage="1"]',
+      },
+      {
+        titleKey: 'tour.quick.s2.title',
+        bodyKey: s2BodyKey,
+        tab: s2Tab,
+        candidates: ['#coreCheckSummary:not([hidden])', '#coreCheckSummaryImport:not([hidden])', '#journeyBar [data-journey-stage="2"]'],
+        target: '#journeyBar [data-journey-stage="2"]',
+      },
+      {
+        titleKey: 'tour.quick.s3.title',
+        bodyKey: 'tour.quick.s3.body',
+        tab: 1,
+        candidates: ['#coreCheckSummary [data-check-action="estimate"]', '#coreCheckSummaryImport [data-check-action="estimate"]', '#tab1 .workflow-actions [data-check-action="estimate"]', '#journeyBar [data-journey-stage="3"]'],
+        target: '#journeyBar [data-journey-stage="3"]',
+      },
+      {
+        titleKey: 'tour.quick.s4.title',
+        bodyKey: 'tour.quick.s4.body',
+        tab: 1,
+        candidates: ['#journeyBar [data-journey-stage="4"]', '#journeyBar [data-journey-stage="3"]'],
+        target: '#journeyBar [data-journey-stage="4"]',
+      },
+    ];
+  }
+  if (isRes) {
+    return [
+      {
+        titleKey: 'tour.quick.res.s1.title',
+        bodyKey: 'tour.quick.res.s1.body',
+        tab: 1,
+        candidates: ['#resultSummary .result-summary-essentials-table', '#resultSummary', '#journeyBar [data-journey-stage="3"]'],
+        target: '#journeyBar [data-journey-stage="3"]',
+      },
+      {
+        titleKey: 'tour.quick.res.s2.title',
+        bodyKey: 'tour.quick.res.s2.body',
+        tab: 1,
+        candidates: ['#resultSummary [data-summary-choose-element]', '#resultSummary .result-summary-details', '#resultSummary', '#journeyBar [data-journey-stage="3"]'],
+        target: '#journeyBar [data-journey-stage="3"]',
+      },
+      {
+        titleKey: 'tour.quick.res.s3.title',
+        bodyKey: 'tour.quick.res.s3.body',
+        tab: 1,
+        candidates: ['#resultSummaryEstimate', '#resultSummary [data-summary-recalculate]', '#resultSummary .result-summary-actions', '#journeyBar [data-journey-stage="3"]'],
+        target: '#journeyBar [data-journey-stage="3"]',
+      },
+      {
+        titleKey: 'tour.quick.res.s4.title',
+        bodyKey: 'tour.quick.res.s4.body',
+        tab: 1,
+        candidates: ['#resultSummaryPlots', '#resultSummary[data-state="ready"]', '#resultSummary', '#journeyMode', '#journeyBar [data-journey-stage="4"]'],
+        target: '#journeyBar [data-journey-stage="4"]',
+      },
+    ];
+  }
+  return [
+    {
+      titleKey: 'tour.quick.assay.s1.title',
+      bodyKey: 'tour.quick.assay.s1.body',
+      tab: 1,
+      candidates: ['#tab1 .workflow-actions', '#tab1 .workflow-dashboard', '#journeyBar [data-journey-stage="1"]'],
+      target: '#journeyBar [data-journey-stage="1"]',
+    },
+    {
+      titleKey: 'tour.quick.assay.s2.title',
+      bodyKey: 'tour.quick.assay.s2.body',
+      tab: 8,
+      candidates: ['#tab8 .workflow-insight', '#tab8 .workflow-related', '#journeyBar [data-journey-stage="2"]'],
+      target: '#journeyBar [data-journey-stage="2"]',
+    },
+    {
+      titleKey: 'tour.quick.assay.s3.title',
+      bodyKey: 'tour.quick.assay.s3.body',
+      tab: 7,
+      candidates: ['#tab7 .workflow-actions', '#tab7 .workflow-insight', '#journeyBar [data-journey-stage="3"]'],
+      target: '#journeyBar [data-journey-stage="3"]',
+    },
+    {
+      titleKey: 'tour.quick.assay.s4.title',
+      bodyKey: 'tour.quick.assay.s4.body',
+      tab: 13,
+      candidates: ['#tab13 .workflow-actions', '#tab13 .workflow-insight', '#journeyBar [data-journey-stage="4"]'],
+      target: '#journeyBar [data-journey-stage="4"]',
+    },
+  ];
+}
+
+function _tourDetailedSteps() {
+  if (!window.__BASE_TOUR_STEPS && Array.isArray(window.TOUR_STEPS)) {
+    window.__BASE_TOUR_STEPS = window.TOUR_STEPS.map(s => ({ ...s }));
+  }
+  const base = (window.__BASE_TOUR_STEPS || window.TOUR_STEPS || []).map(s => ({ ...s }));
+  if (window.__tourPhaseId === 'p1' && base.length >= 2) {
+    const blockedSample = typeof window.OrebitCoreRepair?.candidate === 'function' && !!window.OrebitCoreRepair.candidate();
+    const ownData = document.body.classList.contains('core-own-data');
+    if (ownData) {
+      base[1].titleKey = 'tour.p1.s2.titleOwn';
+      base[1].bodyKey = 'tour.p1.s2.bodyOwn';
+    } else if (!blockedSample) {
+      base[1].titleKey = 'tour.p1.s2.titleReady';
+      base[1].bodyKey = 'tour.p1.s2.bodyReady';
+    }
+  }
+  return base;
+}
+
+function _tourBuildSteps() {
+  return document.body.classList.contains('journey-quick') ? _tourQuickSteps() : _tourDetailedSteps();
+}
+
+function _tourStartIndex(steps, returnTab, fromActive) {
+  if (!fromActive || !steps.length) return 0;
+  if (document.body.classList.contains('journey-quick')) {
+    const cur = Number(document.querySelector('#journeyBar [aria-current="step"]')?.dataset?.journeyStage || 1);
+    return Math.max(0, Math.min(steps.length - 1, cur - 1));
+  }
+  const exact = steps.findIndex(s => s.tab === returnTab);
+  if (exact >= 0) return exact;
+  const stage = window.OrebitJourney?.stageOf?.(returnTab);
+  if (stage) {
+    const sameStage = steps.findIndex(s => s.tab && window.OrebitJourney?.stageOf?.(s.tab) === stage);
+    if (sameStage >= 0) return sameStage;
+  }
+  return 0;
+}
+
+function startTour(options = {}) {
   if (window._tourActive) return;
   _tourOpener = _dialogOpener(document.activeElement);
   _tourReturnTab = Array.from(document.querySelectorAll('nav.tabs .tab')).findIndex(b=>b.classList.contains('active')) + 1;
-  _tourIdx = 0;
+  _tourFromActive = !!(options && options.fromActive);
+  const steps = _tourBuildSteps();
+  window.TOUR_STEPS = steps;
+  _tourIdx = _tourStartIndex(steps, _tourReturnTab, _tourFromActive);
   window._tourActive = true;
   _tourRender();
   const card = document.getElementById('tourCard');
@@ -244,7 +412,7 @@ function startTour() {
 function _tourPosition() {
   if (!window._tourActive) return;
   const step = window.TOUR_STEPS[_tourIdx], card=document.getElementById('tourCard'), spot=document.getElementById('tourSpotlight');
-  const target=step.target ? document.querySelector(step.target) : null;
+  const target=step?.target ? document.querySelector(step.target) : null;
   let rect=target?.getBoundingClientRect();
   if(rect && (!rect.width || !rect.height || rect.top<0 || rect.bottom>innerHeight || rect.left<0 || rect.right>innerWidth)) rect=null;
   const width=card.getBoundingClientRect().width, height=card.getBoundingClientRect().height, gap=12;
@@ -260,21 +428,27 @@ function _tourPosition() {
 }
 function _tourRender() {
   if (!window._tourActive) return;
-  const step = window.TOUR_STEPS[_tourIdx];
+  const steps = _tourBuildSteps();
+  window.TOUR_STEPS = steps;
+  const step = steps[_tourIdx];
   if (!step) return;
   const active=Array.from(document.querySelectorAll('nav.tabs .tab')).findIndex(b=>b.classList.contains('active'))+1;
   // Tour visits visible controls only. It never clicks Apply, Compute or Review.
   if(step.tab && active!==step.tab && typeof showTab==='function')showTab(step.tab);
+  if(step.candidates)step.target=_tourPickTarget(step.candidates);
+  const targetEl=step.target?document.querySelector(step.target):null;
+  const detailsParent=targetEl?.closest('details:not([open])');
+  if(detailsParent)detailsParent.open=true;
   const card=document.getElementById('tourCard');
   document.getElementById('tourOverlay').classList.add('open');
-  document.getElementById('tourStepInfo').textContent=window.__t('tour.stepInfo').replace('{n}',_tourIdx+1).replace('{total}',window.TOUR_STEPS.length);
+  document.getElementById('tourStepInfo').textContent=window.__t('tour.stepInfo').replace('{n}',_tourIdx+1).replace('{total}',steps.length);
   document.getElementById('tourTitle').textContent=step.titleKey?window.__t(step.titleKey):step.title;
   document.getElementById('tourBody').textContent=step.bodyKey?window.__t(step.bodyKey):step.body;
   document.getElementById('tourPrev').textContent=window.__t('tour.prev');
   document.getElementById('tourPrev').style.display=_tourIdx>0?'':'none';
-  document.getElementById('tourNext').textContent=window.__t(_tourIdx===window.TOUR_STEPS.length-1?'tour.done':'tour.next');
+  document.getElementById('tourNext').textContent=window.__t(_tourIdx===steps.length-1?'tour.done':'tour.next');
   card.style.display='';
-  document.querySelector(step.target)?.scrollIntoView({block:'center',behavior:'instant'});
+  targetEl?.scrollIntoView({block:'center',behavior:'instant'});
   _tourPosition();
   requestAnimationFrame(_tourPosition);
   document.getElementById('tourNext').focus({preventScroll:true});
@@ -509,13 +683,16 @@ document.addEventListener('click', function (e) {
   const a = e.target.closest && e.target.closest('a[data-docs]');
   if (!a) return;
   e.preventDefault();
-  const route = a.getAttribute('data-docs');
+  const rawRoute = a.getAttribute('data-docs') || '';
+  const hashAt = rawRoute.indexOf('#');
+  const route = hashAt >= 0 ? rawRoute.slice(0, hashAt) : rawRoute;
+  const symptom = hashAt >= 0 ? rawRoute.slice(hashAt + 1) : null;
   // Optional row to land on. ref/plots is one page covering every chart in all
   // three modules, so without this a caption drops the reader at the top of it
   // and leaves them hunting for their own plot.
   const find = a.getAttribute('data-docs-find');
   if (window.OrebitHelp && typeof window.OrebitHelp.open === 'function') {
-    window.OrebitHelp.open(route, null, find);
+    window.OrebitHelp.open(route, symptom, find);
   } else if (typeof toast === 'function') {
     // help_panel.js is injected by the build's patcher. If someone opens a raw
     // phase file straight from exe-wrapper/pywebview/phases/ it will be absent;

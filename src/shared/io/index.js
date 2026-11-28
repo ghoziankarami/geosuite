@@ -15,6 +15,13 @@ function csvSafeCell(v) {
   return s;
 }
 
+// RFC4180 CSV header quoting without prefixing '='/'+'; preserves exact column names on roundtrip.
+function csvHeaderCell(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
 function fmtNum(v, sig) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
@@ -90,9 +97,10 @@ var OrebitHandoff = (function () {
   var DB = 'orebit-handoff', STORE = 'handoff', MAX_AGE_MS = 30 * 60 * 1000, DOMAIN_MAX = 8 * 1024 * 1024, SOURCE_MAX = 32 * 1024 * 1024;
   // S8: an accepted geological-domain solid rides with the CSV. Core supplies it through
   // window.__orebitDomainHandoff; Assay forwards what it received. Receivers treat it as data to check.
-  var received = null, boundDataset = null, pendingDomain = null, receivedContexts = [], pendingSource = null;
+  var received = null, boundDataset = null, boundSample = false, pendingDomain = null, receivedContexts = [], pendingSource = null;
   var pendingCheckpointReturn = null, returnedCheckpointReturn = null;
   var domainJob=0, domainValidation=Promise.resolve();
+  var awaitingHandoff = false;
   var handoffWindows = Object.create(null);
   var importSources = new WeakMap();
   function currentDomain() { return typeof DATA !== 'undefined' && DATA === boundDataset ? received : null; }
@@ -115,18 +123,21 @@ var OrebitHandoff = (function () {
   function activated(input, dataset, projectContexts, projectDomain) {
     var token = importSources.get(input), record = pendingDomain;
     domainJob++;domainValidation=Promise.resolve();
-    received = null; boundDataset = null; pendingDomain = null; receivedContexts = []; returnedCheckpointReturn=null;
+    received = null; boundDataset = null; boundSample = false; pendingDomain = null; receivedContexts = []; returnedCheckpointReturn=null;
     if (Array.isArray(projectContexts) && projectContexts.length) receivedContexts = projectContexts.slice();
     if (typeof OrebitRevision !== 'undefined') OrebitRevision.consume(record && token === record && record.rev != null ? record.rev : null);
     if (record && token === record) {
       boundDataset = dataset;
+      boundSample = !!record.sample;
       acceptDomain(record.domain,record);
       if (record.source) receivedContexts = [record.source];
       try { window.dispatchEvent(new CustomEvent('orebit-handoff-activated')); } catch (e) { /* ignore */ }
     } else if (projectDomain) {
       boundDataset = dataset;
       acceptDomain(JSON.stringify(projectDomain));
+      if (!awaitingHandoff && typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
     } else {
+      if (!awaitingHandoff && typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
       showDomain();
       try { window.dispatchEvent(new CustomEvent('orebit-domain-handoff', {detail:null})); } catch (e) { /* ignore */ }
     }
@@ -283,8 +294,22 @@ var OrebitHandoff = (function () {
   // target: 'Assay' | 'Resource'. Web opens the next page; Desktop stores
   // a short-lived CSV and opens the sibling EXE if it is installed.
   function sourceStateKey(){
-    if(typeof DATA!=='undefined')return JSON.stringify({columns:DATA.cols||DATA.columns,rows:DATA.rows,units:DATA.units||{}});
-    if(typeof STATE!=='undefined')return JSON.stringify([STATE.collar,STATE.survey,STATE.assay,STATE.geology,STATE.units,STATE.crs,window.OrebitCoreScope?.record()]);
+    if(typeof DATA!=='undefined')return JSON.stringify({
+      columns:DATA.cols||DATA.columns,
+      rows:DATA.rows,
+      units:DATA.units||{},
+      treatmentDecisions:typeof window._treatmentDecisions==='object'?window._treatmentDecisions:null,
+      estimationSpec:window.OrebitAssayWorkflow?.serialise?.()?.estimationSpec||null,
+      domain:received?.handoff||null
+    });
+    if(typeof STATE!=='undefined')return JSON.stringify([
+      STATE.collar,STATE.survey,STATE.assay,STATE.geology,STATE.units,STATE.crs,
+      window.OrebitCoreScope?.record(),
+      window.OrebitCoreDomain?.sourceRevision?.(),
+      window.OrebitCoreDomain?.interpretationRevision?.(),
+      STATE.bdlMode,
+      !!window._coreUseProvidedXYZ
+    ]);
     return null;
   }
   function send(target, exportFn, quiet) {
@@ -383,7 +408,8 @@ var OrebitHandoff = (function () {
     return Promise.all([domainPayload(file), sourcePayload(file, target)]).then(function (payloads) {
       current();
       var rev = typeof OrebitRevision !== 'undefined' ? OrebitRevision.touch() : null;
-      return put(target, { name: file.name, text: file.text, domain: payloads[0], source: payloads[1], rev: rev, ts: Date.now() });
+      return put(target, { name: file.name, text: file.text, domain: payloads[0], source: payloads[1], rev: rev, ts: Date.now(),
+        sample: !!(typeof window.__isSampleData === 'function' && window.__isSampleData()) });
     }).then(function () {
       if (quiet) return true; // refresh for an already-open tab: store only, never navigate
       if (w) { handoffWindows[target] = w; w.location.href = url; return true; }
@@ -463,7 +489,10 @@ var OrebitHandoff = (function () {
   function restoreAssayCheckpointReturn(packet){return receiveAssayCheckpointReturn(packet);}
   function importAssayCheckpointReturnFile(file) {
     if(!file||file.size>DOMAIN_MAX)return Promise.reject(Error('ASSAY_CHECKPOINT_RETURN_TOO_LARGE'));
-    return file.text().then(function(text){return receiveAssayCheckpointReturn(JSON.parse(text));});
+    return file.text().then(function(text){
+      if(new TextEncoder().encode(text).length>DOMAIN_MAX)throw Error('ASSAY_CHECKPOINT_RETURN_TOO_LARGE');
+      return receiveAssayCheckpointReturn(JSON.parse(text));
+    });
   }
   if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
     window.addEventListener('message',async function(event){
@@ -541,7 +570,7 @@ var OrebitHandoff = (function () {
     var dt = new DataTransfer();
     var file = new File([rec.text], rec.name, { type: 'text/csv' });
     pendingSource = source;
-    pendingDomain = {name:rec.name,text:rec.text,domain:rec.domain,file:file,source:source,rev:rec.rev};
+    pendingDomain = {name:rec.name,text:rec.text,domain:rec.domain,file:file,source:source,rev:rec.rev,sample:!!rec.sample};
     dt.items.add(file);
     input.files = dt.files;
     window.__orebitHandoffRefresh = true;
@@ -570,19 +599,30 @@ var OrebitHandoff = (function () {
       return;
     }
     if (!available() || (!force && !/[?&]handoff=1(&|$)/.test(location.search))) return;
+    awaitingHandoff = true;
     var go = function () {
       take(target).then(function (rec) {
         try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
-        importRecord(rec,target);
-      }).catch(function (e) { console.warn('[handoff]', e); });
+        return importRecord(rec, target);
+      }).then(function (ok) {
+        awaitingHandoff = false;
+        try { window.dispatchEvent(new CustomEvent('orebit-handoff-settled')); } catch (e) {}
+        if (!ok && typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
+      }).catch(function (e) {
+        awaitingHandoff = false;
+        try { window.dispatchEvent(new CustomEvent('orebit-handoff-settled')); } catch (e) {}
+        if (typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
+        console.warn('[handoff]', e);
+      });
     };
     if (force) go();
     else if (document.readyState === 'complete') setTimeout(go, 600);
     else window.addEventListener('load', function () { setTimeout(go, 600); });
   }
-  return { available: available, sourceStateKey: sourceStateKey, capture: capture, send: send, sendSameWindow: sendSameWindow, sendProjectSameWindow: sendProjectSameWindow, takeProjectSameWindow: takeProjectSameWindow, sendFile:sendFile, receive: receive,
+  return { available: available, isPending: function () { return !!awaitingHandoff; }, sourceStateKey: sourceStateKey, capture: capture, send: send, sendSameWindow: sendSameWindow, sendProjectSameWindow: sendProjectSameWindow, takeProjectSameWindow: takeProjectSameWindow, sendFile:sendFile, receive: receive,
     bindTextImport:bindTextImport, bindFileImport:bindFileImport, inheritImport:inheritImport, activated:activated,
     domainReady:function(){return domainValidation;}, domain: currentDomain, contexts: function () { return receivedContexts.slice(); }, showDomain: showDomain,
+    fromSample:function(dataset){return !!dataset && dataset === boundDataset && boundSample;},
     sendEDAReference: sendEDAReference, sendCoreProject:sendCoreProject, takeCoreProject:takeCoreProject, workspaceSave: workspaceSave, workspaceLoad: workspaceLoad, receiveDesktopAssayReference: receiveDesktopAssayReference,
     sendAssayCheckpointReturn:sendAssayCheckpointReturn, receiveDesktopAssayCheckpointReturn:receiveDesktopAssayCheckpointReturn,
     receiveAssayCheckpointReturn:receiveAssayCheckpointReturn, importAssayCheckpointReturnFile:importAssayCheckpointReturnFile,
@@ -598,4 +638,67 @@ var OrebitHandoff = (function () {
       try{window.dispatchEvent(new CustomEvent('orebit-domain-handoff',{detail:received}));}catch(e){/* ignore */}
       return true;
     } };
+})();
+
+var OrebitProjectStore = (function () {
+  var knownVersions = new Map();
+  function track(name, version) {
+    if (typeof name === 'string' && name) knownVersions.set(name, Number.isInteger(version) ? version : 0);
+  }
+  function untrack(name) {
+    if (typeof name === 'string' && name) knownVersions.delete(name);
+  }
+  function expected(name) {
+    return typeof name === 'string' && knownVersions.has(name) ? knownVersions.get(name) : null;
+  }
+  async function put(record, opts) {
+    if (!record || typeof record.name !== 'string' || !record.name) {
+      var bad = new Error('PROJECT_NAME_INVALID');
+      bad.code = 'PROJECT_NAME_INVALID';
+      throw bad;
+    }
+    var db = await openDB();
+    var o = opts || {};
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(STORE_NAME, 'readwrite');
+      var store = tx.objectStore(STORE_NAME);
+      var conflicted = false;
+      var savedVersion = null;
+      var getReq = store.get(record.name);
+      getReq.onsuccess = function () {
+        var existing = getReq.result;
+        var existingVersions = (existing && existing.versions) || [];
+        var latestN = (existing && existing.latest) || 0;
+        if (o.expectedVersion != null && existing && latestN !== o.expectedVersion) {
+          conflicted = true;
+          try { tx.abort(); } catch (e) { /* abort rejects below */ }
+          var err = new Error('PROJECT_MULTITAB_CONFLICT:' + record.name);
+          err.code = 'PROJECT_MULTITAB_CONFLICT';
+          reject(err);
+          return;
+        }
+        var newVersion = {
+          version: latestN + 1,
+          timestamp: new Date().toISOString(),
+          data: record,
+        };
+        savedVersion = newVersion.version;
+        var versions = existingVersions.concat([newVersion]).slice(-3);
+        var versionedRecord = Object.assign({}, record, {
+          versions: versions,
+          latest: newVersion.version,
+        });
+        store.put(versionedRecord);
+      };
+      tx.oncomplete = function () {
+        if (!conflicted && o.trackVersion !== false && savedVersion != null) track(record.name, savedVersion);
+        if (!conflicted) resolve(savedVersion);
+      };
+      tx.onerror = function () { if (!conflicted) reject(tx.error); };
+      tx.onabort = function () {
+        if (!conflicted) reject(tx.error || new Error('PROJECT_STORE_ABORTED'));
+      };
+    });
+  }
+  return { track: track, untrack: untrack, expected: expected, put: put };
 })();

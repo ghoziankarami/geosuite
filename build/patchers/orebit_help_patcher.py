@@ -36,6 +36,8 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import os
@@ -92,8 +94,17 @@ def _default_vault() -> Path:
 # now". Keep it short per tab — three or four entries, most relevant first.
 TAB_MAP: dict[str, dict[str, list[str]]] = {
     "Core": {
-        "1": ["start/quick", "start/overview", "start/quickstart"],
-        "2": ["start/data", "trouble/index#columns-not-detected"],
+        "1": [
+            "start/quick-5-minutes",
+            "start/quick",
+            "start/overview",
+            "start/quickstart",
+        ],
+        "2": [
+            "start/quick-5-minutes",
+            "start/data",
+            "trouble/index#columns-not-detected",
+        ],
         "3": ["start/data", "ref/validation"],
         "4": ["start/data", "trouble/index#holes-point-up"],
         "5": ["start/data", "workflows/qaqc"],
@@ -109,25 +120,37 @@ TAB_MAP: dict[str, dict[str, list[str]]] = {
         "11": ["workflows/prepare"],
         "12": ["workflows/prepare", "workflows/blocksize"],
         "13": ["workflows/prepare", "workflows/reporting"],
+        "14": ["ref/domain-workflow", "ref/domains", "ref/tabs"],
     },
     "Assay": {
-        "1": ["start/quick", "start/overview"],
-        "2": ["start/data", "trouble/index#columns-not-detected"],
-        "3": ["start/data"],
-        "4": ["workflows/topcut"],
-        "5": ["ref/domains"],
+        "1": ["start/quick-5-minutes", "start/quick", "start/overview"],
+        "2": ["workflows/prepare", "start/data", "trouble/index#columns-not-detected"],
+        "3": ["ref/params-assay", "start/data"],
+        "4": ["concepts/correlation", "ref/params-assay"],
+        "5": ["concepts/pca", "ref/domains"],
         "6": ["workflows/blocksize", "workflows/variogram"],
-        "7": ["workflows/prepare"],
-        "8": ["workflows/topcut", "concepts/declustering"],
+        "7": ["concepts/non-destructive", "workflows/prepare", "ref/params-assay"],
+        "8": ["ref/params-assay", "concepts/declustering", "workflows/topcut"],
         "9": ["workflows/topcut"],
-        "10": ["ref/domains"],
+        "10": ["ref/tabs", "ref/domains"],
         "11": ["ref/domains", "concepts/declustering"],
-        "12": ["workflows/reporting"],
+        "12": ["workflows/qaqc"],
+        "13": ["workflows/reporting"],
     },
     "Resource": {
-        "1": ["start/quick", "start/overview", "workflows/estimate"],
-        "2": ["start/data", "trouble/index#columns-not-detected"],
-        "3": ["concepts/declustering", "workflows/topcut", "ref/estimation"],
+        "1": [
+            "start/quick-5-minutes",
+            "start/quick",
+            "start/overview",
+            "workflows/estimate",
+        ],
+        "2": ["workflows/prepare", "start/data", "trouble/index#columns-not-detected"],
+        "3": [
+            "ref/params-resource",
+            "concepts/declustering",
+            "workflows/topcut",
+            "ref/estimation",
+        ],
         "4": ["ref/variography", "workflows/variogram", "trouble/index#flat-variogram"],
         "5": ["workflows/blocksize", "ref/estimation"],
         "6": [
@@ -152,6 +175,343 @@ PHASES = {
 }
 
 _BUNDLE_CACHE: str | None = None
+_JS_REGEX_WORDS = {
+    "return",
+    "typeof",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "delete",
+    "void",
+    "throw",
+    "case",
+    "do",
+    "else",
+    "yield",
+    "await",
+}
+_JS_KEEP_COMMENT = (
+    "licen",
+    "copyright",
+    "spdx",
+    "(c)",
+    "@preserve",
+    "gpl",
+    "attribution",
+)
+
+
+def _compact_css(css_block: str) -> str:
+    """Safely compact CSS comments and redundant whitespace while preserving strings and /*! license comments."""
+    out: list[str] = []
+    i = 0
+    n = len(css_block)
+    quote = ""
+    escaped = False
+    space = False
+
+    def flush(next_ch: str = "") -> None:
+        nonlocal space
+        if space and out:
+            prev = out[-1]
+            if prev not in ("{", "}", ";", ":", ",") and next_ch not in (
+                "{",
+                "}",
+                ";",
+                ",",
+            ):
+                out.append(" ")
+        space = False
+
+    while i < n:
+        ch = css_block[i]
+        if quote:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            i += 1
+        elif css_block.startswith("/*", i):
+            end = css_block.find("*/", i + 2)
+            if end < 0:
+                raise ValueError("unterminated CSS comment in help_panel.css")
+            if css_block[i + 2 : i + 3] == "!":
+                flush("/")
+                out.append(css_block[i : end + 2])
+            else:
+                space = True
+            i = end + 2
+        elif ch in ("'", '"'):
+            flush(ch)
+            out.append(ch)
+            quote = ch
+            i += 1
+        elif ch in (" ", "\t", "\r", "\n", "\f", "\v"):
+            space = True
+            i += 1
+        elif ch in ("{", "}", ";", ","):
+            space = False
+            out.append(ch)
+            i += 1
+        elif ch == ":":
+            flush(":")
+            out.append(":")
+            i += 1
+        else:
+            flush(ch)
+            out.append(ch)
+            i += 1
+    if quote:
+        raise ValueError("unterminated CSS string in help_panel.css")
+    return "".join(out).strip()
+
+
+def _compact_js(js_block: str) -> str:
+    """Safely strip non-license comments and redundant line whitespace in help_panel.js."""
+    n = len(js_block)
+    out: list[str] = []
+    braces: list[str] = []
+    i = 0
+    last = ""
+    last_word = ""
+
+    def keep_comment(text: str) -> bool:
+        low = text.lower()
+        return (
+            text.startswith("//!")
+            or text.startswith("/*!")
+            or any(k in low for k in _JS_KEEP_COMMENT)
+        )
+
+    def scan_string(q: str, pos: int) -> int:
+        while pos < n:
+            c = js_block[pos]
+            if c == "\\":
+                pos += 2
+            elif c == q:
+                return pos + 1
+            else:
+                pos += 1
+        raise ValueError("unterminated JS string in help_panel.js")
+
+    def scan_template(pos: int) -> tuple[int, bool]:
+        while pos < n:
+            c = js_block[pos]
+            if c == "\\":
+                pos += 2
+            elif c == "`":
+                return pos + 1, False
+            elif c == "$" and pos + 1 < n and js_block[pos + 1] == "{":
+                return pos + 2, True
+            else:
+                pos += 1
+        raise ValueError("unterminated JS template literal in help_panel.js")
+
+    def regex_allowed() -> bool:
+        if last == "":
+            return True
+        if last == "a":
+            return last_word in _JS_REGEX_WORDS
+        return last not in (")", "]", "s")
+
+    def scan_regex(pos: int) -> int:
+        j = pos + 1
+        in_class = False
+        while j < n:
+            c = js_block[j]
+            if c == "\n":
+                return -1
+            if c == "\\":
+                j += 2
+            elif c == "[":
+                in_class = True
+                j += 1
+            elif c == "]":
+                in_class = False
+                j += 1
+            elif c == "/" and not in_class:
+                j += 1
+                while j < n and js_block[j].isalpha():
+                    j += 1
+                return j
+            else:
+                j += 1
+        return -1
+
+    while i < n:
+        c = js_block[i]
+        d = js_block[i + 1] if i + 1 < n else ""
+        if c == "/" and d == "/":
+            e = js_block.find("\n", i)
+            if e < 0:
+                e = n
+            comment = js_block[i:e]
+            if keep_comment(comment):
+                out.append(comment)
+            i = e
+            continue
+        if c == "/" and d == "*":
+            e = js_block.find("*/", i + 2)
+            if e < 0:
+                raise ValueError("unterminated JS block comment in help_panel.js")
+            e += 2
+            comment = js_block[i:e]
+            if keep_comment(comment):
+                out.append(comment)
+            else:
+                out.append(" ")
+            i = e
+            continue
+        if c in ("'", '"'):
+            e = scan_string(c, i + 1)
+            out.append(js_block[i:e])
+            i = e
+            last = "s"
+            continue
+        if c == "`":
+            e, entered_expr = scan_template(i + 1)
+            out.append(js_block[i:e])
+            if entered_expr:
+                braces.append("t")
+            i = e
+            last = "s"
+            continue
+        if c == "{":
+            braces.append("b")
+            out.append(c)
+            i += 1
+            last = "{"
+            continue
+        if c == "}":
+            kind = braces.pop() if braces else "b"
+            out.append(c)
+            if kind == "t":
+                e, entered_expr = scan_template(i + 1)
+                out.append(js_block[i + 1 : e])
+                if entered_expr:
+                    braces.append("t")
+                i = e
+                last = "s"
+            else:
+                i += 1
+                last = "}"
+            continue
+        if c == "/":
+            if regex_allowed():
+                e = scan_regex(i)
+                if e > 0:
+                    out.append(js_block[i:e])
+                    i = e
+                    last = "s"
+                    continue
+            out.append(c)
+            i += 1
+            last = "/"
+            continue
+        if c.isalnum() or c in ("_", "$") or ord(c) > 127:
+            e = i + 1
+            while e < n and (
+                js_block[e].isalnum()
+                or js_block[e] in ("_", "$")
+                or ord(js_block[e]) > 127
+            ):
+                e += 1
+            word = js_block[i:e]
+            out.append(word)
+            last_word = word
+            last = "a"
+            i = e
+            continue
+        if (c == "+" or c == "-") and d == c:
+            out.append(c + d)
+            i += 2
+            last = "a"
+            last_word = ""
+            continue
+        out.append(c)
+        if not c.isspace():
+            last = c
+        i += 1
+
+    _SAFE_DELIMS = frozenset("{};,:")
+    _OPEN_DELIMS = frozenset("([")
+    _CLOSE_DELIMS = frozenset(")]")
+    compacted_parts: list[str] = []
+    pending_space = False
+    prev_non_ws = ""
+    prev_was_line_comment = False
+    for tok in out:
+        if not tok:
+            continue
+        if tok in (" ", "\t", "\r"):
+            if compacted_parts and not prev_was_line_comment:
+                pending_space = True
+            continue
+        if tok == "\n":
+            pending_space = False
+            compacted_parts.append("\n")
+            prev_non_ws = "\n"
+            prev_was_line_comment = False
+            continue
+        if pending_space:
+            if not (
+                prev_non_ws in _SAFE_DELIMS
+                or tok in _SAFE_DELIMS
+                or prev_non_ws in _OPEN_DELIMS
+                or tok in _CLOSE_DELIMS
+                or prev_non_ws == "\n"
+                or (prev_non_ws == "=" and tok[0] not in ("=", ">"))
+                or (tok == "=" and prev_non_ws not in "=!<>+-*/%&|^")
+            ):
+                compacted_parts.append(" ")
+            pending_space = False
+        compacted_parts.append(tok)
+        prev_was_line_comment = tok.startswith("//")
+        prev_non_ws = tok[-1] if tok else ""
+    joined = "".join(compacted_parts)
+    cleaned_lines: list[tuple[str, bool]] = []
+    in_tmpl = False
+    for line in joined.splitlines():
+        was_tmpl = in_tmpl
+        if not in_tmpl:
+            s = line.strip()
+            if s:
+                cleaned_lines.append((s, False))
+        else:
+            cleaned_lines.append((line, True))
+        idx = 0
+        while idx < len(line):
+            ch = line[idx]
+            if ch == "\\":
+                idx += 2
+                continue
+            if ch == "`":
+                in_tmpl = not in_tmpl
+            idx += 1
+        if was_tmpl and not in_tmpl and cleaned_lines:
+            cleaned_lines[-1] = (cleaned_lines[-1][0], True)
+    merged: list[str] = []
+    for s, is_tmpl in cleaned_lines:
+        if (
+            merged
+            and not is_tmpl
+            and not merged[-1].startswith("//")
+            and not s.startswith("//")
+            and "innerHTML" not in merged[-1]
+            and "outerHTML" not in merged[-1]
+            and "innerHTML" not in s
+            and "outerHTML" not in s
+            and merged[-1].endswith((";", ",", "{", "(", "["))
+            and s[0] not in ("/", "+", "-")
+        ):
+            merged[-1] = merged[-1] + s
+        else:
+            merged.append(s)
+    return "\n".join(merged)
 
 
 def help_bundle() -> str:
@@ -173,13 +533,36 @@ def help_bundle() -> str:
         )
     # Guard the embedding context: a literal "</script>" inside any string
     # would terminate the host <script> element early.
-    _BUNDLE_CACHE = r.stdout.decode("utf-8").replace("</", "<\\/")
+    raw = json.loads(r.stdout.decode("utf-8"))
+    gz_bytes = gzip.compress(
+        json.dumps(raw["d"], ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        compresslevel=9,
+        mtime=0,
+    )
+    packed = json.dumps(
+        {"v": raw["v"], "gz": base64.b64encode(gz_bytes).decode("ascii")},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    _BUNDLE_CACHE = packed.replace("</", "<\\/")
     return _BUNDLE_CACHE
 
 
 def build_block(phase: str) -> str:
-    css = (TEMPLATES / "help_panel.css").read_text(encoding="utf-8").rstrip("\n")
-    js = (TEMPLATES / "help_panel.js").read_text(encoding="utf-8").rstrip("\n")
+    raw_css = (TEMPLATES / "help_panel.css").read_text(encoding="utf-8").strip()
+    if raw_css.startswith('<style id="obh-style">') and raw_css.endswith("</style>"):
+        inner_css = raw_css[len('<style id="obh-style">') : -len("</style>")]
+        css = f'<style id="obh-style">{_compact_css(inner_css)}</style>'
+    else:
+        css = raw_css
+
+    raw_js = (TEMPLATES / "help_panel.js").read_text(encoding="utf-8").strip()
+    if raw_js.startswith('<script id="obh-script">') and raw_js.endswith("</script>"):
+        inner_js = raw_js[len('<script id="obh-script">') : -len("</script>")]
+        js = f'<script id="obh-script">{_compact_js(inner_js)}</script>'
+    else:
+        js = raw_js
+
     js = (
         js.replace("__OB_HELP_DATA__", help_bundle())
         .replace("__OB_TAB_MAP__", json.dumps(TAB_MAP[phase], separators=(",", ":")))

@@ -28,7 +28,12 @@ def check(condition,message):
 def stage(page,n):
     if page.locator('#mobileBottomNav').is_visible():
         page.locator('#mobileBottomNav [data-group="analysis"]').click()
-        page.locator(f'#mobileNavDrawer .sub-tab[data-tab="{n}"]').click()
+        target=page.locator(f'#mobileNavDrawer .sub-tab[data-tab="{n}"]')
+        if not target.count():
+            page.locator('#mobileNavDrawer .drawer-close').click()
+            ensure_detailed_mode(page)
+            page.locator('#mobileBottomNav [data-group="analysis"]').click()
+        target.click()
     else:
         target=page.locator(f'nav.tabs .tab[onclick="showTab({n})"]')
         if not target.is_visible():

@@ -34,7 +34,7 @@ STAGES = {
     # Domain stage14 is a visible main-workflow destination after Export.
     # Export remains its own final bottom-nav group (stage13).
     "Core": [2, 7, 10, 11, 14],
-    "Assay": [2, 3, 8, 11, 7],
+    "Assay": [2, 3, 12, 8, 11, 7],
     # UX-RES-5: five steps (Data 2,3 · Continuity 4 · Block & support 5 ·
     # Estimation 6 · Validation & report 7,8,9,10 + final group 12); 3D is Advanced.
     "Resource": [2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -108,20 +108,23 @@ def tour_has_no_side_effects(page, name):
         )
 
 
-def tour(page, name, language):
+def tour(page, name, language, expected_stages=None):
     start = active(page)
     before = raw(page)
+    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
+    stages = expected_stages if expected_stages is not None else ([start] * 4 if is_quick else TOUR[name])
     page.locator("#mobileTourBtn").click()
-    for i, stage in enumerate(TOUR[name]):
+    for i, stage in enumerate(stages):
         page.wait_for_function(
             '(i)=>document.getElementById("tourStepInfo").textContent.includes(String(i+1))',
             arg=i,
         )
         page.wait_for_timeout(100)
-        check(
-            active(page) == stage,
-            f"{name} {language} tour {i+1} opens its described stage",
-        )
+        if not is_quick:
+            check(
+                active(page) == stage,
+                f"{name} {language} tour {i+1} opens its described stage",
+            )
         check(
             fits(page, page.locator("#tourCard")),
             f"{name} {language} tour {i+1} card fits the viewport",
@@ -134,9 +137,15 @@ def tour(page, name, language):
         title = page.locator("#tourTitle").inner_text()
         body = page.locator("#tourBody").inner_text()
         check(
-            title and body and "tour.p" not in title + body,
+            title and body and "tour.p" not in title + body and "tour.quick" not in title + body,
             f"{name} {language} tour {i+1} has translated copy",
         )
+        if not is_quick and name == "Resource" and i == 0:
+            expected_words = ("Data", "Continuity", "Block & support", "Estimation", "Validation & report") if language == "en" else ("Data", "Kontinuitas", "Blok & support", "Estimasi", "Validasi & laporan")
+            check(
+                all(w in body for w in expected_words),
+                f"Resource {language} tour step 1 uses current rail names (T-2): {body}",
+            )
         target = page.evaluate("(i)=>window.TOUR_STEPS[i].target", i)
         check(
             page.locator(target).evaluate(
@@ -165,10 +174,11 @@ def tour(page, name, language):
             )
         if i == 2:
             page.locator("#tourPrev").click()
-            check(
-                active(page) == TOUR[name][1],
-                name + " previous revisits the right stage",
-            )
+            if not is_quick:
+                check(
+                    active(page) == stages[1],
+                    name + " previous revisits the right stage",
+                )
             page.locator("#tourNext").click()
             page.wait_for_timeout(100)
         page.locator("#tourNext").click()
@@ -185,12 +195,14 @@ def tour_smoke(page, name, language):
     """Check responsive localized rendering without replaying every tour step."""
     start = active(page)
     before = raw(page)
-    stage = TOUR[name][0]
+    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
+    stage = start if is_quick else TOUR[name][0]
     page.locator("#mobileTourBtn").click()
     page.wait_for_function(
         '()=>document.getElementById("tourStepInfo").textContent.includes("1")'
     )
-    check(active(page) == stage, f"{name} {language} tour opens its described stage")
+    if not is_quick:
+        check(active(page) == stage, f"{name} {language} tour opens its described stage")
     check(fits(page, page.locator("#tourCard")), f"{name} {language} tour card fits")
     for control in page.locator("#tourCard button:visible").all():
         check(
@@ -200,7 +212,7 @@ def tour_smoke(page, name, language):
     title = page.locator("#tourTitle").inner_text()
     body = page.locator("#tourBody").inner_text()
     check(
-        title and body and "tour.p" not in title + body,
+        title and body and "tour.p" not in title + body and "tour.quick" not in title + body,
         f"{name} {language} tour has translated copy",
     )
     target = page.evaluate("()=>window.TOUR_STEPS[0].target")
@@ -330,8 +342,10 @@ try:
                 page.evaluate("""() => {window.__installClicks=0;const event=new Event('beforeinstallprompt');event.prompt=()=>{window.__installClicks++};event.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(event);}""")
                 menu=page.locator(".mobile-nav-hamburger")
                 install=page.locator("[data-install-app]")
-                for control in (menu,install,page.locator("#lang-switch"),page.locator(".orebit-avatar")):
-                    check(fits(page,control) and control.bounding_box()["height"]>=43 and control.evaluate("e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"),name + " header control is touch-sized and unobscured with install visible " + str(width))
+                help_btn=page.locator("button.orebit-help-bubble.orebit-help-header")
+                profile_btn=page.locator("button.orebit-avatar")
+                for control in (menu,install,page.locator("#lang-switch"),help_btn,profile_btn):
+                    check(fits(page,control) and control.bounding_box()["width"]>=43 and control.bounding_box()["height"]>=43 and control.evaluate("e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"),name + " header control is touch-sized and unobscured with install visible " + str(width))
                 check(install.get_attribute("aria-label")=="Install app",name + " compact install icon has an accessible label")
                 install.click()
                 check(page.evaluate("__installClicks")==1,name + " install invokes the browser prompt exactly once")
@@ -346,24 +360,59 @@ try:
                 check(
                     primary.evaluate("e=>{const r=e.getBoundingClientRect();return [.1,.5,.9].every(x=>[.2,.5,.8].every(y=>e.contains(document.elementFromPoint(r.x+x*r.width,r.y+y*r.height))))}")
                     and page.locator("#mobileTourBtn").is_visible()
-                    and not page.locator(".orebit-help-bubble").is_visible(),
-                    name + " mobile dashboard action is fully unobscured while Tour remains reachable",
+                    and help_btn.is_visible()
+                    and not page.locator(".orebit-help-bubble:not(.orebit-help-header)").is_visible(),
+                    name + " mobile dashboard action is fully unobscured while header Help and bottom Tour remain reachable",
                 )
+                # M-1: Help & Project menus open cleanly and stay inside viewport on phone
+                help_btn.click()
+                check(
+                    page.locator(".orebit-help-menu.open").is_visible()
+                    and fits(page, page.locator(".orebit-help-menu"))
+                    and all(b.bounding_box()["height"] >= 43 for b in page.locator(".orebit-help-menu :is(button,a):visible").all()),
+                    name + f" Help menu is usable and touch-sized at {width}px",
+                )
+                page.keyboard.press("Escape")
+                profile_btn.click()
+                check(
+                    page.locator(".orebit-profile-menu.open").is_visible()
+                    and fits(page, page.locator(".orebit-profile-menu"))
+                    and all(b.bounding_box()["height"] >= 43 for b in page.locator(".orebit-profile-menu .orebit-profile-act:visible").all()),
+                    name + f" Project/Profile menu is usable and touch-sized at {width}px",
+                )
+                page.keyboard.press("Escape")
                 before = raw(page)
+                # Quick mode drawer (M-5): stage navigation only (4 Quick steps, no .drawer-links)
+                page.locator('#mobileBottomNav [data-group="analysis"]').click()
+                drawer_settled(page)
+                check(
+                    page.locator("#mobileNavDrawer").evaluate('e=>e.classList.contains("show")')
+                    and active(page) == 1
+                    and page.locator("#mobileNavDrawer .drawer-links").count() == 0
+                    and page.locator("#mobileNavDrawer .sub-tab").count() == 4,
+                    name + " Quick drawer holds only the 4-step stage navigation (M-5)",
+                )
+                page.locator("#mobileNavDrawer .drawer-close").click()
+                page.wait_for_function("()=>!document.getElementById('mobileNavDrawer').classList.contains('show')")
+                # Switch to Detailed mode to verify grouped Detailed drawer, Export and Advanced
+                page.locator('#journeyMode [data-journey-mode="detailed"]').click()
                 page.locator('#mobileBottomNav [data-group="analysis"]').click()
                 check(
                     page.locator("#mobileNavDrawer").evaluate(
                         'e=>e.classList.contains("show")'
                     )
-                    and active(page) == 1,
-                    name + " Steps opens navigation without silently changing stage",
+                    and active(page) == 1
+                    and page.locator("#mobileNavDrawer .drawer-links").count() == 0
+                    and page.locator("#mobileNavDrawer .drawer-group-label").count() >= 1,
+                    name + " Detailed Steps opens grouped stage navigation without brand links or silently changing stage",
                 )
+                expected_detailed_tabs = list(dict.fromkeys(STAGES[name] + ([13] if name in ("Core", "Assay") else [12])))
                 check(
                     page.locator("#mobileNavDrawer .sub-tab").evaluate_all(
                         "els=>els.map(e=>Number(e.dataset.tab))"
                     )
-                    == STAGES[name],
-                    name + " mobile stages match the desktop guided order",
+                    == expected_detailed_tabs,
+                    name + " Detailed mobile stages match the desktop guided order",
                 )
                 if name == "Core":
                     page.locator("#mobileNavDrawer .drawer-close").click()
@@ -399,8 +448,8 @@ try:
                     'els=>els.map(e=>Array.from(e.parentElement.querySelectorAll(".tab")).indexOf(e)+1)'
                 )
                 check(
-                    advanced == expected and advanced,
-                    name + " Advanced lists every optional owner independently",
+                    advanced == expected and advanced and page.locator("#mobileNavDrawer .drawer-links").count() == 0,
+                    name + " Advanced lists every optional owner independently without brand links",
                 )
                 page.locator("#mobileNavDrawer .sub-tab").first.click(no_wait_after=True)
                 check(
@@ -461,12 +510,22 @@ try:
                     check(install.get_attribute("aria-label")==("Install app" if language=="en" else "Install aplikasi"),name + " install accessible label follows EN/ID")
                     check(menu.get_attribute("aria-label")==("Steps" if language=="en" else "Alur"),name + " header menu accessible label follows EN/ID")
                     if width == 390:
-                        # Tour is a mobile-only entry. Exercise its full flow in both
-                        # locales once at the canonical phone width; other phone and
-                        # tablet breakpoints still exercise its responsive contract.
+                        # Tour is mode-aware. Exercise both Detailed and Quick full tours in both locales.
                         tour(page, name, language)
+                        # T-3: Help menu "Tour this screen" starts at active stage
+                        target_tab = 7 if name == "Core" else 3 if name == "Assay" else 4
+                        page.evaluate("(n)=>showTab(n)", target_tab)
+                        help_btn.click()
+                        page.locator('.orebit-help-menu [data-action="tour"]').click()
+                        page.wait_for_function("()=>window._tourActive===true")
+                        check(active(page) == target_tab, f"{name} {language} Help menu tour starts on active stage {target_tab} (T-3)")
+                        page.locator("#tourCard .tour-skip").click()
+                        page.locator('#journeyMode [data-journey-mode="quick"]').click()
+                        tour(page, name, language)
+                        page.locator('#journeyMode [data-journey-mode="detailed"]').click()
                     elif width != 1440:
                         tour_smoke(page, name, language)
+                page.locator('#journeyMode [data-journey-mode="quick"]').click()
                 page.locator("#mobileTourBtn").click()
                 page.set_viewport_size({"width": 568, "height": 320})
                 page.wait_for_timeout(100)
@@ -505,6 +564,75 @@ try:
                     + str(errors),
                 )
                 page.close()
+        # WP-23 matrix: 320/390/768/1280/1440 x portrait/landscape x 200% zoom x EN/ID x light/dark,
+        # plus offline banner and ready-sample state-aware tour checks.
+        matrix_viewports = (
+            (320, 568, True),
+            (568, 320, True),
+            (390, 844, True),
+            (844, 390, True),
+            (768, 1024, True),
+            (1024, 768, False),
+            (1280, 800, False),
+            (1440, 1000, False),
+        )
+        for name in ("Core", "Assay", "Resource"):
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            page = ctx.new_page()
+            # Clear practice flag to verify default ready-sample state (T-1)
+            page.add_init_script("try{localStorage.removeItem('orebit.samplePractice.v1');localStorage.setItem('orebit.lang','en');}catch(e){}")
+            m_errors = []
+            page.on("pageerror", lambda e: m_errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{server.server_port}/{name}.html")
+            page.wait_for_function("()=>window.__i18nBooted===true")
+            page.evaluate("()=>{window.__matrixErrors=[];if(typeof safeRender==='function'){const o=safeRender;window.safeRender=(l,f)=>o(l,()=>{try{return f()}catch(e){window.__matrixErrors.push(String(e));throw e}});safeRender('matrix-canary',()=>{throw Error('matrix-canary')});}}")
+            check("matrix-canary" in " ".join(page.evaluate("window.__matrixErrors.splice(0)")), f"{name} matrix swallowed-render canary is live")
+            if name == "Core":
+                # T-1: Ready default sample Quick tour step 2 must NOT claim missing collar
+                page.locator("#mobileTourBtn").click()
+                page.wait_for_function("()=>window._tourActive===true")
+                page.locator("#tourNext").click()
+                page.wait_for_function("()=>document.getElementById('tourStepInfo').textContent.includes('2')")
+                s2_body = page.locator("#tourBody").inner_text()
+                check("missing collar" not in s2_body.lower() and "ready" in s2_body.lower(), f"Core ready-sample Quick tour step 2 matches sample state (T-1): {s2_body}")
+                page.locator("#tourCard .tour-skip").click()
+            # Offline banner check (EN & ID)
+            page.evaluate("window.scrollTo(0, 0)")
+            ctx.set_offline(True)
+            page.evaluate("window.dispatchEvent(new Event('offline'))")
+            page.wait_for_function("()=>!document.getElementById('offlineBanner').hidden")
+            check(page.locator("#offlineBanner").is_visible() and fits(page, page.locator("#offlineBanner")), f"{name} offline banner is visible and fits 390px EN")
+            page.locator("#lang-switch").click()
+            if page.locator(".lang-picker-overlay").count():
+                page.locator('.lang-picker-overlay [data-pick="id"]').click()
+            page.wait_for_function("()=>document.documentElement.lang==='id'")
+            check("Mode offline" in page.locator("#offlineBanner").inner_text(), f"{name} offline banner translates to ID")
+            help_text = page.locator(".orebit-help-menu").inner_text()
+            check("help." not in help_text and "Ikuti tour" in help_text, f"{name} Help menu translates cleanly to ID without raw keys")
+            ctx.set_offline(False)
+            page.evaluate("window.dispatchEvent(new Event('online'))")
+            page.wait_for_function("()=>document.getElementById('offlineBanner').hidden")
+            for w, h, mobile in matrix_viewports:
+                page.set_viewport_size({"width": w, "height": h})
+                for theme in ("light", "dark"):
+                    if page.evaluate("document.documentElement.getAttribute('data-theme')||'light'") != theme:
+                        page.evaluate("toggleTheme()")
+                    for zoom in (1, 2):
+                        page.evaluate("(z)=>{document.documentElement.style.zoom=String(z);window.scrollTo(0,0)}", zoom)
+                        page.wait_for_timeout(40)
+                        overflow = page.evaluate("document.documentElement.scrollWidth > innerWidth + 2")
+                        check(not overflow, f"{name} {w}x{h} {theme} zoom={zoom}x has no horizontal overflow")
+                        if zoom == 1:
+                            for sel in ("button.orebit-help-bubble.orebit-help-header", "button.orebit-avatar", "#lang-switch"):
+                                box = page.locator(sel).bounding_box()
+                                check(box and box["width"] >= 43 and box["height"] >= 43, f"{name} {w}x{h} {theme} {sel} >=44px")
+                            if w < 1080:
+                                q_stages = page.locator("#journeyBar.is-quick [data-journey-stage]")
+                                check(q_stages.count() == 4 and all(q_stages.nth(i).is_visible() for i in range(4)), f"{name} {w}x{h} {theme} shows 4-step Quick rail")
+                                check(page.locator("#mobileTourBtn").bounding_box()["height"] >= 43, f"{name} {w}x{h} {theme} bottom Tour >=44px")
+                        page.evaluate("document.documentElement.style.zoom='1'")
+            check(not m_errors and not page.evaluate("window.__matrixErrors.length"), f"{name} matrix has no uncaught or swallowed errors: {m_errors}")
+            ctx.close()
         browser.close()
 finally:
     server.shutdown()

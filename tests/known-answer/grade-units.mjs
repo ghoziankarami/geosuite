@@ -32,4 +32,16 @@ assert.equal(u.fromHeader('ambiguous_grade'),null);
 for(const unit of u.options) {checks++;assert.equal(u.normalize(u.schemaToken(unit)),unit);}
 const parsed=vm.runInContext("_parseSchemaComments('# units: sn_gm3=g/m³, sn_kgm3=kg/m³, au_ppb=ppb\\nhole_id,au_ppb\\nH1,1000')",ctx);
 assert.equal(parsed.meta.units.sn_gm3,'g/m3');assert.equal(parsed.meta.units.sn_kgm3,'kg/m3');assert.equal(parsed.meta.units.au_ppb,'ppb');
+// NUM-01: expectations are the metric definitions written out, tolerance 1e-12
+// relative as fixed at the head of this file. 2,000 t at 1 g/t is 2,000 g = 2 kg.
+close(u.containedTonnes(2000,undefined,1,'g/t'),.002);
+close(u.containedTonnes(2000,undefined,1,'ppm'),.002);
+close(u.containedTonnes(2000,undefined,1000,'ppb'),.002);
+close(u.containedTonnes(2000,undefined,1,'%'),20);
+for(const unit of u.options){checks++;assert.ok(Number.isFinite(u.containedTonnes(2000,1000,0,unit))&&u.containedTonnes(2000,1000,0,unit)===0,`an explicit zero grade is zero metal in ${unit}`);}
+for(const blank of [null,undefined,NaN,'',]){checks++;assert.ok(Number.isNaN(u.containedTonnes(2000,1000,blank,'g/t')),`blank grade ${String(blank)} stays blank, not zero`);}
+for(const blank of [null,undefined]){checks++;assert.ok(Number.isNaN(u.containedTonnes(2000,1000,blank,'g/m³')),`blank volumetric grade ${String(blank)} stays blank, not zero`);}
+checks++;assert.ok(u.isVolumetric('kg/m³')&&u.isVolumetric('g/m³')&&['%','g/t','ppm','ppb'].every(unit=>!u.isVolumetric(unit)),'exactly the two volumetric units are volume weighted');
+checks++;assert.ok(u.metalFormula('g/t').includes('rock_t x grade_gpt')&&u.metalFormula('g/m³').includes('volume_m3 x grade_gm3')&&u.metalFormula('g/m³').includes('rock tonnage is not determined'),'the published formula names the actual support basis per unit family');
+checks++;assert.equal(new Set(u.options).size,u.options.length,'the six supported units are distinct');
 console.log(`${checks} physical grade-unit checks passed`);

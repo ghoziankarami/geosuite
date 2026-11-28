@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from domain_native_fixture import write_domain_fixture
+from geological_review_fixture import reviewed_packet
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'build/build.mjs').exists())
 DIST = Path(os.environ.get('OREBIT_TEST_DIST', ROOT / 'dist'))
@@ -142,7 +143,12 @@ def stage(page, number, mobile):
             page.locator('#mobileBottomNav [data-group="export"]').click()
         else:
             page.locator('#mobileBottomNav [data-group="analysis"]').click()
-            page.locator(f'#mobileNavDrawer [data-tab="{number}"]').click()
+            target = page.locator(f'#mobileNavDrawer [data-tab="{number}"]')
+            if not target.count():
+                page.locator('#mobileNavDrawer .drawer-close').click()
+                page.locator('#journeyMode [data-journey-mode="detailed"]').click()
+                page.locator('#mobileBottomNav [data-group="analysis"]').click()
+            target.click()
     else:
         # Expert-stage keyboard journeys use the real Detailed switch; Quick's
         # four-step rail is covered separately by test_journey_mode.py.
@@ -205,10 +211,13 @@ def cancel_confirmation(page, phase, language, name, full=True):
     # The baseline Assay/Resource box lacks role=dialog; select its real cancel button.
     cancel = page.get_by_role('button', name=cancel_text, exact=True).last
     cancel.wait_for(state='visible')
+    check(cancel.evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' destructive confirmation focuses Cancel initially')
     if full:
         dialog = cancel.locator('xpath=../..')
         assert_dialog(page, dialog, phase + ' confirmation')
-    cancel.focus()
+        # Re-check that pressing Enter immediately from initial Cancel focus (or refocusing Cancel after Tab test) preserves the project.
+        cancel.focus()
     page.keyboard.press('Enter')
     page.wait_for_timeout(120)
     check(delete_button(page, name, phase).count() == 1,
@@ -278,6 +287,211 @@ def bundle_fallback(page, phase, language):
         check(json.loads(raw(page)) == json.loads(before), phase + ' native bundle import restores every raw value')
 
 
+def menus_and_picker(page, phase, language, mobile):
+    """Profile/Help menu arrow keys, Escape focus return, language-picker focus trap."""
+    # Profile menu: role=menu, menuitems, ArrowDown/Up wrap, Home/End, Escape returns focus.
+    avatar = page.locator('#orebitProfileBtn')
+    menu = page.locator('#orebitProfileMenu')
+    avatar.click()
+    menu.wait_for(state='visible')
+    check(menu.get_attribute('role') == 'menu' and avatar.get_attribute('aria-expanded') == 'true',
+          phase + ' ' + language + ' profile menu exposes role=menu and aria-expanded')
+    items = menu.locator('[role="menuitem"]:visible')
+    count = items.count()
+    check(count >= 3, phase + ' ' + language + ' profile menu has at least three menuitems')
+    page.keyboard.press('Home')
+    check(items.nth(0).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' profile Home focuses first menuitem')
+    page.keyboard.press('End')
+    check(items.nth(count - 1).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' profile End focuses last menuitem')
+    page.keyboard.press('ArrowDown')
+    check(items.nth(0).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' profile ArrowDown wraps from last to first')
+    page.keyboard.press('ArrowUp')
+    check(items.nth(count - 1).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' profile ArrowUp wraps from first to last')
+    page.keyboard.press('Escape')
+    menu.wait_for(state='hidden')
+    check(avatar.evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' profile Escape returns focus to its trigger')
+
+    # Help menu: same keyboard model, Escape returns focus to the help bubble.
+    bubble = page.locator('button.orebit-help-bubble')
+    bubble.click()
+    help_menu = page.locator('.orebit-help-menu')
+    help_menu.wait_for(state='visible')
+    check(help_menu.get_attribute('role') == 'menu',
+          phase + ' ' + language + ' help menu exposes role=menu')
+    help_items = help_menu.locator('[role="menuitem"]:visible')
+    check(help_items.count() >= 3, phase + ' ' + language + ' help menu has menuitems')
+    page.keyboard.press('End')
+    last = help_items.count() - 1
+    check(help_items.nth(last).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' help End focuses last menuitem')
+    page.keyboard.press('ArrowDown')
+    check(help_items.nth(0).evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' help ArrowDown wraps to first menuitem')
+    page.keyboard.press('Escape')
+    help_menu.wait_for(state='hidden')
+    check(bubble.evaluate('e=>e===document.activeElement'),
+          phase + ' ' + language + ' help Escape returns focus to the help bubble')
+
+    # Language picker: modal dialog traps Tab and Escape closes it.
+    page.evaluate("window.OrebitI18n.showLangPicker()")
+    picker = page.locator('.lang-picker')
+    picker.wait_for(state='visible')
+    check(picker.get_attribute('role') == 'dialog' and picker.get_attribute('aria-modal') == 'true',
+          phase + ' ' + language + ' language picker is a modal dialog')
+    for _ in range(12):
+        page.keyboard.press('Tab')
+        inside = picker.evaluate('e=>e.contains(document.activeElement)')
+        if not inside:
+            break
+    check(inside, phase + ' ' + language + ' language picker keeps Tab focus inside the dialog')
+    page.keyboard.press('Escape')
+    page.locator('.lang-picker-overlay').wait_for(state='detached')
+    check(page.locator('.lang-picker-overlay').count() == 0,
+          phase + ' ' + language + ' language picker Escape closes the dialog')
+
+
+def destructive_and_history_focus(page, phase, language, mobile):
+    """Destructive Cancel initial focus, version-history restore opener return, and Assay Apply focus."""
+    cancel_text = 'Batal' if language == 'id' else 'Cancel'
+    close_label = 'Tutup' if language == 'id' else 'Close'
+    if phase == 'Core':
+        # (a) Core Quick repair confirmation focuses Cancel initially; immediate Enter aborts without changing STATE.
+        before = raw(page)
+        repair_btn = page.locator('#coreCheckSummary [data-check-action="repair-sample"]')
+        if repair_btn.count() and repair_btn.is_visible():
+            repair_btn.focus()
+            page.keyboard.press('Enter')
+            cancel = page.get_by_role('button', name=cancel_text, exact=True).last
+            cancel.wait_for(state='visible')
+            check(cancel.evaluate('e=>e===document.activeElement'),
+                  f'Core {language} repair confirmation focuses Cancel initially')
+            page.keyboard.press('Enter')
+            page.wait_for_timeout(120)
+            check(raw(page) == before, f'Core {language} immediate Enter on destructive Cancel leaves STATE unchanged')
+
+        # (b) Version-history restore keeps Project Manager opener so Escape returns to profile trigger.
+        profile_projects(page)
+        pm = page.locator('#projectManagerModal')
+        name = 'Version restore test'
+        for _ in (1, 2):
+            pm.evaluate("e => { e.dataset.stalePm = '1'; }")
+            pm.locator('#pmNewName').fill(name)
+            pm.locator('#pmCreateNew').click()
+            page.wait_for_function(
+                "(n) => { const pm = document.getElementById('projectManagerModal'); return !!pm && !pm.dataset.stalePm && !!pm.querySelector('.pm-row[data-name=\"' + n + '\"]'); }",
+                arg=name,
+                timeout=5000,
+            )
+        pm.locator(f'.pm-row[data-name="{name}"] [data-action="history"]').click()
+        hist = page.locator('#historyModal')
+        hist.wait_for(state='visible')
+        check(hist.locator('.modal-close').get_attribute('aria-label') == close_label,
+              f'Core {language} history modal close button uses localized aria-label')
+        hist.locator('button[data-version="1"]').click()
+        cancel = page.get_by_role('button', name=cancel_text, exact=True).last
+        cancel.wait_for(state='visible')
+        check(cancel.evaluate('e=>e===document.activeElement'),
+              f'Core {language} version restore confirmation focuses Cancel initially')
+        confirm_box = cancel.locator('xpath=../..')
+        confirm_box.locator('button').last.focus()
+        page.keyboard.press('Enter')
+        hist.wait_for(state='detached', timeout=5000)
+        pm.wait_for(state='visible', timeout=5000)
+        page.keyboard.press('Escape')
+        pm.wait_for(state='detached', timeout=5000)
+        check(page.locator('button.orebit-avatar').evaluate('e=>e===document.activeElement'),
+              f'Core {language} Escape after version-history restore returns focus to profile trigger')
+    elif phase == 'Assay':
+        # (b) Assay version-history restore keeps Project Manager opener & localized Close label.
+        profile_projects(page)
+        pm = page.locator('#projectManagerModal')
+        save_btn = pm.locator('button[onclick="saveCurrentProject()"]')
+        save_btn.click()
+        page.wait_for_timeout(200)
+        save_btn.click()
+        page.wait_for_timeout(200)
+        page.keyboard.press('Escape')
+        pm.wait_for(state='detached', timeout=5000)
+        profile_projects(page)
+        pm.locator('button[onclick^="showProjectHistoryP2"]').first.click()
+        hist = page.locator('#historyModalP2')
+        hist.wait_for(state='visible')
+        check(hist.locator('button[onclick*="historyModalP2"]').get_attribute('aria-label') == close_label,
+              f'Assay {language} history modal close button uses localized aria-label')
+        restore_btn = hist.locator('button[data-version]').first
+        if restore_btn.count():
+            restore_btn.click()
+            cancel = page.get_by_role('button', name=cancel_text, exact=True).last
+            cancel.wait_for(state='visible')
+            check(cancel.evaluate('e=>e===document.activeElement'),
+                  f'Assay {language} version restore confirmation focuses Cancel initially')
+            cancel.locator('xpath=../..').locator('button').last.focus()
+            page.keyboard.press('Enter')
+            hist.wait_for(state='detached', timeout=5000)
+            pm.wait_for(state='visible', timeout=5000)
+            page.keyboard.press('Escape')
+            pm.wait_for(state='detached', timeout=5000)
+            check(page.locator('button.orebit-avatar').evaluate('e=>e===document.activeElement'),
+                  f'Assay {language} Escape after version-history restore returns focus to profile trigger')
+        else:
+            page.keyboard.press('Escape')
+            hist.wait_for(state='detached', timeout=5000)
+            page.keyboard.press('Escape')
+            pm.wait_for(state='detached', timeout=5000)
+
+        # (c) Assay estimation Apply moves focus cleanly to the destination Stats panel.
+        pkt = reviewed_packet(
+            {'v': [[0,0,6],[100,0,6],[100,100,6],[0,100,6],[0,0,0],[100,0,0],[100,100,0],[0,100,0]],
+             'f': [[0,1,2],[0,2,3],[4,6,5],[4,7,6],[0,4,5],[0,5,1],[1,5,6],[1,6,2],[2,6,7],[2,7,3],[3,7,4],[3,4,0]]},
+            60000,
+        )
+        seeded = page.evaluate("""async base => {
+          const cols = DATA.columns || DATA.cols;
+          const context = await OrebitAssayWorkflow.estimationContext();
+          const geologicalRevision = await _opcSha256(base);
+          const sourceRevision = await _opcAssayDataRevision({columns:cols,rows:DATA.rows});
+          const intervals = DATA.rows.map((row,index) => {
+            const from = Number(row[cols.indexOf('from_m')]), to = Number(row[cols.indexOf('to_m')]);
+            const spans = [{state:'inside',entryMD:from,exitMD:to,supportLength:to-from}];
+            return {parentObservationId:context.parentObservationIds[index],holeId:String(row[cols.indexOf('hole_id')]),
+              from:row[cols.indexOf('from_m')],to:row[cols.indexOf('to_m')],status:'inside',geometryStatus:'measured',
+              domains:[{code:'SAP',status:'inside',insideLength:to-from,outsideLength:0,boundaryLength:0,spans}],
+              spans:spans.map(s=>({...s,geologicalDomainId:'SAP'}))};
+          });
+          const packet = {schema:'orebit-assay-interval-membership',version:1,sourceRevision,geologicalRevision,intervals};
+          packet.revision = await _opcSha256(packet);
+          base.intervalMembership = packet;
+          await OrebitHandoff.acceptReturnedDomain(base);
+          return true;
+        }""", pkt)
+        check(seeded is True, f'Assay {language} seeded measured domain membership for estimation Apply')
+        stage(page, 11, mobile)
+        page.locator('#assay-estimation-domain-0').wait_for(state='visible')
+        page.locator('#assay-estimation-domain-0').check()
+        page.locator('#assay-estimation-boundary').select_option('hard')
+        page.locator('.workflow-estimation-spec input[id="assay-estimation-reviewer"]').fill('a11y-reviewer')
+        page.locator('.workflow-estimation-spec textarea[id="assay-estimation-reason"]').fill('Keyboard Apply focus check')
+        preview_btn = page.locator('.workflow-estimation-spec [data-action-role="inspect"]')
+        preview_btn.focus()
+        page.keyboard.press('Enter')
+        apply_btn = page.locator('.workflow-estimation-spec [data-action-role="apply"]')
+        page.wait_for_function("()=>!document.querySelector('.workflow-estimation-spec [data-action-role=\"apply\"]').disabled", timeout=3000)
+        apply_btn.focus()
+        page.keyboard.press('Enter')
+        page.wait_for_function("()=>OrebitAssayWorkflow.estimationSpecReadiness().then(r=>r.status==='approved')", timeout=5000)
+        page.wait_for_function("()=>currentTab===8&&OrebitAssayWorkflow.reviewedEDAStatus()?.status==='current'", timeout=5000)
+        check(page.evaluate("()=>document.activeElement!==document.body&&document.activeElement===document.querySelector('#tab8.panel.active')"),
+              f'Assay {language} estimation Apply moves focus cleanly to the destination Stats panel (not lost to body)')
+        page.keyboard.press('Tab')
+        check(page.evaluate("()=>document.querySelector('#tab8.panel.active').contains(document.activeElement)"),
+              f'Assay {language} Tab after estimation Apply stays inside the active Stats panel')
+
+
 try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -297,6 +511,20 @@ try:
                     if CASE == 'bundle':
                         continue
                     # Existing keyboard journeys retain their fresh-project precondition.
+                    context = browser.new_context(viewport={'width':width,'height':height},is_mobile=width<1080,has_touch=width<1080)
+                    context.add_init_script(f"localStorage.setItem('orebit.lang','{language}')")
+                    page = context.new_page()
+                    errors = []
+                    page.on('pageerror', lambda e: errors.append(str(e)))
+                if CASE in ('all', 'menus'):
+                    boot(page, phase)
+                    menus_and_picker(page, phase, language, mobile)
+                    destructive_and_history_focus(page, phase, language, mobile)
+                    check(not errors and not page.evaluate('window.__keyboardRenderFailures.length'),
+                          phase + ' ' + language + ' menus and picker have no uncaught or swallowed errors')
+                    context.close()
+                    if CASE == 'menus':
+                        continue
                     context = browser.new_context(viewport={'width':width,'height':height},is_mobile=width<1080,has_touch=width<1080)
                     context.add_init_script(f"localStorage.setItem('orebit.lang','{language}')")
                     page = context.new_page()
@@ -322,13 +550,13 @@ try:
                 reference = page.locator(f'#tab1 [data-i18n="{key}.wf.title"]')
                 check(reference.inner_text() == ('Referensi semua alat' if language == 'id' else 'All tools reference'),
                       phase + ' dashboard names optional reference without implying extra required stages')
-                def press_primary():
-                    primary = page.locator('#tab1 .workflow-actions [data-action-role="next"]').first
+                def press_primary(selector='#tab1 .workflow-actions [data-action-role="next"]'):
+                    primary = page.locator(selector).first
                     primary.focus()
                     page.keyboard.press('Enter')
                     page.wait_for_function("()=>document.activeElement===document.querySelector('.panel.active')", timeout=3000)
                 quick_core = phase == 'Core' and page.evaluate("localStorage.getItem('orebit.journeyMode.v1')") != 'detailed'
-                press_primary()
+                press_primary('#tab1 .workflow-actions [data-dashboard-action="import"]' if quick_core else '#tab1 .workflow-actions [data-action-role="next"]')
                 # Quick (the default) leads Core with Add data; Detailed starts the review at Validation.
                 check(active(page) == {'Core':2 if quick_core else 7,'Assay':3,'Resource':3}[phase],
                       phase + ' primary Enter opens its intended stage')
@@ -386,10 +614,10 @@ try:
                     page.locator('#assay-stage-note-3').fill('Keyboard accessibility review')
                     page.locator('#tab3 .workflow-stage-bar-next').focus()
                     page.keyboard.press('Enter')
-                    page.wait_for_function("()=>document.activeElement===document.querySelector('#tab8.panel.active')", timeout=3000)
-                    check(active(page) == 8 and reviewed.evaluate('e=>e.classList.contains("workflow-reviewed")'),
-                          'Assay Record and continue focuses Stats and retains the Data approval badge')
-                    check(not page.locator('nav.tabs .tab[onclick="showTab(8)"]').evaluate('e=>e.classList.contains("workflow-reviewed")'),
+                    page.wait_for_function("()=>document.activeElement===document.querySelector('#tab12.panel.active')", timeout=3000)
+                    check(active(page) == 12 and reviewed.evaluate('e=>e.classList.contains("workflow-reviewed")'),
+                          'Assay Record and continue focuses QAQC and retains the Data approval badge')
+                    check(not page.locator('nav.tabs .tab[onclick="showTab(12)"]').evaluate('e=>e.classList.contains("workflow-reviewed")'),
                           'Assay continuation does not approve the destination stage')
                     assert_stage_context(page, 'Assay Record and continue')
                     stage(page, 13, mobile)
@@ -401,7 +629,7 @@ try:
                 if not mobile:
                     selected = page.locator('nav.tabs .tab.active')
                     selected.focus()
-                    expected = {'Core':[2,7],'Assay':[2,3,8],'Resource':[2,3,4]}[phase]
+                    expected = {'Core':[2,7],'Assay':[2,3,12],'Resource':[2,3,4]}[phase]
                     for target in expected:
                         page.keyboard.press('ArrowDown')
                         check(active(page) == target, phase + ' ArrowDown follows disclosed main stage order')

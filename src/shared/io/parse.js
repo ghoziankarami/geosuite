@@ -56,7 +56,7 @@ function _parseStripBOM(text) {
 // exports). Returns { meta, rest } -- `rest` is the text with those lines
 // removed, ready for tokenizing.
 function _parseSchemaComments(text) {
-  const meta = { schema: null, source: null, units: {}, notes: null, raw: [] };
+  const meta = { schema: null, source: null, units: Object.create(null), notes: null, raw: [] };
   const lines = text.split(/\r?\n/);
   let cursor = 0;
   while (cursor < lines.length && lines[cursor].trim().startsWith('#')) {
@@ -80,6 +80,14 @@ function _parseSchemaComments(text) {
   }
   const hasMeta = meta.schema || meta.source || Object.keys(meta.units).length || meta.notes;
   return { meta: hasMeta ? meta : null, rest: lines.slice(cursor).join('\n') };
+}
+
+function _parseSetOwn(obj, key, value) {
+  if (key === '__proto__') {
+    Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    obj[key] = value;
+  }
 }
 
 // Tokenize the FULL text (not line-by-line) with a quote-aware state
@@ -304,7 +312,7 @@ function coerceTokenRows(tokenized, decimal) {
   const rows = tokenized.tokenRows.map(fields => {
     const obj = {};
     for (let j = 0; j < tokenized.headers.length; j++) {
-      obj[tokenized.headers[j]] = _parseCoerceCell(fields[j], decimal);
+      _parseSetOwn(obj, tokenized.headers[j], _parseCoerceCell(fields[j], decimal));
     }
     return obj;
   });
@@ -428,10 +436,10 @@ function parseResultToCoreStringRows(parsed) {
   return parsed.rows.map(row => {
     const out = {};
     for (const h of parsed.headers) {
-      const v = row[h];
-      if (v === null || v === undefined) out[h] = '';
-      else if (typeof v === 'object') out[h] = String(v.value); // BDL marker, halved
-      else out[h] = String(v);
+      const v = Object.prototype.hasOwnProperty.call(row, h) ? row[h] : undefined;
+      if (v === null || v === undefined) _parseSetOwn(out, h, '');
+      else if (typeof v === 'object') _parseSetOwn(out, h, String(v.value)); // BDL marker, halved
+      else _parseSetOwn(out, h, String(v));
     }
     return out;
   });

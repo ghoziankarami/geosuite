@@ -136,10 +136,15 @@
       var button=document.createElement('button');button.type='button';button.dataset.journeyMode=entry[0];button.textContent=tr(entry[1]);button.setAttribute('aria-pressed',String(mode===entry[0]));
       button.addEventListener('click',function(){setMode(entry[0]);});switcher.append(button);
     });
+    // The hint that used to sit under the rail now lives on the switch itself.
+    switcher.title = tr('journey.explain.quick') + ' · ' + tr('journey.explain.detailed');
+    switcher.setAttribute('aria-description', switcher.title);
     if (focusedMode) switcher.querySelector('[data-journey-mode="'+focusedMode+'"]').focus({preventScroll:true});
   }
+  function syncMore(o){if(here==='Core'){var s=document.getElementById('coreQuickMoreStats'),b=document.getElementById('coreQuickMoreBtn');s&&(s.hidden=!o);b&&b.setAttribute('aria-expanded',String(!!o));}}
   function render() {
     renderMode();
+    if (mode === 'detailed') syncMore(true);
     // The strip lives at the top of the active stage panel: panels already sit in the
     // content column on desktop and in the single column on a phone.
     var panelHost = document.querySelector('.panel.active');
@@ -162,7 +167,9 @@
       var summary = document.getElementById('resultSummary');
       if (summary && summary.parentElement === panelHost) {
         if (!resultAnchor) { resultAnchor = document.createComment('detailed result location'); summary.before(resultAnchor); }
-        if (mode === 'quick' && sidebarHost && panelHost.firstElementChild !== summary) panelHost.prepend(summary);
+        if (mode === 'quick' && sidebarHost) {
+          if (panelHost.firstElementChild !== summary) panelHost.prepend(summary);
+        }
         else if (mode === 'quick' && !sidebarHost && bar.nextSibling !== summary) bar.after(summary);
         else if (mode === 'detailed' && resultAnchor.nextSibling !== summary) resultAnchor.after(summary);
       }
@@ -192,29 +199,41 @@
         resultState = summary && summary.dataset.state,
         sample = here === 'Core' && typeof window.__isSampleData === 'function' && window.__isSampleData(),
         dash = here === 'Core' ? document.getElementById('coreCheckSummary') : null,
-        // The blocked built-in sample is still an invitation to add data; once it is ready (or is the user's own) we are in Check.
-        coreStep = (sample && dash && dash.dataset.state === 'blocked') || (activePanel() === 2 && !(summary && !summary.hidden)) ? 1 : 2,
-        resourceStep = ['ready', 'partial', 'empty'].indexOf(resultState) >= 0 ? 4 : 3,
+        checked = !!window.__coreQuickStepChecked,
+        // Start on Add data (1) on initial Core landing or before own files are read; advance to Check (2) once own data or repair/validation is active.
+        coreStep = (activePanel() === 2 && !(summary && !summary.hidden)) || (sample && dash && dash.dataset.state === 'blocked') || (sample && activePanel() === 1 && !checked) ? 1 : 2,
+        viewingSettings = here === 'Resource' && window.__resourceQuickView === 'settings',
+        resourceStep = (['ready', 'partial', 'empty'].indexOf(resultState) >= 0 && !viewingSettings) ? 4 : 3,
         currentStep = here === 'Core' ? coreStep : here === 'Assay' ? 3 : resourceStep,
-        estimate = document.querySelector('[data-check-action=estimate]');
+        estimate = (panelHost && panelHost.querySelector('[data-check-action=estimate]')) ||
+          (typeof _coreAnalysisReady === 'function' && _coreAnalysisReady() && document.querySelector('[data-check-action=estimate]')) || null;
       quick.forEach(function(step,i){
         // Resource owns Estimate (its review and run) as well as Result; Core owns Add data and Check.
         var n=i+1,owner=here==='Resource'&&n>=3?'Resource':step[1],local=here===owner,
-          back=!local&&here==='Resource'&&owner==='Core'&&!(window.__OREBIT_RT__ && !window.__OREBIT_RT__.single)&&remoteReady('Core');
+          back=!local&&here==='Resource'&&owner==='Core'&&!(window.__OREBIT_RT__ && !window.__OREBIT_RT__.single);
         var item=document.createElement('li'),node=document.createElement(local||back?'button':'span');
         node.className='journey-stage';node.dataset.journeyStage=String(n);
         if(local){
           node.type='button';
           node.addEventListener('click',function(){
             if(here==='Core'&&n===3){if(estimate&&!estimate.disabled)estimate.click();}
-            else if(here==='Resource')showTab(1);
+            else if(here==='Resource'){
+              window.__resourceQuickView=n===3?'settings':'result';
+              showTab(1);
+              if(typeof window.safeRender==='function'&&typeof window.renderResultSummary==='function')window.safeRender('result summary',window.renderResultSummary);
+              else if(typeof window.renderResultSummary==='function')window.renderResultSummary();
+            }
             else showTab(n===2&&document.body.classList.contains('core-own-data')?2:step[2]);
           });
         }else if(back){
           node.type='button';node.title=tr('journey.otherModule').replace('{module}','Core');
           node.addEventListener('click',function(){
-            Promise.resolve(openRemoteStage('Core',2)).then(function(ok){if(!ok&&typeof toast==='function')toast(tr('journey.stageFailed'),'warn');})
-              .catch(function(error){console.warn('[journey quick back]',error);if(typeof toast==='function')toast(tr('journey.stageFailed'),'warn');});
+            if(remoteReady('Core')){
+              Promise.resolve(openRemoteStage('Core',n===1?2:1)).then(function(ok){if(!ok&&typeof toast==='function')toast(tr('journey.stageFailed'),'warn');})
+                .catch(function(error){console.warn('[journey quick back]',error);if(typeof toast==='function')toast(tr('journey.stageFailed'),'warn');});
+            }else{
+              window.location.href='Core.html';
+            }
           });
         }else node.title=tr('journey.otherModule').replace('{module}',owner);
         if(n===currentStep){item.className='is-current';node.setAttribute('aria-current','step');}
@@ -228,14 +247,16 @@
         if(!node.getAttribute('aria-label'))node.setAttribute('aria-label',n+'. '+tr(step[0]));
         node.append(num,name);item.append(node);list.append(item);
       });
-      bar.replaceChildren(list);bar.classList.add('is-quick');return;
+      list.className = 'journey-list';
+      bar.replaceChildren(list); bar.classList.remove('is-detailed'); bar.classList.add('is-quick'); return;
     }
-    bar.classList.remove('is-quick');
+    bar.classList.remove('is-quick'); bar.classList.add('is-detailed');
     var current = PANEL_STAGE[here](activePanel());
     // Phone: one quiet line saying where you are. The bottom navigation and the Steps drawer already
     // move between stages there, so the strip adds no extra row of touch targets.
     var compact = !!(window.matchMedia && window.matchMedia('(max-width: 820px)').matches);
     var list = document.createElement('ol');
+    list.className = 'journey-list';
     STAGES.forEach(function (stage) {
       var n = stage[0], module = stage[1], panel = stage[2], item = document.createElement('li');
       var local = module === here && !(compact && n === current), remote = module !== here && !compact && !(window.__OREBIT_RT__ && !window.__OREBIT_RT__.single), node = document.createElement(local || remote ? 'button' : 'span');
@@ -300,13 +321,14 @@
     // Returning to Quick from a Detailed stage lands on the Quick screen for this module,
     // so the user is never left on a stage page that the four-step rail does not describe.
     if (was === 'detailed' && mode === 'quick' && typeof showTab === 'function') {
-      if (here === 'Resource') showTab(1);
+      if (here === 'Resource' || here === 'Assay') showTab(1);
       else if (here === 'Core') showTab(document.body.classList.contains('core-own-data') ? 2 : 1);
     }
-    // The Core dashboard's lead action depends on the mode (Import in Quick, Start review in Detailed).
-    if (was !== mode && window.OrebitScreeningWorkflow && typeof OrebitScreeningWorkflow.refresh === 'function') OrebitScreeningWorkflow.refresh();
+    syncMore(mode === 'detailed');
+    renderMode();
+    if (was !== mode) { window.OrebitScreeningWorkflow?.refresh?.(); window.OrebitAssayWorkflow?.refresh?.(); }
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  window.OrebitJourney = { render: render, setMode: setMode, stageOf: function (n) { return PANEL_STAGE[here](n); } };
+  window.OrebitJourney = { render: render, setMode: setMode, mode: function () { return mode; }, stageOf: function (n) { return PANEL_STAGE[here](n); } };
 })();

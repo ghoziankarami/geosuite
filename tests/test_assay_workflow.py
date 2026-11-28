@@ -7,11 +7,14 @@ from journey_test_helpers import ensure_detailed_mode, open_detailed_tab
 from geological_review_fixture import reviewed_packet
 
 def _workflow_options(page, disclosure):
-    # Follow the native disclosure before editing; keep all numerical assertions.
+    # Follow the native disclosure before editing; visible decision cards stay open by design.
     target = page.locator('#' + disclosure)
-    if not target.evaluate('e=>e.open'):
-        target.locator(':scope > summary').click()
-    assert target.evaluate('e=>e.open'), 'Task Options must expose its actual controls'
+    if target.evaluate("e => e.tagName === 'DETAILS'"):
+        if not target.evaluate('e=>e.open'):
+            target.locator(':scope > summary').click()
+        assert target.evaluate('e=>e.open'), 'Task Options must expose its actual controls'
+    else:
+        assert target.is_visible(), 'Decision card must expose its actual controls'
 
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'build/build.mjs').exists())
 passed=0
@@ -40,7 +43,7 @@ try:
   p.evaluate('window.__workflowFailures=[]')
   csv=Path(tmp)/'general-gold.csv';csv.write_text('hole_id,from_m,to_m,au_gpt,cu_pct,midx,midy,midz,domain\n'+''.join(f'H{i//4}, {i%4*2}, {i%4*2+2}, {1000 if i==11 else i}, {i/10}, {100+i//4*30}, 200, {300-i%4*2}, D\n' for i in range(12)))
   stage(p,2);p.locator('#fileInput').set_input_files(str(csv));p.wait_for_function('() => DATA.rows.length===12&&currentTab===3')
-  check(p.locator('nav.tabs .tab:visible').count()==7,'Main navigation has dashboard plus six steps: '+str(p.evaluate("[...document.querySelectorAll('nav.tabs .tab')].map(e=>[e.textContent,e.dataset.workflowAdvanced,getComputedStyle(e).display])"))+str(errors))
+  check(p.locator('nav.tabs .tab:visible').count()==8,'Main navigation has dashboard plus seven steps including QA/QC: '+str(p.evaluate("[...document.querySelectorAll('nav.tabs .tab')].map(e=>[e.textContent,e.dataset.workflowAdvanced,getComputedStyle(e).display])"))+str(errors))
   check(p.locator('#tab3 .assay-workflow-card').is_visible(),'Upload leads to the real validation stage')
   check(status(p,3)=='not-reviewed','Opening a tab never claims analyst review')
   p.wait_for_timeout(100)
@@ -138,7 +141,9 @@ try:
   check(p.evaluate("_treatmentDecisions.au_gpt.reviewed&&_treatmentDecisions.au_gpt.reviewReason.includes('Synthetic reviewed cap')&&_treatmentDecisionHistory.some(d=>d.kind==='no-cap')"),'Treatment reasons and decision history survive the project treatment save/restore boundary')
   p.evaluate("undoTopCut('au_gpt')")
   check(p.evaluate("!_capLog.au_gpt&&_treatmentDecisionHistory.some(d=>d.kind==='cap-undo')"),'Undo removes the active cap and appends an auditable decision-history entry')
-  p.evaluate('showTab(8)');p.wait_for_selector('#logTransformReason')
+  p.evaluate('showTab(8)');p.wait_for_selector('#assayTransformOptions')
+  _workflow_options(p, 'assayTransformOptions')
+  p.wait_for_selector('#logTransformReason')
   original_cu=p.evaluate("DATA.rows.map(r=>r[colIdx('cu_pct')])")
   check(p.evaluate("applyLogTransformReviewed('cu_pct')===false"),'Descriptive log transform also requires an explicit reason')
   p.locator('#logTransformReason').fill('Diagnostic distribution view only; no inverse contract for physical estimation.')

@@ -182,53 +182,91 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="resource-input-security-") as temp, sync_playwright() as pw:
             folder = Path(temp)
-            fixture = folder / "synthetic-resource-labels.csv"
+            fixture = folder / "O'Neil & <img src=x onerror=\"window.__resourceInputMarker=(window.__resourceInputMarker||0)+1\">.csv"
             rows = []
             for hole, (x, y) in enumerate([(0, 0), (50, 0), (0, 50), (50, 50)]):
                 for interval in range(10):
                     rows.append([f"AUDIT{hole + 1}<&'\"", interval, interval + 1, 500000 + x, 9000000 + y, 100 - interval, "ORE<&'\"", PAYLOAD, 1 + interval / 100 + hole / 20])
-            for domain in ["__proto__", "constructor", "toString"]:
-                rows.append(["OTHER", 0, 1, 500025, 9000025, 100, "ORE", domain, 1])
+            for index, domain in enumerate(["__proto__", "constructor", "toString"]):
+                litho = ["__proto__", "constructor", "toString"][index]
+                rows.append([domain, 0, 1, 500025 + index, 9000025 + index, 100, litho, domain, 1])
             with fixture.open("w", newline="") as handle:
                 writer = csv.writer(handle)
                 writer.writerow(["hole_id", "from_m", "to_m", "midx", "midy", "midz", "lithology", "domain", "ni_pct"])
                 writer.writerows(rows)
             browser = pw.chromium.launch(headless=True, args=["--no-sandbox"])
             context = browser.new_context(accept_downloads=True, viewport={"width":1440,"height":1000})
-            context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+            external_requests = []
+            external_after_boot = []
+            booted = False
+            def handle_route(route):
+                if route.request.url.startswith(base + "/"):
+                    route.continue_()
+                else:
+                    external_requests.append(route.request.url)
+                    if booted:
+                        external_after_boot.append(route.request.url)
+                    route.abort()
+            context.route("**/*", handle_route)
             page = ready(context, base)
+            booted = True
             nav(page, 2)
             page.locator("#fileInput").set_input_files(str(fixture))
-            page.wait_for_function("()=>DATA.name==='synthetic-resource-labels.csv'&&DATA.rows.length===43")
+            page.wait_for_function("args=>DATA.name===args[0]&&DATA.rows.length===43", arg=[fixture.name])
+            check(fixture.name in page.locator("#dataTag").inner_text() and "&amp;" not in page.locator("#dataTag").inner_text(), "dataTag textContent renders special characters literally without double-escaping")
             literal_boundary(page, "#tab2 #dataPreview", 0, "CSV upload preview shows literal labels and never executes a handler")
             preview = page.locator("#tab2 #dataPreview").inner_text()
             check(all("D" + name + "=1" in preview for name in ["__proto__", "constructor", "toString"]), "all arbitrary domain labels retain their true counts")
             check(page.evaluate("p=>DATA.rows.filter(r=>rowVal(r,'domain')===p).length===40", PAYLOAD), "import keeps every original domain value in the analytical data")
+            nav(page, 1)
+            dash_domains = page.locator("#dashDomainTable").inner_text()
+            check(all(name in dash_domains and "function" not in dash_domains for name in ["__proto__", "constructor", "toString"]), "Resource dashboard domain tally handles prototype keys cleanly")
             select_domain(page)
             calculate(page)
+            nav(page, 5)
+            for details in page.locator("#densityTableEditor").locator("xpath=ancestor::details").all():
+                if details.get_attribute("open") is None:
+                    details.locator(":scope > summary").click()
+            page.locator("#densityTableEditor input.dens-tbl-input").first.wait_for(state="visible")
+            page.locator('#densityTableEditor button[onclick="applyDensityTable()"]').click()
+            check(page.evaluate("()=>blockState.densityTableActive===true&&Number.isFinite(blockState.densityTable.toString)"), "variable density editor handles prototype-key lithologies without prototype collision")
             for language in ["id", "en"]:
                 marker = page.evaluate("window.__resourceInputMarker")
                 page.evaluate("lang=>applyLanguage(lang)", language)
                 literal_boundary(page, "#kcmiNarrative", marker, language + " report redraw keeps the uploaded label inert")
             nav(page, 2)
+            before_reject = page.evaluate("()=>JSON.stringify({name:DATA.name,rows:DATA.rows.length,est:estimState.results?.estimated})")
+            malformed = folder / "malformed.orebit"
+            malformed.write_text("{broken", encoding="utf-8")
+            with page.expect_file_chooser() as chooser:
+                page.locator('#tab2 button[onclick="importBundle()"]').click()
+            chooser.value.set_files(str(malformed))
+            page.wait_for_timeout(200)
+            check(page.evaluate("()=>JSON.stringify({name:DATA.name,rows:DATA.rows.length,est:estimState.results?.estimated})") == before_reject, "malformed .orebit import is rejected without mutating active Resource project")
+            check(page.evaluate("()=>{try{parseProjectBundleText('x'.repeat(OREBIT_PROJECT_MAX_BYTES+1));return false;}catch(e){return e.code==='PROJECT_TOO_LARGE';}}"), "parseProjectBundleText enforces OREBIT_PROJECT_MAX_BYTES")
             page.locator("button.orebit-avatar").click()
-            page.once("dialog", lambda dialog: dialog.accept("synthetic-resource-labels.orebit"))
+            page.once("dialog", lambda dialog: dialog.accept("../../traversal-Resource.orebit"))
             with page.expect_download() as result:
                 page.locator('.orebit-profile-menu [data-act="export"]').click()
+            check(result.value.suggested_filename == "traversal-Resource.orebit", "exportBundle strips directory traversal from filename")
             project = folder / "synthetic-resource-labels.orebit"
             result.value.save_as(str(project))
             bundle = json.loads(project.read_text())
             domain_index = bundle["data"]["cols"].index("domain")
             check(sum(row[domain_index] == PAYLOAD for row in bundle["data"]["rows"]) == 40, "native project retains exact uploaded domain values")
+            booted = False
             reopened = ready(context, base)
+            booted = True
             nav(reopened, 2)
             with reopened.expect_file_chooser() as chooser:
                 reopened.locator('#tab2 button[onclick="importBundle()"]').click()
             chooser.value.set_files(str(project))
-            reopened.wait_for_function("()=>DATA.rows.length===43&&DATA.name==='synthetic-resource-labels.csv'")
+            reopened.wait_for_function("args=>DATA.rows.length===43&&DATA.name===args[0]", arg=[fixture.name])
             literal_boundary(reopened, "#tab2 #dataPreview", 0, "native project reopen renders labels literally without executing markup")
             select_domain(reopened)
             check(page.evaluate("window.__resourceInputMarker===0") and reopened.evaluate("window.__resourceInputMarker===0"), "no uploaded script ran anywhere in either browser page")
+            check(all(u == "https://geosuite.orebit.id/03-latest.json" for u in external_requests), "only the documented optional update-check endpoint is ever requested at boot: " + repr(external_requests))
+            check(external_after_boot == [], "zero external requests occur after boot during upload, estimation, export, or reopen: " + repr(external_after_boot))
             for current in [page, reopened]:
                 check(not current.audit_errors and current.evaluate("window.__resourceInputFailures.length===0"), "workflow produces no page or swallowed-render failures")
             browser.close()

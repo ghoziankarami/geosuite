@@ -76,6 +76,28 @@ def traces(page):
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
 
+def drawer_modes(browser,port,lang):
+    # Quick mode (default) is deliberately without a Validation drawer entry: its journey steps route Check to tab 1
+    # (journey.js quick steps). Detailed mode must expose data-tab="7" and reach Validation at 768 and 390 px.
+    for width in (768,390):
+        for mode in ('quick','detailed'):
+            page=browser.new_page(viewport={'width':width,'height':844})
+            if mode=='detailed':page.add_init_script("try{localStorage.setItem('orebit.journeyMode.v1','detailed')}catch(e){}")
+            page.goto(f'http://127.0.0.1:{port}/Core.html');ready(page,lang)
+            if not page.locator('#mobileBottomNav').is_visible():
+                check(False,f'{lang} {width}px {mode}: phone bottom navigation is not visible');page.close();continue
+            page.locator('#mobileBottomNav [data-group="analysis"]').click()
+            tab7=page.locator('#mobileNavDrawer .sub-tab[data-tab="7"]')
+            if mode=='quick':
+                check(tab7.count()==0 and page.locator('#mobileNavDrawer .sub-tab[data-journey-stage]').count()>0,
+                      f'{lang} {width}px quick: drawer lists journey stages and deliberately has no Validation tab')
+            else:
+                check(tab7.count()==1,f'{lang} {width}px detailed: drawer exposes Validation (data-tab=7)')
+                tab7.click()
+                active=page.evaluate("()=>Array.from(document.querySelectorAll('nav.tabs .tab')).filter(t=>t.classList.contains('active')).map(t=>t.getAttribute('onclick'))")
+                check(active==['showTab(7)'],f'{lang} {width}px detailed: stage 7 reachable from the drawer, active {active}')
+            page.close()
+
 def main():
     server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(DIST)))
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -83,9 +105,13 @@ def main():
         with tempfile.TemporaryDirectory(prefix='core7-unavailable-') as directory,sync_playwright() as pw:
             folder=Path(directory);ids,assays,geology,coordinates=fixture(folder)
             browser=pw.chromium.launch()
+            for lang in ('en','id'):drawer_modes(browser,server.server_port,lang)
             for lang,width in (('en',1440),('en',768),('en',390),('id',1440),('id',768),('id',390)):
                 for no_assay in (False,True):
                     page=browser.new_page(viewport={'width':width,'height':1000 if width>768 else 844})
+                    # Quick journey (default) drawer lists journey stages only; Validation (tab 7) is a detailed-mode tab.
+                    # The phone stage-7 route therefore runs in detailed mode. Desktop keeps the default mode.
+                    if width<=768:page.add_init_script("try{localStorage.setItem('orebit.journeyMode.v1','detailed')}catch(e){}")
                     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     page.goto(f'http://127.0.0.1:{server.server_port}/Core.html');ready(page,lang);stage(page,2)
                     names=('collar.csv','litho.csv') if no_assay else ('collar.csv','assay.csv','litho.csv')

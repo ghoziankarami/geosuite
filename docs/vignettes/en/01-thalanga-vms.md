@@ -313,13 +313,13 @@ Leave-one-out: 92 pairs.
 
 | Method | Slope | r² | Bias | RMSE |
 |---|---:|---:|---:|---:|
-| OK | 0.73 | 0.73 | 0.08 | 4.72 |
-| IDW | 0.77 | 0.75 | 0.24 | 4.62 |
-| NN | 0.82 | 0.73 | -0.12 | 4.84 |
+| OK | 1.01 | 0.73 | 0.08 | 4.72 |
+| IDW | 0.97 | 0.75 | 0.24 | 4.62 |
+| NN | 0.89 | 0.73 | -0.12 | 4.84 |
 
 ![Cross-validation](img/thalanga-12-resource-crossval.png)
 
-Slope below1 indicates smoothing. Small mean bias does not establish accurate individual blocks; inspect errors by grade and position before block decisions.
+Slope is the regression of actual on estimate: below 1 the estimates exaggerate contrast (high grades too high, low grades too low), above 1 they are too smooth. Small mean bias does not establish accurate individual blocks; inspect errors by grade and position before block decisions.
 
 ## 10. Confidence and grade-tonnage
 

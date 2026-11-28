@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Core — GeoSuite v3.2.4
+Orebit Core — GeoSuite v3.3.0
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: core-v3.2.4-source
+Build: core-v3.3.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="core-v3.2.4-source";</script>
+<script>window.OREBIT_BUILD_ID="core-v3.3.0-source";</script>
+
 
 
 
@@ -29,11 +30,12 @@ Terms: https://geosuite.orebit.id/terms
 
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.2.4"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.3.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Core">
 <meta name="product-stage" content="Core">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; script-src-elem 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://server.arcgisonline.com https://*.arcgisonline.com; connect-src 'self' https://orebit.id https://geosuite.orebit.id https://oauth2.googleapis.com https://www.googleapis.com https://accounts.google.com https://server.arcgisonline.com https://*.arcgisonline.com; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self' https://orebit.id; frame-src 'self' https://docs.google.com https://accounts.google.com;">
+<noscript><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; script-src-elem 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://server.arcgisonline.com https://*.arcgisonline.com; connect-src 'self' https://orebit.id https://geosuite.orebit.id https://oauth2.googleapis.com https://www.googleapis.com https://accounts.google.com https://server.arcgisonline.com https://*.arcgisonline.com; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self' https://orebit.id; frame-src 'self' https://docs.google.com https://accounts.google.com;"></noscript>
+<script>(function(){var b="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; script-src-elem 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://server.arcgisonline.com https://*.arcgisonline.com; connect-src 'self' https://orebit.id https://geosuite.orebit.id https://oauth2.googleapis.com https://www.googleapis.com https://accounts.google.com https://server.arcgisonline.com https://*.arcgisonline.com; font-src 'self' data:; worker-src 'self' blob:; base-uri 'self'; form-action 'self' https://orebit.id; frame-src 'self' https://docs.google.com https://accounts.google.com;",o=null;try{if(localStorage.getItem("orebit.aiChat.enabled.v1")==="1"){var r=String(localStorage.getItem("orebit.aiChat.cspOrigin.v1")||"").trim();if(r&&!/[\s;,*'"\\]/.test(r)){var u=new URL(r);if(!u.username&&!u.password&&u.origin&&u.origin!=="null"&&u.origin===r&&(u.protocol==="https:"||(u.protocol==="http:"&&(u.hostname==="127.0.0.1"||u.hostname==="localhost")))){o=u.origin;}}}}catch(e){}try{Object.defineProperty(window,"__OREBIT_CSP_CHAT_ORIGIN__",{value:o,writable:false,configurable:false,enumerable:true});}catch(e){window.__OREBIT_CSP_CHAT_ORIGIN__=o;}var c=o?b.replace(/(\bconnect-src\s+[^;]*)/,function(m){return m+" "+o;}):b;var m=document.createElement("meta");m.httpEquiv="Content-Security-Policy";m.content=c;document.head.appendChild(m);})();</script>
 <title>Orebit Core</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Installable offline app (src/pwa/): the macOS/Linux route to GeoSuite. Absolute paths:
@@ -455,8 +457,8 @@ Terms: https://geosuite.orebit.id/terms
 <script src="vendor/jszip.min.js"></script>
 <script>
 const SAMPLE_DATA = /* @orebit-inline: assets/sample/core.json */;
-// Corrected synthetic source tables are download-only. The default remains
-// imperfect; corrections pass through the ordinary CSV mapping/validation owner.
+// Corrected collar/geology tables back the ready built-in sample. The original
+// incomplete tables remain available as practice data; imports still use the normal CSV gates.
 const SAMPLE_SOURCE_TABLES = /* @orebit-inline: assets/sample/core-source.json */;
 const SAMPLE_SOURCE_DATA = {...SAMPLE_DATA, ...SAMPLE_SOURCE_TABLES};
 </script>
@@ -493,6 +495,8 @@ const SAMPLE_SOURCE_DATA = {...SAMPLE_DATA, ...SAMPLE_SOURCE_TABLES};
 /* @orebit-inline: shared/ui/pwa.js */
 /* @orebit-inline: shared/ui/journey.js */
 /* @orebit-inline: shared/ui/quick-run.js */
+/* @orebit-inline: shared/ui/commands.js */
+/* @orebit-inline: shared/ui/chat-panel.js */
 /* @orebit-inline: shared/ui/screening-workflow.js */
 /* @orebit-inline: shared/ui/core-validation-repair.js */
 /* @orebit-inline: shared/geom/primitives.js */
@@ -690,7 +694,7 @@ function orebitConfirm(message, opts) {
     box.appendChild(msg); box.appendChild(btnRow);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
-    openModalDialog(box, {overlay, label:message, close:()=>done(false), initialFocus:ok});
+    openModalDialog(box, {overlay, label:message, close:()=>done(false), initialFocus:(opts.destructive || opts.initialFocus === 'cancel') ? cancel : ok});
   });
 }
 
@@ -699,7 +703,8 @@ function orebitConfirm(message, opts) {
 
 
 
-async function dbPut(record) {
+async function dbPut(record, opts) {
+  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -960,7 +965,10 @@ function _injectTabHelp(n) {
   // Dedupe: remove the legacy static .hint banner that sits at the top of the panel
   // (template-level per-tab hint) so we don't show two stacked help blocks.
   const legacy = panel.querySelector(':scope > .hint');
-  if (legacy) legacy.remove();
+  // Domain runs inside screening-guided mode, whose workflow card already supplies
+  // the documentation link and whose CSS hides tab-help to avoid duplicate/touch
+  // disclosures. Keep its localized functional hint visible in that mode.
+  if (legacy && n !== 14) legacy.remove();
 }
 
 // ============= i18n — TRANSLATION HELPER (shared across P1/P2/P3) =============
@@ -1223,7 +1231,9 @@ window.TAB_HELP = {
   12: { en:{t:"Composite", d:"Build fixed-length composites for even support before statistics and estimation. <a data-docs=\"ref/tabs\" data-docs-find=\"Composite\">More on compositing →</a>"},
         id:{t:"Composite", d:"Bangun composite panjang tetap untuk support seragam sebelum statistik dan estimasi. <a data-docs=\"ref/tabs\" data-docs-find=\"Composite\">Selengkapnya soal compositing →</a>"} },
   13: { en:{t:"Export", d:"Export validated, desurveyed, composited data as the Orebit bundle for Assay (GeoSuite Assay)."},
-        id:{t:"Ekspor", d:"Ekspor data tervalidasi, ter-desurvey, dan ter-composite sebagai bundle Orebit untuk Assay (GeoSuite Assay)."} }
+        id:{t:"Ekspor", d:"Ekspor data tervalidasi, ter-desurvey, dan ter-composite sebagai bundle Orebit untuk Assay (GeoSuite Assay)."} },
+  14: { en:{t:"Domain", d:"Interpret contacts, surface pairs or section lofts and review ground check readiness. <a data-docs=\"ref/domain-workflow\">Core Domain to Resource →</a>"},
+        id:{t:"Domain", d:"Interpretasi kontak, pasangan surface atau loft penampang dan tinjau kesiapan pemeriksaan tanah. <a data-docs=\"ref/domain-workflow\">Core Domain ke Resource →</a>"} }
 };
 
 
@@ -1244,13 +1254,19 @@ const AutoSave = {
 
   async _doSave() {
     try {
-      const bundle = await OrebitProject.snapshot(STATE.currentProjectName);
+      const targetName = STATE.currentProjectName;
+      if (!targetName) return;
+      const bundle = await OrebitProject.snapshot(targetName);
       // Preserve created date from existing record
-      const existing = await dbGet(STATE.currentProjectName);
+      const existing = await dbGet(targetName);
       if (existing && existing.created) bundle.created = existing.created;
-      await dbPut(bundle);
+      const expectedVersion = typeof OrebitProjectStore !== 'undefined' ? OrebitProjectStore.expected(targetName) : null;
+      await dbPut(bundle, expectedVersion != null ? { expectedVersion } : undefined);
       this._setStatus('saved');
     } catch (e) {
+      if (e && e.code === 'PROJECT_MULTITAB_CONFLICT' && typeof toast === 'function') {
+        toast(t('rev.multiTabConflict').replace('{name}', STATE.currentProjectName || ''), 'warn');
+      }
       console.error('Auto-save failed:', e);
       this._setStatus('error');
     }
@@ -1415,19 +1431,34 @@ const TABLE_SCHEMA = {
 // ============= INIT =============
 function init() {
   initTheme();
-  resetToSample({notify:false});
+  resetToSample({notify:false, preserveCurrentProject:true});
   updateDataTag();
   initDragDrop();
   refreshDemoBanner();
 
 }
 
+let _coreUploadSeq = 0;
+
 function resetToSample(options = {}) {
+  _coreUploadSeq++;
+  window.__coreQuickStepChecked = false;
+  clearTimeout(AutoSave._timer);
   window.OrebitCoreRepair?.reset();
   window.OrebitCoreDomain?.reset();
+  window.OrebitCoreEDAReference?.restore(null).catch(() => {});
+  window.OrebitScreeningWorkflow?.reset?.();
+  window.OrebitScreeningReport?.reset?.();
+  if (!options.keepQuickRun) window.OrebitQuickRun?.clear?.();
+  PENDING_FILES.length = 0;
+  window._lastImportReport = null;
   STATE.units = {}; STATE.unitsLocked = {};
   STATE.CHANGE_LOG = []; window._pipelineLog = [];
   _lastUploadedFiles = null;
+  STATE.currentProjectName = null;
+  STATE.saveStatus = 'idle';
+  if (!options.preserveCurrentProject) { try { localStorage.removeItem('orebit-current-project'); } catch (e) {} }
+  if (typeof updateProjectNameDisplay === 'function') updateProjectNameDisplay();
   setCoreProvidedXYZ(false);
   const xyzToggle = document.getElementById('coreProvidedXYZ'); if (xyzToggle) xyzToggle.checked = false;
   STATE.lengthUnitSource = 'm'; window._coreLengthUnit = 'm';
@@ -1467,13 +1498,17 @@ function resetToSample(options = {}) {
     STATE.page[t] = 0;
   });
   window.OrebitCoreScope?.reset(); STATE.desurvey = null;
-  STATE.merged = null;
+  STATE.merged = null; STATE.mergeAudit = null;
+  STATE.composite = null; STATE._compLen = null; STATE._compCols = null;
+  UNDO.stack = []; UNDO._updateBadge();
   STATE.usingSample = true;
   // Sprint F: auto-apply BDL with default mode (half) so demo data is immediately
   // ready for downstream stages. User can toggle mode in Assay tab.
   const bdlReport = _autoApplyBDLOnLoad();
   rerenderAll();
   refreshDemoBanner();
+  updateDataTag();
+  if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   const bdlMsg = bdlReport.changed > 0
     ? ` · BDL: ${bdlReport.changed} negative values → ${STATE.bdlMode}`
     : '';
@@ -2112,7 +2147,7 @@ function renderRichDashboard() {
     valEl.innerHTML = checks.map(c => {
       const cls = c.warn ? 'wn' : 'ok';
       const bg = c.warn ? 'rgba(217,119,6,.12)' : 'rgba(22,163,74,.12)';
-      const col = c.warn ? '#d97706' : '#15803d';
+      const col = c.warn ? 'var(--warn-ink)' : 'var(--good-ink)';
       return '<div style="display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;">'
         + '<span style="width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;background:' + bg + ';color:' + col + ';">' + (c.warn ? warnIcon : okCheck) + '</span>'
         + '<span style="font-weight:500;">' + escapeHtml(c.nm) + '</span>'
@@ -2127,7 +2162,7 @@ function renderRichDashboard() {
   // The default is a synthetic validation case. Its findings are real
   // structural checks; display the same readiness colour as imported data.
   const sampleView = typeof window.__isSampleData === 'function' && window.__isSampleData() && warnCount > 0;
-  if (qVal) qVal.innerHTML = (collar.length ? '<span style="color:' + (qPct >= 90 ? '#15803d' : '#d97706') + ';">' + qPct + '</span><span style="font-size:15px;color:var(--fg-mute);"> %</span>' : '—');
+  if (qVal) qVal.innerHTML = (collar.length ? '<span style="color:' + (qPct >= 90 ? 'var(--good-ink)' : 'var(--warn-ink)') + ';">' + qPct + '</span><span style="font-size:15px;color:var(--fg-mute);"> %</span>' : '—');
   // The tile used to print a bare percentage. It is a checks-PASSED rate over
   // the validation checks listed on this same screen — not the DQ/100 score in
   // the header badge, which is a different formula entirely. Saying which
@@ -2209,7 +2244,7 @@ function renderRichDashboard() {
   const lEl = document.getElementById('dashLithBars'), lHint = document.getElementById('dashLithHint');
   if (lEl) {
     const lithKey = ['lith1','lithology','litho','lith','rock','rocktype'];
-    const tally = {};
+    const tally = Object.create(null);
     let totLen = 0;
     geology.forEach(r => {
       const lith = _field(r, lithKey); if (!lith) return;
@@ -2309,7 +2344,10 @@ function coreQuickEstimate() {
   if (!STATE.merged) computeMerge();
   if (!STATE.merged?.length) { renderCoreCheckSummary(); return; }
   OrebitQuickRun.expect('Assay');
-  OrebitHandoff.sendSameWindow('Assay', exportMasterCSV).then(ok => { if (!ok) OrebitQuickRun.clear(); });
+  OrebitQuickRun.showLoading?.();
+  OrebitHandoff.sendSameWindow('Assay', exportMasterCSV).then(ok => {
+    if (!ok) { OrebitQuickRun.clear(); OrebitQuickRun.hideLoading?.(); }
+  });
 }
 function renderCoreCheckSummary() {
   const hosts = ['coreCheckSummary', 'coreCheckSummaryImport'].map(id => document.getElementById(id)).filter(Boolean);
@@ -2330,6 +2368,27 @@ function renderCoreCheckSummary() {
     const state = !facts.ready ? 'blocked' : facts.merged ? 'prepared' : 'ready';
     host.dataset.state = state;
     host.classList.toggle('is-pending', state !== 'prepared');
+    const stateIcon = (kind) => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.5');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.style.cssText = 'width:15px;height:15px;flex:none;vertical-align:-2px;margin-right:6px;';
+      const p = document.createElementNS(ns, 'path');
+      if (kind === 'ok') p.setAttribute('d', 'M5 12l5 5 9-10');
+      else if (kind === 'fill') p.setAttribute('d', 'M6 6l12 12M18 6L6 18');
+      else {
+        p.setAttribute('d', 'M12 7v6M12 17h.01');
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '9');
+        svg.appendChild(c);
+      }
+      svg.appendChild(p);
+      return svg;
+    };
     host.append(el('h3', t('core.check.title')));
     const metrics = el('dl', null, 'result-summary-metrics');
     for (const [table, rows] of facts.tables) {
@@ -2350,7 +2409,9 @@ function renderCoreCheckSummary() {
       facts.issues.slice(0, 5).forEach(issue => {
         const item = el('li', null, issue.severity === 'fail' ? 'is-blocking' : 'is-warning');
         const description = window.OrebitCoreRepair.describe(issue);
-        item.append(el('strong', issue.severity === 'fail' ? t('core.check.blockingLabel') : t('core.check.warningLabel')));
+        const badge = el('strong');
+        badge.append(stateIcon(issue.severity === 'fail' ? 'fill' : 'review'), document.createTextNode(issue.severity === 'fail' ? t('core.check.blockingLabel') : t('core.check.warningLabel')));
+        item.append(badge);
         item.append(el('span', description.title));
         item.append(el('small', description.reason));
         const review = el('button', t('core.check.reviewFinding'), 'btn secondary');
@@ -2368,7 +2429,9 @@ function renderCoreCheckSummary() {
     // Dashboard with the blocked built-in sample: the dashboard's primary is the repair, so say that, not "fix findings".
     const sampleLead = state === 'blocked' && host.id === 'coreCheckSummary' && document.body.classList.contains('journey-quick') && window.OrebitCoreRepair?.candidate?.();
     const lead = sampleLead ? t('core.check.sampleNote') : state === 'blocked' ? t('core.check.blocked') : state === 'ready' ? t('core.check.ready') : fill(t('core.check.prepared'), { n: facts.merged.toLocaleString() });
-    host.append(el('p', lead, state === 'blocked' && !sampleLead ? 'result-summary-notice' : 'result-summary-note'));
+    const leadEl = el('p', null, state === 'blocked' && !sampleLead ? 'result-summary-notice' : 'result-summary-note');
+    leadEl.append(stateIcon(state === 'blocked' ? (sampleLead ? 'review' : 'fill') : 'ok'), document.createTextNode(lead));
+    host.append(leadEl);
     const actions = el('div', null, 'result-summary-actions');
     const validation = action(t('core.check.openValidation'), () => { window.OrebitCoreRepair?.armQuickReturn?.(); showTab(7); }, 'inspect');
     validation.dataset.checkAction = 'validation';
@@ -2379,7 +2442,9 @@ function renderCoreCheckSummary() {
       if (host.id === 'coreCheckSummaryImport' && document.body.classList.contains('journey-quick') && window.OrebitCoreRepair?.candidate?.()) {
         // With the sample loaded, continuing means repairing it: that is the single primary action here.
         // Importing your own data stays available as the secondary choice on the dashboard.
-        host.append(el('p', t('core.check.sampleNote'), 'result-summary-note'));
+        const sampleNote = el('p', null, 'result-summary-note');
+        sampleNote.append(stateIcon('review'), document.createTextNode(t('core.check.sampleNote')));
+        host.append(sampleNote);
         const repair = action(t('core.check.repairSample'), async () => {
           window.OrebitCoreRepair.armQuickReturn();
           if (!await window.OrebitCoreRepair.applySource()) window.OrebitCoreRepair.disarmQuickReturn();
@@ -2427,6 +2492,7 @@ function renderCoreCheckSummary() {
 function showTab(n) {
   STATE.highlightMissing = null;
   if (n > 1) window.__p1Visited.add(n);
+  if (n >= 7) window.__coreQuickStepChecked = true;
   _activateTab(n);
   // Tab 1 is drawn by updateDashboard(), not by showTab, so switching to it (or
   // re-rendering it after a language change) used to leave the previous render
@@ -2595,19 +2661,19 @@ function renderEditableTable(tableName, containerId) {
         <button class="btn small secondary" onclick="applyChanges('${tableName}')" ${!dirtyCount ? 'disabled' : ''}>${t('core.tbl.applyChanges')} (${dirtyCount})</button>
         <button class="btn small secondary" onclick="discardChanges('${tableName}')" ${!dirtyCount ? 'disabled' : ''}>${t('core.tbl.discard')}</button>
         ${tableName === 'assay' ? `
-          <span style="margin-left:6px;font-size:12px;">BDL:
-            <select onchange="setBDLMode(this.value)" style="margin-left:4px;">
+          <label style="margin-left:6px;font-size:12px;">BDL:
+            <select onchange="setBDLMode(this.value)" aria-label="BDL" style="margin-left:4px;">
               <option value="keep" ${STATE.bdlMode==='keep'?'selected':''}>keep negative</option>
               <option value="half" ${STATE.bdlMode==='half'?'selected':''}>half abs (|−0.01|/2)</option>
               <option value="null" ${STATE.bdlMode==='null'?'selected':''}>set null</option>
             </select>
-          </span>
+          </label>
           <button class="btn small secondary" onclick="applyBDL()" data-i18n="core.applyBdlAll">Apply BDL to all</button>
         ` : ''}
         <span style="margin-left:auto;font-size:12px;color:var(--fg-mute);">${totalRows} ${filterText ? `${t('core.tbl.of')} ${allRows.length} ` : ''}${t('core.tbl.rows')}</span>
       </div>
       <div class="table-toolbar">
-        <input type="search" placeholder="${escapeHtml(t('core.tbl.filterRows'))}" value="${escapeHtml(STATE.filter[tableName] || '')}" oninput="setFilter('${tableName}', this.value)">
+        <input type="search" aria-label="${escapeHtml(t('core.tbl.filterRows'))}" placeholder="${escapeHtml(t('core.tbl.filterRows'))}" value="${escapeHtml(STATE.filter[tableName] || '')}" oninput="setFilter('${tableName}', this.value)">
         ${sortCfg ? `<button class="btn small secondary" onclick="clearSort('${tableName}')">⤫ clear sort</button>` : ''}
         <span class="filter-info">${t('core.tbl.clickHeaderSort')}</span>
       </div>
@@ -2632,7 +2698,7 @@ function renderEditableTable(tableName, containerId) {
               ${displayCols.map(c => {
                 const isSort = sortCfg && sortCfg.col === c;
                 const arrow = isSort ? (sortCfg.dir === 'desc' ? '▼' : '▲') : '↕';
-                return `<th onclick="toggleSort('${tableName}', '${c}')" class="${isSort ? 'sort-active' : ''}">${c}${schema.required.includes(c) ? ' *' : ''}<span class="sort-arrow">${arrow}</span></th>`;
+                return `<th data-table="${escapeHtml(tableName)}" data-col="${escapeHtml(c)}" onclick="toggleSort(this.dataset.table, this.dataset.col)" class="${isSort ? 'sort-active' : ''}">${escapeHtml(c)}${schema.required.includes(c) ? ' *' : ''}<span class="sort-arrow">${arrow}</span></th>`;
               }).join('')}
               <th style="width:80px;" data-i18n="core.action">Action</th>
             </tr>
@@ -2684,8 +2750,8 @@ function renderRow(tableName, row, idx, kind, displayCols, requiredCols, cellIss
     const hm = STATE.highlightMissing;
     const isMissing = hm && hm.table === tableName && hm.col === col && (val === null || val === undefined || val === '');
     const cellCls = (isMissing ? 'cell-missing' : cellIssues[col] ? 'cell-invalid' : '') + ' editable' + (window.OrebitCoreRepair?.cellFocused(tableName,idx,col)?' cell-validation-focus':'');
-    const title = isMissing ? `title="${escapeHtml(t('core.renderRow.missingClickToEdit').replace('{col}', col))}"` : cellIssues[col] ? `title="${cellIssues[col]}"` : '';
-    return `<td class="${cellCls}" tabindex="${window.OrebitCoreRepair?.cellFocused(tableName,idx,col)||col===displayCols[0]?0:-1}" data-col="${escapeHtml(col)}" ${title} onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();editCell(this, '${tableName}', ${idx}, '${col}', ${isNew});}" onclick="editCell(this, '${tableName}', ${idx}, '${col}', ${isNew})">${escapeHtml(display)}</td>`;
+    const title = isMissing ? `title="${escapeHtml(t('core.renderRow.missingClickToEdit').replace('{col}', col))}"` : cellIssues[col] ? `title="${escapeHtml(cellIssues[col])}"` : '';
+    return `<td class="${cellCls}" tabindex="${window.OrebitCoreRepair?.cellFocused(tableName,idx,col)||col===displayCols[0]?0:-1}" data-col="${escapeHtml(col)}" ${title} onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();editCell(this, '${tableName}', ${idx}, this.dataset.col, ${isNew});}" onclick="editCell(this, '${tableName}', ${idx}, this.dataset.col, ${isNew})">${escapeHtml(display)}</td>`;
   }).join('');
 
   const action = isDeleted
@@ -3005,6 +3071,14 @@ function applyChanges(tableName) {
   window.OrebitCoreRepair?.applied(tableName);
   updateDataTag();
   rerenderTable(tableName);
+  const panelEl = document.getElementById(PANEL_MAP[tableName]);
+  if (panelEl && !panelEl.contains(document.activeElement)) {
+    const nextFocus = panelEl.querySelector('.core-repair-context [data-repair-return], .table-toolbar input[type="search"]');
+    if (nextFocus) nextFocus.focus({ preventScroll: true });
+    else { panelEl.setAttribute('tabindex', '-1'); panelEl.focus({ preventScroll: true }); }
+  }
+  AutoSave.schedule();
+  if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   // Refresh activity panel if dashboard is visible
   if (typeof renderActivityPanel === 'function') renderActivityPanel();
 }
@@ -3416,10 +3490,12 @@ function handleUpload(evt) {
   // Keep the raw File handles so a later number-format override can re-parse
   // from source (readCSV's tryNumber output is lossy once parsed).
   const sameUpload = !evt.type && _lastUploadedFiles && files.length === _lastUploadedFiles.length && files.every((f,i)=>f===_lastUploadedFiles[i]);
+  const uploadSeq = ++_coreUploadSeq;
   _lastUploadedFiles = files;
   const status = document.getElementById('uploadStatus');
   status.innerHTML = `<div class="hint">${ICONS.clock} ${coreMsg('core.upload.reading', {n: files.length})}</div>`;
   return Promise.all(files.map(f => readCSV(f))).then(parsed => {
+    if (uploadSeq !== _coreUploadSeq) return;
     const results = [];
     const usedTables = new Set();
     const previousCollarIds = new Set(STATE.collar.map(r => r.hole_id).filter(Boolean));
@@ -3488,6 +3564,12 @@ function handleUpload(evt) {
         if (table === 'assay') { STATE.units = {}; STATE.unitsLocked = {}; _cachedGradeCols = null; }
       }
       STATE.crs = ''; // A different deposit does not inherit the sample/old EPSG.
+      clearTimeout(AutoSave._timer);
+      STATE.currentProjectName = null;
+      STATE.saveStatus = 'idle';
+      if (typeof updateProjectNameDisplay === 'function') updateProjectNameDisplay();
+      window.OrebitCoreEDAReference?.restore(null).catch(() => {});
+      window.OrebitScreeningWorkflow?.reset?.();
       UNDO.stack = []; UNDO._updateBadge();
     }
     if (usedTables.size > 0) {
@@ -3497,10 +3579,12 @@ function handleUpload(evt) {
           STATE.rawHeaders[t] = [];
         }
       });
+      window.OrebitScreeningReport?.reset?.();
+      window.OrebitQuickRun?.clear?.();
     }
 
     window.OrebitCoreScope?.reset(); STATE.desurvey = null;
-    STATE.merged = null;
+    STATE.merged = null; STATE.mergeAudit = null; STATE.composite = null; STATE._compLen = null; STATE._compCols = null;
 
     // Build slot checklist (4 expected tables)
     const slotIcon = (t) => usedTables.has(t) ? ICONS.check : (STATE[t] && STATE[t].length ? ICONS.folder : ICONS.clock);
@@ -3560,6 +3644,7 @@ function handleUpload(evt) {
       const d = window._coreDetectedDecimal === ',' ? 'comma (1.234,56)' : 'dot (1,234.56)';
       decEl.textContent = `· detected: ${d}`;
     }
+    if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
   }).catch(err => {
     status.innerHTML = `<div class="hint bad">${ICONS.error} ${escapeHtml(coreMsg('core.upload.error', {message: err.message}))}</div>`;
   });
@@ -3854,6 +3939,10 @@ function remapRows(rows, tableName) {
       return {};
     }
     const out = {};
+    const setOwn = typeof _parseSetOwn === 'function' ? _parseSetOwn : ((o, k, val) => {
+      if (k === '__proto__') Object.defineProperty(o, k, { value: val, enumerable: true, writable: true, configurable: true });
+      else o[k] = val;
+    });
     const consumed = new Set();   // source keys already mapped to a canonical column
     schema.cols.forEach(col => {
       try {
@@ -3927,9 +4016,10 @@ function remapRows(rows, tableName) {
     // column in the Validation tab. Matches the panel's promise "nothing is dropped".
     Object.keys(r).forEach(k => {
       if (consumed.has(k)) return;          // already renamed to a canonical col
-      if (out.hasOwnProperty(k.trim())) return; // already present (schema or grade extra)
+      const trimmed = k.trim();
+      if (Object.prototype.hasOwnProperty.call(out, trimmed)) return; // already present (schema or grade extra)
       const v = r[k];
-      out[k.trim()] = (v === '' || v === null || v === undefined) ? null : v;
+      setOwn(out, trimmed, (v === '' || v === null || v === undefined) ? null : v);
     });
     return out;
   });
@@ -3940,7 +4030,7 @@ function downloadEmbeddedTable(tableName) {
   if (!rows.length) { toast(t('core.downloadEmbeddedTable.noDataDownload'), 'warn'); return; }
   let cols = Object.keys(rows[0] || {});
   cols = cols.filter(c => rows.some(r => r[c] !== null && r[c] !== undefined && r[c] !== ""));
-  const csv = [cols.join(',')];
+  const csv = [cols.map(csvHeaderCell).join(',')];
   rows.forEach(r => csv.push(cols.map(c => csvEscape(r[c])).join(',')));
   downloadFile(`${tableName}-template.csv`, addCSVWatermark(csv.join('\n')), 'text/csv');
 }
@@ -4371,7 +4461,7 @@ function gotoHole(holeId, tableName) {
 }
 
 function coreLinkageStatusColors() {
-  return { complete: '#16a34a', noSurvey: _plotToken('--warn-ink', '#b45309'), noGeo: '#ea580c', noAssay: '#dc2626', orphan: '#dc2626' };
+  return { complete: _plotToken('--good-ink', '#166534'), noSurvey: _plotToken('--warn-ink', '#b45309'), noGeo: _plotToken('--warn-ink', '#b45309'), noAssay: _plotToken('--bad-ink', '#b91c1c'), orphan: _plotToken('--bad-ink', '#b91c1c') };
 }
 
 function filterHoleStatus() {
@@ -4487,7 +4577,7 @@ function renderColumnMapping(container) {
       return `<tr>
         <td><strong>${escapeHtml(reqCol)}</strong> ${tag}</td>
         <td>
-          <select id="map_${tableName}_${reqCol}" style="width:100%;padding:4px;">
+          <select id="map_${tableName}_${reqCol}" aria-label="${escapeHtml(tableName + ' · ' + reqCol)}" style="width:100%;padding:4px;">
             <option value="">(not mapped)</option>
             ${options}
           </select>
@@ -4617,20 +4707,24 @@ function applyColumnMapping(tableName) {
 
   const remapped = sourceRows.map((row, i) => {
     const newRow = {};
+    const setOwn = typeof _parseSetOwn === 'function' ? _parseSetOwn : ((o, k, val) => {
+      if (k === '__proto__') Object.defineProperty(o, k, { value: val, enumerable: true, writable: true, configurable: true });
+      else o[k] = val;
+    });
     // 1) Apply explicit mappings (rename source -> canonical target).
-    Object.keys(mapping).forEach(target => { newRow[target] = coerce(target, row[mapping[target]]); });
+    Object.keys(mapping).forEach(target => { setOwn(newRow, target, coerce(target, row[mapping[target]])); });
     // 2) Canonical columns the user left unmapped still have to exist as keys,
     //    otherwise downstream code that reads r.depth / r.dip sees a missing
     //    property instead of an explicit null.
-    schema.cols.forEach(c => { if (!newRow.hasOwnProperty(c)) newRow[c] = null; });
+    schema.cols.forEach(c => { if (!Object.prototype.hasOwnProperty.call(newRow, c)) setOwn(newRow, c, null); });
     // 3) PRESERVE every original column that wasn't consumed as a mapping source
     //    and doesn't collide with a freshly-mapped target. This is what keeps
     //    tin/Sn (and any unrecognised commodity) from being dropped.
     Object.keys(row).forEach(src => {
       if (mappedSources.has(src)) return;        // already renamed
-      if (newRow.hasOwnProperty(src) && newRow[src] !== null) return; // mapped target already set
-      if (newRow.hasOwnProperty(src) && schema.cols.includes(src)) { newRow[src] = coerce(src, row[src]); return; }
-      newRow[src] = row[src];
+      if (Object.prototype.hasOwnProperty.call(newRow, src) && newRow[src] !== null) return; // mapped target already set
+      if (Object.prototype.hasOwnProperty.call(newRow, src) && schema.cols.includes(src)) { setOwn(newRow, src, coerce(src, row[src])); return; }
+      setOwn(newRow, src, row[src]);
     });
     return newRow;
   });
@@ -4653,6 +4747,11 @@ function applyColumnMapping(tableName) {
   toast(t('core.remapTable.remapped').replace('{table}', tableName).replace('{n}', remapped.length).replace('{list}', mappedList), 'good');
   renderValidation();
   window.OrebitScreeningWorkflow?.refresh();
+  const mappingDetails = document.getElementById('coreValidationMapping');
+  if (mappingDetails && !mappingDetails.contains(document.activeElement)) {
+    const focusTarget = document.getElementById('coreValidationResults') || mappingDetails.querySelector('summary');
+    if (focusTarget) { focusTarget.setAttribute('tabindex', '-1'); focusTarget.focus({ preventScroll: true }); }
+  }
 }
 
 // ============= GO FIX MISSING (Improvement 4) =============
@@ -4733,7 +4832,7 @@ function renderValidation() {
 
   // BDL (below detection) summary across grade columns
   const gradeColsList = getActualGradeColumns();
-  const bdlByCol = {};
+  const bdlByCol = Object.create(null);
   let bdlAnyTotal = 0;
   gradeColsList.forEach(c => {
     let n = 0, total = 0;
@@ -4912,7 +5011,7 @@ function renderValidation() {
             <option value="status" data-i18n="core.status">Status</option>
           </select>
         </label>
-        <input type="text" id="holeStatusSearch" placeholder="${t('core.val.searchHole')}" oninput="filterHoleStatus()" style="padding:3px 6px;font-size:12px;width:140px;" />
+        <input type="text" id="holeStatusSearch" aria-label="${escapeHtml(t('core.val.searchHole'))}" placeholder="${t('core.val.searchHole')}" oninput="filterHoleStatus()" style="padding:3px 6px;font-size:12px;width:140px;" />
       </div>
       <div id="holeStatusTableWrapper" style="max-height:400px;overflow-y:auto;"></div>
     </div>
@@ -4963,7 +5062,7 @@ function renderValidation() {
           Handling is set in the <strong>Assay</strong> tab via the BDL dropdown (keep / half-abs / set null).
           <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;">
             ${Object.entries(bdlByCol).map(([c, info]) =>
-              `<li><code>${c}</code>: ${info.n.toLocaleString('en-US')} / ${info.total.toLocaleString('en-US')} (${info.pct.toFixed(1)}%) below detection</li>`
+              `<li><code>${escapeHtml(c)}</code>: ${info.n.toLocaleString('en-US')} / ${info.total.toLocaleString('en-US')} (${info.pct.toFixed(1)}%) below detection</li>`
             ).join('')}
           </ul>
         </div>` : ''}
@@ -4972,7 +5071,7 @@ function renderValidation() {
           <strong>Optional columns 100% empty.</strong> The following optional columns are entirely empty — they can be dropped from the output or filled manually if needed for downstream analysis.
           <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;">
             ${Object.entries(emptyOptionalByTable).map(([t, cols]) =>
-              cols.map(c => `<li><code>${t}.${c}</code>: 100% empty (${STATE[t].length.toLocaleString('en-US')} rows)</li>`).join('')
+              cols.map(c => `<li><code>${escapeHtml(t)}.${escapeHtml(c)}</code>: 100% empty (${STATE[t].length.toLocaleString('en-US')} rows)</li>`).join('')
             ).join('')}
           </ul>
         </div>` : ''}
@@ -5006,7 +5105,7 @@ function renderValidation() {
         return `<details class="card" style="margin-bottom:6px;" ${hasIssues ? 'open' : ''}>
           <summary style="cursor:pointer;font-weight:600;font-size:14px;padding:4px 0;">
             ${t} — ${avgPct.toFixed(1)}${window.__t('core.vc.complete')}
-            ${hasIssues ? `<span style="color:var(--bad-ink);font-size:12px;margin-left:8px;">${missingCols.map(c=>c.col).join(', ')} ${window.__t('core.vc.incomplete')}</span>` : '<span style="color:var(--good-ink);font-size:12px;margin-left:8px;">' + window.__t('core.vc.allComplete') + '</span>'}
+            ${hasIssues ? `<span style="color:var(--bad-ink);font-size:12px;margin-left:8px;">${missingCols.map(c=>escapeHtml(c.col)).join(', ')} ${window.__t('core.vc.incomplete')}</span>` : '<span style="color:var(--good-ink);font-size:12px;margin-left:8px;">' + window.__t('core.vc.allComplete') + '</span>'}
           </summary>
           <table style="margin-top:8px;">
             <tr><th data-i18n="core.vc.field">Field</th><th>${window.__t('core.vc.complete')}</th><th data-i18n="core.missing">Missing</th><th></th></tr>
@@ -5014,7 +5113,7 @@ function renderValidation() {
               <td><code>${escapeHtml(c.col)}</code></td>
               <td><span class="badge ${c.pct === 100 ? 'good' : c.pct >= 95 ? 'warn' : 'bad'}">${c.pct.toFixed(1)}%</span></td>
               <td>${c.missing}</td>
-              <td>${c.pct < 100 ? `<button class="btn small" onclick="goFixMissing('${t}','${c.col}')">Go fix →</button>` : ''}</td>
+              <td>${c.pct < 100 ? `<button class="btn small" data-table="${escapeHtml(t)}" data-col="${escapeHtml(c.col)}" onclick="goFixMissing(this.dataset.table,this.dataset.col)">Go fix →</button>` : ''}</td>
             </tr>`).join('')}
           </table>
         </details>`;
@@ -5043,11 +5142,11 @@ function renderValidation() {
           return `<details class="card" style="margin-bottom:6px;" open>
             <summary style="cursor:pointer;font-weight:600;font-size:14px;padding:4px 0;">
               ${t} — ${(issues.length > 1 ? window.__t('core.vc.rowsMissingFieldsPlural') : window.__t('core.vc.rowsMissingFieldsSingular')).replace('{n}', issues.length)}
-              <span style="color:var(--bad-ink);font-size:12px;margin-left:8px;">${[...new Set(issues.flatMap(i => i.missing))].join(', ')}</span>
+              <span style="color:var(--bad-ink);font-size:12px;margin-left:8px;">${escapeHtml([...new Set(issues.flatMap(i => i.missing))].join(', '))}</span>
             </summary>
             <div style="overflow-x:auto;margin-top:8px;">
               <table style="font-size:12px;min-width:400px;">
-                <tr><th>Row #</th><th data-i18n="core.holeId">Hole ID</th>${req.map(c => `<th>${c}</th>`).join('')}<th data-i18n="core.missing">Missing</th></tr>
+                <tr><th>Row #</th><th data-i18n="core.holeId">Hole ID</th>${req.map(c => `<th>${escapeHtml(c)}</th>`).join('')}<th data-i18n="core.missing">Missing</th></tr>
                 ${issues.slice(0, 50).map(iss => `<tr>
                   <td>${iss.row}</td>
                   <td style="font-weight:600;">${iss.hole_id !== '—' ? holeLink(iss.hole_id, t) : iss.hole_id}</td>
@@ -5056,7 +5155,7 @@ function renderValidation() {
                     const empty = v === null || v === undefined || v === '';
                     return `<td style="${empty ? 'background:var(--bad-bg,#fef2f2);color:var(--bad-ink);font-weight:600;' : ''}">${empty ? window.__t('core.vc.empty') : escapeHtml(String(v).substring(0, 20))}</td>`;
                   }).join('')}
-                  <td style="color:var(--bad-ink);">${iss.missing.join(', ')}</td>
+                  <td style="color:var(--bad-ink);">${escapeHtml(iss.missing.join(', '))}</td>
                 </tr>`).join('')}
                 ${issues.length > 50 ? `<tr><td colspan="${req.length + 3}" style="text-align:center;color:var(--fg-mute);">… and ${issues.length - 50} more rows</td></tr>` : ''}
               </table>
@@ -5076,7 +5175,7 @@ function renderValidation() {
       let qaIssues = 0;
       const qaItems = [];
       // 1. Duplicate sample detection: same hole_id + from_m + to_m in assay
-      const assayKeyMap = {};
+      const assayKeyMap = Object.create(null);
       let dupCount = 0;
       STATE.assay.forEach(r => {
         if (!r.hole_id || r.from_m == null || r.to_m == null) return;
@@ -5903,7 +6002,7 @@ function renderStripLog() {
   }).join('');
 
   // Whole-dataset legend chips (counts across full dataset)
-  const lithoCounts = {}, wxCounts = {};
+  const lithoCounts = Object.create(null), wxCounts = Object.create(null);
   STATE.geology.forEach(g => {
     if (g.lith1) lithoCounts[g.lith1] = (lithoCounts[g.lith1] || 0) + 1;
     if (g.weathering) wxCounts[g.weathering] = (wxCounts[g.weathering] || 0) + 1;
@@ -6000,7 +6099,7 @@ function renderStripLog() {
       <h3 data-i18n="core.holeSelector">Hole Selector</h3>
       <div class="row-controls">
         <button class="btn small secondary" ${idx <= 0 ? 'disabled' : ''} onclick="stripLogStep(-1)">${t('core.sl.prev')}</button>
-        <select id="stripLogHole" onchange="stripLogPick(this.value)" style="padding:6px 10px;font-size:13px;min-width:200px;">${opts}</select>
+        <select id="stripLogHole" aria-label="${escapeHtml(t('core.holeSelector'))}" onchange="stripLogPick(this.value)" style="padding:6px 10px;font-size:13px;min-width:200px;">${opts}</select>
         <button class="btn small secondary" ${idx >= holes.length - 1 ? 'disabled' : ''} onclick="stripLogStep(1)">${t('core.sl.next')}</button>
         <span style="color:var(--fg-mute);font-size:12px;margin-left:8px;">${t('core.sl.holeCounter').replace('{n}',idx+1).replaceAll('{total}',holes.length).replace('{both}',bothSet.length)}</span>
       </div>
@@ -6491,7 +6590,7 @@ function renderSection() {
   const azDeg = ui.azPreset === 'custom' ? Number(ui.azCustom) : Number(ui.azPreset);
 
   // Whole-dataset litho legend (shared with Strip Log style)
-  const lithoCounts = {};
+  const lithoCounts = Object.create(null);
   STATE.geology.forEach(g => { if (g.lith1) lithoCounts[g.lith1] = (lithoCounts[g.lith1] || 0) + 1; });
   const lithoEntries = Object.entries(lithoCounts).sort((a, b) => b[1] - a[1]);
   // Swatches are editable: pick one to recolour that lithology everywhere it
@@ -6533,7 +6632,7 @@ function renderSection() {
         </label>
         <button class="btn small secondary" onclick="sectionAutoFit()">${t('core.sec.autofitBtn')}</button>
       </div>
-      <p style="font-size:12px;color:var(--fg-mute);margin-top:6px;">${t('core.sec.lineHint').replace('{x}', ui.originX.toFixed(0)).replace('{y}', ui.originY.toFixed(0)).replace('{az}', azDeg.toFixed(0))}<br>${t('core.sec.corridorHint').replace('{width}', ui.halfWidth)}${bestProspect && bestProspect !== '__none__' ? ` ${t('core.sec.autofitHint').replace('{prospect}', `<strong>${bestProspect}</strong>`).replace('{n}', bestN)}` : ''}</p>
+      <p style="font-size:12px;color:var(--fg-mute);margin-top:6px;">${t('core.sec.lineHint').replace('{x}', ui.originX.toFixed(0)).replace('{y}', ui.originY.toFixed(0)).replace('{az}', azDeg.toFixed(0))}<br>${t('core.sec.corridorHint').replace('{width}', ui.halfWidth)}${bestProspect && bestProspect !== '__none__' ? ` ${t('core.sec.autofitHint').replace('{prospect}', `<strong>${escapeHtml(bestProspect)}</strong>`).replace('{n}', bestN)}` : ''}</p>
       <div class="litho-legend ${lithoCollapsed}">
         <div class="legend-title">${t('core.sl.lithoLegend')}</div>
         <div class="chips">${lithoChips}</div>
@@ -7224,7 +7323,6 @@ function renderDesurvey() {
         </ul>
         <a data-docs="ref/tabs" data-docs-find="Desurvey">${t('core.renderDesurvey.moreDocs')}</a>
       </div>
-      <button class="btn small" style="margin-top:8px;" onclick="exportDesurveyCSV()">${ICONS.download} ${t('core.renderDesurvey.exportDesurveyTraceCsv')}</button>
     </div>
     <div class="card">
       <h3>${t('core.renderDesurvey.holeHoleTraceSample')}</h3>
@@ -7655,7 +7753,7 @@ function exportDesurveyCSV() {
   const lines = [cols.join(',')];
   Object.entries(STATE.desurvey.holes).forEach(([hid, h]) => {
     h.trace.forEach(p => {
-      lines.push([hid, p.depth.toFixed(2), p.x.toFixed(3), p.y.toFixed(3), p.z.toFixed(3)].join(','));
+      lines.push([csvEscape(hid), p.depth.toFixed(2), p.x.toFixed(3), p.y.toFixed(3), p.z.toFixed(3)].join(','));
     });
   });
   downloadFile('desurvey-trace.csv', addCSVWatermark(lines.join('\n')), 'text/csv');
@@ -8137,7 +8235,7 @@ function renderComposite() {
     const cols = STATE._compCols || gradeCols;
     const baseCols = ['hole_id', 'from_m', 'to_m', 'midx', 'midy', 'midz', 'lithology'];
     const outCols = [...baseCols, ...cols];
-    const lines = ['# units: ' + cols.map(c => `${c}=${_exportUnit(c)}`).join(', '), outCols.join(',')];
+    const lines = ['# units: ' + cols.map(c => `${c}=${_exportUnit(c)}`).join(', '), outCols.map(csvHeaderCell).join(',')];
     STATE.composite.forEach(r => {
       lines.push(outCols.map(c => csvEscape(r[c] === undefined ? '' : r[c])).join(','));
     });
@@ -9086,7 +9184,7 @@ function exportCroppedMaster() {
     _cropTag(),
     '# validation-scope: selected intervals='+rows.length+' holes='+new Set(rows.map(r=>r.hole_id)).size+'; regional findings retained in Core project/PDF',
     '# source-audit: changes='+STATE.CHANGE_LOG.length+'; detailed corrections in Core project/PDF',
-    outCols.join(',')
+    outCols.map(csvHeaderCell).join(',')
   ];
   const lines = header.slice();
   rows.forEach(r => {
@@ -9116,7 +9214,7 @@ function exportCroppedAssay() {
   if (!rows.length) { toast(t('core.exportCroppedAssay.nothingInsideConstraint'), 'warn'); return; }
   const gradeCols = getActualGradeColumns();
   const outCols = [..._masterBaseCols(), ...gradeCols];
-  const lines = [_cropTag(), outCols.join(',')];
+  const lines = [_cropTag(), outCols.map(csvHeaderCell).join(',')];
   rows.forEach(r => lines.push(outCols.map(c => csvSafeCell(r[c])).join(',')));
   downloadFile('assay-cropped.csv', addCSVWatermark(lines.join('\n')), 'text/csv');
   toast(t('core.exportCroppedAssay.toast').replace('{n}', rows.length), 'good');
@@ -9229,7 +9327,7 @@ function exportMasterCSV() {
     '# notes: BDL applied per STATE.bdlMode. Grade columns dynamically detected from input.',
     '# coordinates: ' + (STATE.mergeAudit && STATE.mergeAudit.coordinateSource || 'minimum-curvature-survey'),
     window.OrebitCoreScope.csv(),
-    outCols.join(',')
+    outCols.map(csvHeaderCell).join(',')
   ];
 
   const lines = header.slice();
@@ -9724,44 +9822,18 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     } catch (e) { console.warn('Collar map embed failed:', e); mapFailedToCapture = true; }
 
     // ---- Header / footer helpers ----
-    const addFooter = () => {
-      pdf.setFontSize(8);
-      pdf.setTextColor(120);
-      var leftText = 'Orebit Core \u00b7 ' + today;
-      pdf.text(leftText, 15, H - 8);
-      // Watermark footer per v2.9.1 branding plan
-      const watermarkText = 'Generated by Orebit GeoSuite ' + window.OREBIT_VERSION + ' \u00b7 ' + new Date().toISOString().replace('T',' ').slice(0,19) + ' \u00b7 orebit.id';
-      pdf.setFontSize(7);
-      pdf.setTextColor(153);
-      pdf.text(watermarkText, W - 10, H - 3, {align: 'right'});
-      pdf.setTextColor(15, 23, 42);
-    };
+    const addFooter = () => {};
     const addHeader = (title, subtitle) => {
-      pdf.setFillColor(0, 128, 128);
-      pdf.rect(0, 0, W, 25, 'F');
-      pdf.setTextColor(255);
-      pdf.setFont('helvetica','bold');
-      pdf.setFontSize(16);
-      pdf.text(title, 15, 13);
-      pdf.setFont('helvetica','normal');
-      pdf.setFontSize(10);
-      if (subtitle) pdf.text(subtitle, 15, 19);
-      pdf.setTextColor(15, 23, 42);
+      OrebitScreeningReport.header(pdf, 'Core', title, subtitle);
     };
-    // ===== PAGE 1: COVER (densified) =====
-    addHeader('Orebit Core Report', 'Orebit Core');
-    pdf.setFont('helvetica','bold');
-    pdf.setFontSize(20);
-    pdf.text('Orebit Core Report', 15, 42);
+    // ===== PAGE 3: DATASET & ELEMENT SUMMARY =====
+    addHeader('Dataset & element summary', `${primaryProspect}${prospects.length > 1 ? ` (+${prospects.length-1} more)` : ''}  ·  ${today}  ·  Primary commodity: ${primaryCommodity}`);
     pdf.setFont('helvetica','normal');
-    pdf.setFontSize(10);
-    pdf.setTextColor(75, 85, 99);
-    pdf.text(`${primaryProspect}${prospects.length > 1 ? ` (+${prospects.length-1} more)` : ''}  ·  ${today}  ·  Primary commodity: ${primaryCommodity}`, 15, 49);
-    pdf.setFontSize(8); pdf.setTextColor(153, 27, 27);
-    pdf.text('TECHNICAL DATA-PREPARATION DRAFT — not a public JORC/KCMI Mineral Resource statement', 15, 54);
+    pdf.setFontSize(8.5); pdf.setTextColor(153, 27, 27);
+    pdf.text('TECHNICAL DATA-PREPARATION DRAFT — not a public JORC/KCMI Mineral Resource statement', 15, 48);
     pdf.setTextColor(15, 23, 42);
 
-    // Stat cards (2x2 grid) — visual density on otherwise empty cover page
+    // Stat cards (2x2 grid)
     const statCard = (x, y, w, h, label, value, sub) => {
       pdf.setDrawColor(220, 226, 232);
       pdf.setLineWidth(0.3);
@@ -9779,10 +9851,10 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     };
     const cw = (W - 30 - 8) / 2;  // card width — 2 cols with 8mm gap
     const ch = 24;
-    statCard(15,           58,           cw, ch, 'Drillholes',     collar.length.toLocaleString('en-US'),       `${prospects.length} prospect${prospects.length === 1 ? '' : 's'}`);
-    statCard(15 + cw + 8,  58,           cw, ch, 'Assay samples',  STATE.assay.length.toLocaleString('en-US'),  `${elementStats.length} element${elementStats.length === 1 ? '' : 's'}`);
-    statCard(15,           58 + ch + 4,  cw, ch, 'Survey records', STATE.survey.length.toLocaleString('en-US'), 'Hole-orientation control');
-    statCard(15 + cw + 8,  58 + ch + 4,  cw, ch, 'Geology intervals', STATE.geology.length.toLocaleString('en-US'), 'Lithology + alteration logs');
+    statCard(15,           54,           cw, ch, 'Drillholes',     collar.length.toLocaleString('en-US'),       `${prospects.length} prospect${prospects.length === 1 ? '' : 's'}`);
+    statCard(15 + cw + 8,  54,           cw, ch, 'Assay samples',  STATE.assay.length.toLocaleString('en-US'),  `${elementStats.length} element${elementStats.length === 1 ? '' : 's'}`);
+    statCard(15,           54 + ch + 4,  cw, ch, 'Survey records', STATE.survey.length.toLocaleString('en-US'), 'Hole-orientation control');
+    statCard(15 + cw + 8,  54 + ch + 4,  cw, ch, 'Geology intervals', STATE.geology.length.toLocaleString('en-US'), 'Lithology + alteration logs');
 
     // Element stats mini-table (cover page, primary commodity highlight)
     pdf.setFontSize(10); pdf.setFont('helvetica','bold');
@@ -9831,18 +9903,12 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
       pdf.addPage();
       addHeader('Collar Location Map', 'Drillhole positions colored by data completeness');
       pdf.setFontSize(9); pdf.setFont('helvetica','normal'); pdf.setTextColor(75, 85, 99);
-      pdf.text('Plan view (Easting vs Northing). Color = per-hole data completeness status.', 15, 33);
+      pdf.text('Plan view (Easting vs Northing). Color = per-hole data completeness status.', 15, 48);
       pdf.setTextColor(15, 23, 42);
       // Fit the 900x560 image into the page width preserving aspect ratio.
       const imgW = W - 30;
       const imgH = imgW * (560 / 900);
-      // The 'FAST' compression argument is not optional in practice: without it
-      // jsPDF stores the bitmap uncompressed, and a 1800x1120 map is then
-      // 1800*1120*3 = 6,048,000 raw bytes. Measured 2026-08-23, that made the
-      // Core report 8.1 MB where the same page compresses to a few hundred KB —
-      // an emailing and field-laptop problem, not a cosmetic one. Assay and
-      // Resource already pass it; Core was the one call site that did not.
-      try { pdf.addImage(_mapImg, 'PNG', 15, 40, imgW, imgH, undefined, 'FAST'); } catch (e) { console.warn('addImage map failed', e); }
+      try { pdf.addImage(_mapImg, 'PNG', 15, 53, imgW, imgH, undefined, 'FAST'); } catch (e) { console.warn('addImage map failed', e); }
       addFooter();
     }
 
@@ -9851,11 +9917,11 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     addHeader('02 · Validation Results', 'Linkage matrix, completeness, interval quality');
 
     pdf.setFontSize(11); pdf.setFont('helvetica','bold');
-    pdf.text('Cross-table validation', 15, 35);
+    pdf.text('Cross-table validation', 15, 48);
     pdf.setFont('helvetica','normal');
     pdf.setFontSize(9);
 
-    let y = 44;
+    let y = 55;
     // Header row
     pdf.setFont('helvetica','bold');
     pdf.text('Status', 15, y);
@@ -9898,7 +9964,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
 
     pdf.setFontSize(9);
     pdf.setFont('helvetica','bold');
-    y = 35;
+    y = 48;
     pdf.text(`Total holes: ${collar.length.toLocaleString('en-US')}  ·  showing first 25`, 15, y);
     y += 6;
 
@@ -9954,7 +10020,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     pdf.addPage();
     addHeader('04 · Univariate Stats & KCMI Section 1', 'Per-element distribution + manual checklist');
 
-    y = 35;
+    y = 48;
     pdf.setFontSize(11); pdf.setFont('helvetica','bold');
     pdf.text('Per-element grade statistics', 15, y);
     pdf.setFont('helvetica','normal');
@@ -10065,7 +10131,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     const _plog = (typeof window !== 'undefined' && window._pipelineLog) ? window._pipelineLog : [];
     pdf.addPage();
     addHeader('05 · Processing Log', 'Transforms applied this session — traceability for the exported data');
-    y = 35;
+    y = 48;
     pdf.setFontSize(10); pdf.setFont('helvetica','normal');
     if (!_plog.length) {
       pdf.setFont('helvetica','italic');
@@ -10083,7 +10149,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
       const continueLogPage = () => {
         addFooter(); pdf.addPage();
         addHeader('05 · Processing Log (continued)', 'Transforms applied this session — traceability for the exported data');
-        y = 35; pdf.setFontSize(9); pdf.setFont('helvetica','bold');
+        y = 48; pdf.setFontSize(9); pdf.setFont('helvetica','bold');
         pdf.text('Step',15,y); pdf.text('Detail',55,y); pdf.text('Time',W-30,y);
         y += 2; pdf.line(15,y,W-15,y); y += 5;
       };
@@ -10112,7 +10178,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     const corrections=(STATE.CHANGE_LOG||[]).flatMap(entry=>(entry.diffs||[]).map(diff=>({...diff,table:diff.table||entry.table,at:entry.timestamp})));
     if(corrections.length){
       const title=t('core.repair.pdfTitle'),limit=200,shown=corrections.slice(-limit);
-      const startCorrectionPage=()=>{pdf.addPage();addHeader(title,t('core.repair.pdfScope').replace('{n}',corrections.length));y=35;};
+      const startCorrectionPage=()=>{pdf.addPage();addHeader(title,t('core.repair.pdfScope').replace('{n}',corrections.length));y=48;};
       startCorrectionPage();
       const valueText=value=>{const text=value===null||value===undefined?t('core.repair.empty'):typeof value==='object'?JSON.stringify(value):String(value);return text.length>180?text.slice(0,177)+'...':text;};
       shown.forEach(diff=>{
@@ -10187,7 +10253,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
     console.error(err);
     toast((t('core.maybeShowSupportMoment.pdfGenerationFailed')) + err.message, 'bad');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = (typeof t === 'function') ? t('btn.downloadPdf') : 'Download PDF Report'; }
+    if (btn) { btn.disabled = false; btn.textContent = (typeof t === 'function') ? t('btn.downloadPdf') : 'Download Drillhole Validation PDF'; }
   }
 }
 
@@ -10240,7 +10306,7 @@ document.addEventListener('keydown', (e) => {
       cols = [...requiredCols, ...extraCols];
       console.log(`[tableToCSV] ${tableName}: required=${requiredCols.length}, extra=${extraCols.length}, cols=${cols}`);
     }
-    const lines = [cols.join(',')];
+    const lines = [cols.map(csvHeaderCell).join(',')];
     rows.forEach(r => {
       lines.push(cols.map(c => {
         const v = r[c];
@@ -10269,7 +10335,7 @@ document.addEventListener('keydown', (e) => {
         '# notes: BDL applied per STATE.bdlMode. Grade columns dynamically detected from input.',
         '# coordinates: ' + (STATE.mergeAudit && STATE.mergeAudit.coordinateSource || 'minimum-curvature-survey'),
     window.OrebitCoreScope.csv(),
-        outCols.join(',')
+        outCols.map(csvHeaderCell).join(',')
       ];
       const lines = header.slice();
       (STATE.merged || []).forEach(r => {
@@ -10313,7 +10379,7 @@ document.addEventListener('keydown', (e) => {
           if (STATE.composite && STATE.composite.length && STATE._compLen > 0) {
             const baseCols = ['hole_id','from_m','to_m','midx','midy','midz','lithology','recovery_pct'];
             const outCols  = [...baseCols, ...(STATE._compCols || [])];
-            const lines    = ['# units: ' + (STATE._compCols || []).map(c=>`${c}=${_exportUnit(c)}`).join(', '), outCols.join(',')];
+            const lines    = ['# units: ' + (STATE._compCols || []).map(c=>`${c}=${_exportUnit(c)}`).join(', '), outCols.map(csvHeaderCell).join(',')];
             STATE.composite.forEach(r => {
               lines.push(outCols.map(c => csvEscape(r[c] === undefined ? '' : r[c])).join(','));
             });
@@ -10381,6 +10447,8 @@ document.addEventListener('keydown', (e) => {
     // Stage all four source tables before touching the active project. A bad
     // later CSV field must not leave an earlier table, audit or scope replaced.
     // Reuse the ordinary parser/mapping owners and keep legacy optional tables.
+    const seqAtStart = _coreUploadSeq;
+    const sourcesBefore = [STATE.collar, STATE.survey, STATE.assay, STATE.geology];
     let capsuleCheck;
     try {
       capsuleCheck = await validateProjectCapsule(bundle);
@@ -10396,6 +10464,9 @@ document.addEventListener('keydown', (e) => {
     }
     if (capsuleCheck.legacy) await sealProjectCapsule(bundle, 'Core');
     if (bundle.edaReference) await validateAssayEDAReference(bundle.edaReference.reference);
+    if (seqAtStart !== _coreUploadSeq || sourcesBefore.some((r, i) => r !== STATE[['collar','survey','assay','geology'][i]])) {
+      throw Error('PROJECT_SOURCE_CHANGED');
+    }
     if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle) ||
         !bundle.phase1 || typeof bundle.phase1 !== 'object' || Array.isArray(bundle.phase1) ||
         (bundle.schema != null && bundle.schema !== 'orebit-project') ||
@@ -10428,7 +10499,17 @@ document.addEventListener('keydown', (e) => {
         staged[table].mapped = JSON.parse(JSON.stringify(exact));
       }
     }
+    _coreUploadSeq++;
+    clearTimeout(AutoSave._timer);
     window.OrebitCoreRepair?.reset();
+    window.OrebitScreeningWorkflow?.reset?.();
+    window.OrebitScreeningReport?.reset?.();
+    if (!duringStartup) window.OrebitQuickRun?.clear?.();
+    PENDING_FILES.length = 0;
+    window._lastImportReport = null;
+    UNDO.stack = []; UNDO._updateBadge();
+    STATE.currentProjectName = null; STATE.saveStatus = 'idle';
+    if (typeof updateProjectNameDisplay === 'function') updateProjectNameDisplay();
     const audit = bundle.metadata?.audit;
     STATE.CHANGE_LOG = Array.isArray(audit?.changes) ? audit.changes.filter(e => e && typeof e.summary === 'string' && Array.isArray(e.diffs)).map(e => ({...e,diffs:e.diffs.filter(d => d && typeof d === 'object')})) : [];
     window._pipelineLog = Array.isArray(audit?.pipeline) ? audit.pipeline.filter(e => e && typeof e.action === 'string' && typeof e.detail === 'string').map(e => ({...e})) : [];
@@ -10460,7 +10541,7 @@ document.addEventListener('keydown', (e) => {
     });
 
     window.OrebitCoreScope?.reset(); STATE.desurvey = null;
-    STATE.merged   = null;
+    STATE.merged   = null; STATE.mergeAudit = null; STATE.composite = null; STATE._compLen = null; STATE._compCols = null;
     window.OrebitCoreDomain?.reset();
     STATE.usingSample = Object.keys(STATE.isSample).some(k => STATE.isSample[k] && STATE[k] && STATE[k].length > 0);
     // Explicit cache reset for grade column detection (may have changed on re-import)
@@ -10486,6 +10567,7 @@ document.addEventListener('keydown', (e) => {
     refreshDemoBanner();
     updateDataTag();
     rerenderAll();
+    if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
 
     const counts = tables.map(t => `${t}:${STATE[t].length}`).join(', ');
     const bdlMsg = bdlReport.changed > 0 ? ` · BDL: ${bdlReport.changed} fixed` : '';
@@ -10543,7 +10625,15 @@ document.addEventListener('keydown', (e) => {
       bundle.created = existing.created;
     }
 
-    await dbPut(bundle);
+    const expectedVersion = existing && typeof OrebitProjectStore !== 'undefined' ? OrebitProjectStore.expected(name) : null;
+    try {
+      await dbPut(bundle, expectedVersion != null ? { expectedVersion } : undefined);
+    } catch (err) {
+      if (err && err.code === 'PROJECT_MULTITAB_CONFLICT') {
+        toast(t('rev.multiTabConflict').replace('{name}', name), 'warn');
+      }
+      throw err;
+    }
     // Track as current project
     STATE.currentProjectName = name;
     STATE.saveStatus = 'saved';
@@ -10584,6 +10674,7 @@ document.addEventListener('keydown', (e) => {
       return null;
     }
     await applyBundle(bundle);
+    if (typeof OrebitProjectStore !== 'undefined') OrebitProjectStore.track(name, bundle.latest || 0);
     // Track as current project
     STATE.currentProjectName = name;
     STATE.saveStatus = 'saved';
@@ -10612,7 +10703,8 @@ document.addEventListener('keydown', (e) => {
     const defaultName = projectName.replace(/[^a-zA-Z0-9_\- ]/g, '_').replace(/\s+/g, '_') + '-Core.orebit';
     const userInput = await promptBundleFilename(defaultName);
     if (userInput === null) return; // user cancelled
-    const fileName = userInput.trim().endsWith('.orebit') ? userInput.trim() : userInput.trim() + '.orebit';
+    const baseInput = userInput.trim().split(/[\\/]/).pop().replace(/\.\./g, '_') || defaultName;
+    const fileName = baseInput.endsWith('.orebit') ? baseInput : baseInput + '.orebit';
     downloadFile(fileName, json, 'application/json');
     toast(t('core.exportBundle.toast').replace('{file}', fileName).replace('{size}', (json.length / 1024).toFixed(0)), 'good');
   }
@@ -10625,10 +10717,16 @@ document.addEventListener('keydown', (e) => {
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      if (typeof OREBIT_PROJECT_MAX_BYTES === 'number' && file.size > OREBIT_PROJECT_MAX_BYTES) {
+        toast((t('core.importBundle.failedParseOrebitFile')) + 'PROJECT_TOO_LARGE', 'bad');
+        return;
+      }
+      const seqAtRead = _coreUploadSeq;
       const reader = new FileReader();
       reader.onload = async (ev) => {
+        if (seqAtRead !== _coreUploadSeq) return;
         try {
-          const bundle = JSON.parse(ev.target.result);
+          const bundle = typeof parseProjectBundleText === 'function' ? parseProjectBundleText(ev.target.result) : JSON.parse(ev.target.result);
           if (!bundle.phase1) {
             toast(t('core.importBundle.invalidOrebitFileMissingPhase1'), 'bad');
             return;
@@ -10796,7 +10894,12 @@ document.addEventListener('keydown', (e) => {
       const nameInput = overlay.querySelector('#pmNewName');
       const name = nameInput.value.trim();
       if (!name) { toast(t('core.importBundle.enterProjectName'), 'warn'); return; }
-      await save(name);
+      try {
+        await save(name);
+      } catch (err) {
+        if (err && err.code === 'PROJECT_MULTITAB_CONFLICT') return;
+        throw err;
+      }
       overlay.remove();
       openProjectManager(opener); // refresh, retaining the visible entry control
     });
@@ -10814,7 +10917,7 @@ document.addEventListener('keydown', (e) => {
         } else if (action === 'history') {
           showProjectHistory(name);
         } else if (action === 'delete') {
-          if (await orebitConfirm(t('core.openProjectManager.confirmDelete').replace('{name}', name))) {
+          if (await orebitConfirm(t('core.openProjectManager.confirmDelete').replace('{name}', name), { destructive: true })) {
             await remove(name);
             if (STATE.currentProjectName === name) {
               STATE.currentProjectName = null;
@@ -10862,7 +10965,7 @@ document.addEventListener('keydown', (e) => {
       <div class="orebit-modal">
         <div class="modal-header">
           <h3>${ICONS.clipboard} Version History — ${escapeHtml(name)}</h3>
-          <button class="modal-close" onclick="document.getElementById('historyModal').remove()">&times;</button>
+          <button class="modal-close" aria-label="${t('a11y.close')}" onclick="document.getElementById('historyModal').remove()">&times;</button>
         </div>
         <div class="modal-body">
           <div style="font-size:13px;color:var(--fg-mute);margin-bottom:12px;">Current: ${currentInfo} (keeps last 3 saves)</div>
@@ -10872,6 +10975,9 @@ document.addEventListener('keydown', (e) => {
 
     document.body.appendChild(overlay);
     overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+    if (typeof openModalDialog === 'function') {
+      openModalDialog(overlay.querySelector('.orebit-modal') || overlay.firstElementChild, { overlay, label: 'Version History — ' + name, close: () => overlay.remove() });
+    }
   }
 
   async function restoreProjectVersion(name, versionNum) {
@@ -10879,7 +10985,7 @@ document.addEventListener('keydown', (e) => {
     if (!project || !project.versions) { toast(t('core.importBundle.projectNotFoundNoVersions'), 'warn'); return; }
     const ver = project.versions.find(v => v.version === versionNum);
     if (!ver || !ver.data) { toast(t('core.importBundle.versionNotFound'), 'warn'); return; }
-    if (!await orebitConfirm(t('core.restoreProjectVersion.confirmRestore').replace('{n}', versionNum))) return;
+    if (!await orebitConfirm(t('core.restoreProjectVersion.confirmRestore').replace('{n}', versionNum), { destructive: true })) return;
     await applyBundle(ver.data);
     STATE.currentProjectName = name;
     updateProjectNameDisplay();
@@ -10887,7 +10993,7 @@ document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('historyModal');
     if (modal) modal.remove();
     const pmModal = document.getElementById('projectManagerModal');
-    if (pmModal) { pmModal.remove(); openProjectManager(); }
+    if (pmModal) { const opener = pmModal.__dialogOpener; pmModal.remove(); openProjectManager(opener); }
   }
 
   window.showProjectHistory = showProjectHistory;
@@ -10995,7 +11101,7 @@ window.toggleMobileMenu = function() {
   <h3 id="tourTitle">Welcome!</h3>
   <p id="tourBody">Tour content goes here.</p>
   <div class="tour-actions">
-    <button class="tour-skip" onclick="tourSkip()" data-i18n="tour.skip" style="font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;background:#f1f5f9;color:#475569;cursor:pointer;border:none;">Skip</button>
+    <button class="tour-skip" onclick="tourSkip()" data-i18n="tour.skip" style="font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;">Skip</button>
     <div style="display:flex;gap:8px;">
       <button id="tourPrev" onclick="tourPrev()" style="display:none;" data-i18n="tour.prev">← Prev</button>
       <button id="tourNext" onclick="tourNext()" data-i18n="tour.next">Next →</button>
@@ -11026,11 +11132,10 @@ window.toggleMobileMenu = function() {
     <p class="help-meta" data-i18n="help.escHint">Press <kbd>Esc</kbd> or click outside the modal to close</p>
 
     <div class="help-section dataset">
-      <h3>Sample Dataset — Thalanga VMS</h3>
-      <p><strong>Thalanga Volcanogenic Massive Sulphide (VMS) deposit</strong> — Charters Towers region, Queensland, Australia. A Pb-Zn-Cu-Ag VMS host-rock dataset used as industry-standard training data for drillhole workflows.</p>
-      <p><strong>Embedded sample data:</strong> Thalanga VMS, 717 holes · 10,018 assays · 14,518 geology intervals · 667 surveys.</p>
-      <p><strong>Data source:</strong> <a href="https://geoscience.data.qld.gov.au/dataset/ds100103" target="_blank" rel="noopener noreferrer">Queensland Government Geoscience Data — ds100103</a> (public domain, Creative Commons Attribution).</p>
-      <p class="help-meta">Attribution: Geological Survey of Queensland, Department of Resources, Queensland Government.</p>
+      <h3>Sample Dataset — Synthetic Nickel Laterite</h3>
+      <p><strong>Synthetic Nickel Laterite drillhole dataset</strong> — multi-element laterite profile (Ni, Fe, Co, MgO, SiO₂, Al₂O₃, Cr₂O₃) spanning limonite, saprolite, and bedrock intervals, designed for drillhole validation and screening workflows.</p>
+      <p><strong>Embedded sample data:</strong> 349 collars · 8,896 assay intervals · 1,372 geology intervals (with intentional starter defects for validation &amp; repair practice).</p>
+      <p><strong>License:</strong> Creative Commons Attribution 4.0 (CC BY 4.0) synthetic training dataset generated by Orebit.</p>
     </div>
 
     <div class="help-section method">
@@ -11050,7 +11155,7 @@ window.toggleMobileMenu = function() {
     <div class="help-section">
       <h3>Quick Workflow</h3>
       <ol>
-        <li><strong>Import</strong> — drag 4 CSVs (Collar/Survey/Assay/Geology) or use the Thalanga sample</li>
+        <li><strong>Import</strong> — drag 4 CSVs (Collar/Survey/Assay/Geology) or use the built-in synthetic nickel sample</li>
         <li><strong>Validate</strong> — auto-detect columns + flag orphans/gaps/BDL/duplicates</li>
         <li><strong>Desurvey</strong> — compute 3D trace with Minimum Curvature</li>
         <li><strong>Export</strong> — clean master CSV for Assay EDA</li>

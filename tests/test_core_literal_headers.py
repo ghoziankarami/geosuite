@@ -28,8 +28,8 @@ SECOND_HEADER = "Operator note"
 PROJECT = "O'Neil-Headers"
 TABLES = ["collar", "survey", "assay", "geology"]
 CASE = os.environ.get("CORE_LITERAL_HEADERS_CASE", "all")
-if CASE not in ("all", "headers", "identifiers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track"):
-    raise ValueError("CORE_LITERAL_HEADERS_CASE must be all, headers, identifiers, striplog-routes, striplog-footer, striplog-no-collar, striplog-depth-range or striplog-empty-track")
+if CASE not in ("all", "headers", "security", "identifiers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track"):
+    raise ValueError("CORE_LITERAL_HEADERS_CASE must be all, headers, security, identifiers, striplog-routes, striplog-footer, striplog-no-collar, striplog-depth-range or striplog-empty-track")
 PASSED = 0
 
 
@@ -96,6 +96,10 @@ def ready(browser, base, language, width, height):
                                   is_mobile=width < 1080, has_touch=width < 1080)
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
     page = context.new_page()
+    if width < 1080:
+        # Phone drawer exposes numbered stages only in detailed journey mode (quick hides Validation),
+        # the same contract as test_core_validation_map_missing_values.py.
+        page.add_init_script("try{localStorage.setItem('orebit.journeyMode.v1','detailed')}catch(e){}")
     page.audit_errors = []
     page.on("pageerror", lambda error: page.audit_errors.append(str(error)))
     page.goto(base + "/Core.html")
@@ -520,6 +524,78 @@ def identifier_journey(browser, base, folder):
             context.close()
 
 
+def test_core_header_and_bundle_security(browser, base, folder):
+    """Quoted/HTML headers, prototype keys, table editor sorting/editing and bundle bounds."""
+    sec_folder = folder / "security-headers"
+    sec_folder.mkdir(parents=True, exist_ok=True)
+    xss_header = 'note \'"><img src=x onerror="window.__coreXss=(window.__coreXss||0)+1">\');window.__coreXss=(window.__coreXss||0)+1;//'
+    xss_hole = 'H1\'"><img src=x onerror="window.__coreXss=(window.__coreXss||0)+1">'
+    tables = {
+        "collar.csv": [["hole_id", "x", "y", "z", "depth"], [xss_hole, 500000, 9000000, 100, 2], ["toString", 500020, 9000020, 100, 2]],
+        "survey.csv": [["hole_id", "at", "dip", "az"], [xss_hole, 0, -90, 0], ["toString", 0, -90, 0]],
+        "assay.csv": [["hole_id", "from_m", "to_m", "au_ppm", xss_header], [xss_hole, 0, 1, 1.5, 11.0], ["toString", 0, "", 2.5, 22.0]],
+        "geology.csv": [["hole_id", "from_m", "to_m", "lith1"], [xss_hole, 0, 1, "ORE"], ["toString", 0, 1, "ORE"]],
+    }
+    paths = []
+    for name, rows in tables.items():
+        p = sec_folder / name
+        with p.open("w", newline="") as handle:
+            csv.writer(handle).writerows(rows)
+        paths.append(p)
+    ctx, page = ready(browser, base, "en", 1440, 1000)
+    try:
+        page.evaluate("()=>{window.__coreXss=0;}")
+        nav(page, 2)
+        page.locator("#fileInput").set_input_files([str(p) for p in paths])
+        page.wait_for_function("()=>STATE.assay.length===2&&STATE.collar.length===2")
+        nav(page, 5)
+        page.locator('#tab5 th[data-col="hole_id"]').first.click()
+        page.locator('#tab5 td[data-col="hole_id"]').first.click()
+        nav(page, 8)
+        for details in page.locator('#stripLogPanel details').all():
+            if details.get_attribute('open') is None:
+                details.locator(':scope > summary').click()
+        strip_extra = page.locator('#stripExtraColPicker > button[data-extra]').filter(has_text="note").first
+        check(strip_extra.count() == 1, "Core Strip Log exposes literal XSS header button cleanly")
+        strip_extra.click()
+        nav(page, 7)
+        page.locator('#coreValidationMapping > summary').click()
+        grade_btn = page.locator('#coreValidationMapping button[data-column]').filter(has_text="note").first
+        check(grade_btn.count() == 1 and grade_btn.get_attribute("data-column") == xss_header, "Core leftover mapper preserves raw XSS header in data-column")
+        grade_btn.click()
+        page.wait_for_function("h=>STATE.manualGradeCols.has(h)", arg=xss_header, timeout=5000)
+        check(page.locator('#validationPanel').is_visible() and page.locator('#validationPanel button[data-col]').count() >= 1, "Core validation renders missing-field and header controls safely")
+        fix_btn = page.locator('#validationPanel button[data-col]').first
+        for details in fix_btn.locator('xpath=ancestor::details').all():
+            if details.get_attribute('open') is None:
+                details.locator(':scope > summary').click()
+        fix_btn.click()
+        missing_cell = page.locator('#tab5 td.cell-missing[data-col="to_m"]').first
+        missing_cell.click()
+        missing_cell.locator('input').fill('1')
+        missing_cell.locator('input').press('Enter')
+        page.locator('#tab5 button[onclick="applyChanges(\'assay\')"]').click()
+        page.wait_for_function("()=>STATE.assay[1].to_m===1")
+        before = page.evaluate("()=>JSON.stringify([STATE.collar,STATE.assay])")
+        bad = sec_folder / "bad.orebit"
+        bad.write_text("{broken", encoding="utf-8")
+        nav(page, 2)
+        with page.expect_file_chooser() as chooser:
+            page.locator('#tab2 #btnImportBundle').click()
+        chooser.value.set_files(str(bad))
+        page.wait_for_timeout(200)
+        check(page.evaluate("()=>JSON.stringify([STATE.collar,STATE.assay])") == before, "Core malformed .orebit import leaves active tables unchanged")
+        page.locator('button.orebit-avatar').click()
+        page.once('dialog', lambda dialog: dialog.accept('../../evil-Core.orebit'))
+        with page.expect_download() as dl:
+            page.locator('.orebit-profile-menu [data-act="export"]').click()
+        check(dl.value.suggested_filename == 'evil-Core.orebit', "Core exportBundle strips path traversal from filename")
+        check(page.evaluate("window.__coreXss===0"), "no injected script executed across Core table sort, cell edit, or validation")
+        check(not page.audit_errors and not page.evaluate('__literalHeaderFailures'), "Core header security checks produce no page or swallowed-render failures")
+    finally:
+        ctx.close()
+
+
 def main():
     started = time.monotonic()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
@@ -532,7 +608,7 @@ def main():
             paths, expected = fixture(folder)
             browser = pw.chromium.launch(headless=True, args=["--no-sandbox"])
             try:
-                for language, width, height in ([] if CASE in ("identifiers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track") else [("en", 1440, 1000), ("id", 1440, 1000), ("en", 768, 900), ("id", 768, 900), ("en", 390, 844), ("id", 390, 844)]):
+                for language, width, height in ([] if CASE in ("security", "identifiers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track") else [("en", 1440, 1000), ("id", 1440, 1000), ("en", 768, 900), ("id", 768, 900), ("en", 390, 844), ("id", 390, 844)]):
                     label = f"{language} {width}px"
                     context, page = ready(browser, base, language, width, height)
                     try:
@@ -722,7 +798,9 @@ def main():
                             reopened_context.close()
                     finally:
                         context.close()
-                if CASE not in ("headers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track"):
+                if CASE in ("all", "headers", "security"):
+                    test_core_header_and_bundle_security(browser, base, folder)
+                if CASE not in ("security", "headers", "striplog-routes", "striplog-footer", "striplog-no-collar", "striplog-depth-range", "striplog-empty-track"):
                     identifier_journey(browser, base, folder)
                 if CASE in ("all", "striplog-routes"):
                     for language, width, height in (("en", 1440, 1000), ("id", 1440, 1000), ("en", 390, 844), ("id", 390, 844)):

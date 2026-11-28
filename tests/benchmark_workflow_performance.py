@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Opt-in real-upload workflow measurements; no default device latency/heap gate.
 
-Runs public gold/nickel/tin Core→Assay→Resource handoffs and deterministic150k
-Assay→Resource uploads in fresh browser contexts. Required data/error invariants
-fail closed. Latency and Chromium CDP heap are repeated observations, not native
-Mac/Windows acceptance, peak process memory, or a production stability claim.
+Runs public gold/nickel/tin Core-to-Assay-to-Resource handoffs and deterministic
+150k Assay-to-Resource uploads in fresh browser contexts. Required data/error invariants
+fail closed. Latency, Chromium CDP heap and optional OS process-tree RSS are
+recorded separately. Observations apply to the measured workstation and workload.
 Outputs metadata/hashes only; all generated CSVs and owned processes are removed.
 """
 
@@ -26,9 +26,6 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-
-from playwright.sync_api import sync_playwright
-
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -191,6 +188,57 @@ class Bench:
         }
 
 
+class ProcessTreeRSSSampler:
+    """Sample OS-reported RSS for this benchmark process and its descendants."""
+
+    def __init__(self, psutil_module, interval_seconds=0.05):
+        self.psutil = psutil_module
+        self.root = psutil_module.Process(os.getpid())
+        self.interval_seconds = interval_seconds
+        self.stop_event = threading.Event()
+        self.lock = threading.Lock()
+        self.peak_bytes = 0
+        self.samples = 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _sample(self):
+        total = 0
+        try:
+            processes = [self.root, *self.root.children(recursive=True)]
+        except self.psutil.Error:
+            processes = [self.root]
+        for process in processes:
+            try:
+                total += process.memory_info().rss
+            except self.psutil.Error:
+                continue
+        with self.lock:
+            self.peak_bytes = max(self.peak_bytes, total)
+            self.samples += 1
+
+    def _run(self):
+        while not self.stop_event.wait(self.interval_seconds):
+            self._sample()
+
+    def start(self):
+        self._sample()
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+        self.thread.join()
+        self._sample()
+        with self.lock:
+            peak, samples = self.peak_bytes, self.samples
+        return {
+            "available": True,
+            "metric": "OS-reported resident set size sampled for benchmark Python process and all descendants",
+            "peak_bytes": peak,
+            "sample_interval_ms": round(self.interval_seconds * 1000),
+            "samples": samples,
+        }
+
+
 def synthetic(folder, n):
     assert n % 60 == 0, "Synthetic count must preserve equal paired-hole grades"
     path = folder / "synthetic-150k.csv"
@@ -236,11 +284,114 @@ def exported(page, selector, target):
     event.value.save_as(str(target))
 
 
-def run_workload(browser, base, folder, item, index, args, core, controls):
+def record_navigation_load(page, run, phase, load_sequence):
+    timing = page.evaluate("""()=>{
+      const n=performance.getEntriesByType('navigation')[0];
+      return n?{response_end_ms:n.responseEnd-n.startTime,
+        dom_content_loaded_ms:n.domContentLoadedEventEnd-n.startTime,
+        load_event_ms:n.loadEventEnd-n.startTime,
+        transfer_bytes:n.transferSize}:null;
+    }""")
+    run.setdefault("page_loads", []).append({
+        "phase": phase,
+        "browser_state": "first_navigation" if load_sequence[0] == 0 else "warm_browser_new_context",
+        "context": "fresh",
+        "navigation": timing,
+    })
+    load_sequence[0] += 1
+
+
+def arm_click_clock(page, selector):
+    page.evaluate("""selector=>{
+      const target=document.querySelector(selector);
+      if(!target)throw Error('Missing click target: '+selector);
+      target.addEventListener('click',()=>{window.__wp14ClickAt=performance.now()},
+        {capture:true,once:true});
+    }""", selector)
+
+
+def click_to_panel_feedback(page, run, phase, target, panel):
+    # Start from a different visible panel so this records a real navigation.
+    page.evaluate("showTab(1)")
+    page.wait_for_function("n=>document.querySelector('#tab'+n+'.panel.active')", arg=1)
+    arm_click_clock(page, target)
+    started = time.perf_counter()
+    page.locator(target).click()
+    page.wait_for_function(
+        "n=>document.querySelector('#tab'+n+'.panel.active')",
+        arg=panel,
+        timeout=30000,
+    )
+    renderer_elapsed = page.evaluate("performance.now()-window.__wp14ClickAt")
+    page.evaluate("new Promise(resolve=>requestAnimationFrame(()=>resolve()))")
+    elapsed = (time.perf_counter() - started) * 1000
+    run.setdefault("click_feedback", []).append({
+        "phase": phase,
+        "action": "navigation tab click to first active-panel frame",
+        "wall_ms": round(elapsed, 3),
+        "renderer_event_to_active_ms": round(renderer_elapsed, 3),
+    })
+
+
+def measure_quick_sample(browser, base, args, core, load_sequence):
+    """Measure the real upload -> Core Quick Check -> Resource Estimate path."""
+    context, page = core.ready(browser, base, "en", 1440, 1000)
+    try:
+        record = {"dataset": "public tin-placer (4 CSV upload)", "status": "running"}
+        record_navigation_load(page, record, "Core quick", load_sequence)
+        paths = [
+            args.datasets / "03-timah-placer" / name
+            for name in ["collar.csv", "survey.csv", "assay.csv", "litho.csv"]
+        ]
+        started = time.perf_counter()
+        page.get_by_role("button", name="Import your data").first.click()
+        page.locator("#fileInput").set_input_files([str(path) for path in paths])
+        page.wait_for_function(
+            "()=>STATE.assay.length>0&&!document.getElementById('coreCheckSummaryImport').hidden",
+            timeout=90000,
+        )
+        page.wait_for_function(
+            "()=>document.getElementById('coreCheckSummaryImport')?.dataset.state==='ready'",
+            timeout=90000,
+        )
+        page.locator('#coreCheckSummaryImport [data-check-action="estimate"]').click()
+        page.wait_for_url("**/Resource.html*", timeout=120000)
+        page.wait_for_function(
+            "()=>window.__i18nBooted===true&&document.getElementById('resultSummary')?.dataset.state==='pending'&&!window.OrebitResourceFlow.active",
+            timeout=90000,
+        )
+        record_navigation_load(page, record, "Resource quick", load_sequence)
+        compute_started = time.perf_counter()
+        page.locator("#resultSummaryEstimate").click()
+        page.wait_for_function(
+            "()=>['ready','partial','empty'].includes(document.getElementById('resultSummary')?.dataset.state)&&!window.OrebitResourceFlow.active",
+            timeout=300000,
+        )
+        finished = time.perf_counter()
+        result_state = page.locator("#resultSummary").get_attribute("data-state")
+        assert result_state == "ready", f"Quick sample did not produce a full result: {result_state}"
+        record.update({
+            "status": "result_ready",
+            "end_to_end_ms": round((finished - started) * 1000, 3),
+            "upload_to_estimate_action_ms": round((compute_started - started) * 1000, 3),
+            "estimate_action_to_result_ms": round((finished - compute_started) * 1000, 3),
+            "result_state": result_state,
+            "error_count": len(page.audit_errors),
+            "source_rows": page.evaluate("DATA.rows.length"),
+        })
+        assert not page.audit_errors, page.audit_errors
+        return record
+    finally:
+        context.close()
+
+
+def run_workload(browser, base, folder, item, index, args, core, controls, load_sequence):
     run = {
         "workload": item["name"],
         "repeat": index,
         "actions": [],
+        "page_loads": [],
+        "click_feedback": [],
         "invariants": {},
         "outputs": {},
     }
@@ -251,6 +402,7 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
         if item["name"] != "synthetic150k":
             context, page = core.ready(browser, base, "en", 1440, 1000)
             contexts.append(context)
+            record_navigation_load(page, run, "Core", load_sequence)
             bench = Bench(page, run, "Core", args.browser)
             core.nav(page, 2)
             expected = {
@@ -297,6 +449,14 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
             def merge():
                 page.locator("#tab10 .workflow-stage-bar-next").click()
                 page.wait_for_function(
+                    "()=>document.querySelector('#tab11.panel.active')",
+                    timeout=90000,
+                )
+                # Entering the Merge stage only opens its panel. The actual
+                # calculation is an explicit analyst action owned by this
+                # button; waiting for STATE.merged here otherwise times out.
+                page.locator("#computeMergeBtn").click()
+                page.wait_for_function(
                     "()=>document.querySelector('#tab11.panel.active')&&STATE.merged?.length",
                     timeout=90000,
                 )
@@ -325,6 +485,7 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
         expected_rows = len(read_rows(source))
         context, page = controls.ready(browser, base, "Assay")
         contexts.append(context)
+        record_navigation_load(page, run, "Assay", load_sequence)
         bench = Bench(page, run, "Assay", args.browser)
         controls.nav(page, 2)
 
@@ -337,6 +498,16 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
             )
 
         bench.action("upload", import_assay)
+        bench.action(
+            "click_feedback",
+            lambda: click_to_panel_feedback(
+                page,
+                run,
+                "Assay",
+                'nav.tabs .tab[onclick="showTab(2)"]',
+                2,
+            ),
+        )
         columns = original_columns(page)
         raw = source_checksum(page, columns)
         bench.action("report", lambda: controls.nav(page, 13))
@@ -367,13 +538,13 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
         if item["name"] == "synthetic150k":
             assert display["source"] == args.synthetic_rows
         run["invariants"]["statistics_scope"] = display
-        controls.nav(page, 11)
+        controls.nav(page, 13)
         master = folder / "assay-master.csv"
         bench.action(
             "native_master_csv",
             lambda: exported(
                 page,
-                '#tab11 button[onclick="exportMasterForEstimation()"]:visible',
+                '#tab13 button[onclick="exportMasterForEstimation()"]:visible',
                 master,
             ),
         )
@@ -402,6 +573,7 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
 
         context, page = controls.ready(browser, base, "Resource")
         contexts.append(context)
+        record_navigation_load(page, run, "Resource", load_sequence)
         bench = Bench(page, run, "Resource", args.browser)
         controls.nav(page, 2)
 
@@ -412,6 +584,16 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
             )
 
         bench.action("upload", import_resource)
+        bench.action(
+            "click_feedback",
+            lambda: click_to_panel_feedback(
+                page,
+                run,
+                "Resource",
+                'nav.tabs .tab[onclick="showTab(2)"]',
+                2,
+            ),
+        )
         raw = checksum(page, "DATA.rows")
         assert page.evaluate("gradeUnitFor(setupState.element)") == unit
         # Oracle uses the actual native CSV, independently of Resource bounds.
@@ -473,6 +655,42 @@ def run_workload(browser, base, folder, item, index, args, core, controls):
             "scope": "100x100x10m sample-proximity screening grid; no grade estimation/tonnage or default-grid performance inferred",
         }
         bench.assert_clean()
+        if item["name"] == "tin":
+            run["quick_sample"] = measure_quick_sample(
+                browser, base, args, core, load_sequence
+            )
+        if item["name"] == "synthetic150k":
+            def cancel_pipeline():
+                controls.nav(page, 1)
+                arm_click_clock(page, "#btnComputeAll")
+                page.locator("#btnComputeAll").click()
+                page.wait_for_function(
+                    "()=>document.querySelector('#computeOverlayCancel')",
+                    timeout=30000,
+                )
+                feedback = page.evaluate("performance.now()-window.__wp14ClickAt")
+                arm_click_clock(page, "#computeOverlayCancel")
+                page.locator("#computeOverlayCancel").click()
+                page.wait_for_function(
+                    "()=>window.__resourceEstimateAttempt?.status==='cancelled'",
+                    timeout=90000,
+                )
+                cancel_ack = page.evaluate("performance.now()-window.__wp14ClickAt")
+                assert checksum(page, "DATA.rows") == raw
+                run["click_feedback"].append({
+                    "phase": "Resource",
+                    "action": "Compute All click to progress overlay",
+                    "wall_ms": round(feedback, 3),
+                })
+                run["cancel_ack"] = {
+                    "action": "Cancel click to cancelled attempt state",
+                    "wall_ms": round(cancel_ack, 3),
+                    "status": "cancelled",
+                    "raw_rows_unchanged": True,
+                }
+                run["invariants"]["resource_raw_unchanged_after_cancel"] = raw
+
+            bench.action("cancel_response", cancel_pipeline)
         return run
     finally:
         for context in contexts:
@@ -495,6 +713,11 @@ def main():
         "--browser", choices=["chromium", "firefox", "webkit"], default="chromium"
     )
     parser.add_argument("--headed", action="store_true")
+    parser.add_argument(
+        "--measure-rss",
+        action="store_true",
+        help="Sample OS process-tree RSS (requires psutil); separate from CDP heap",
+    )
     parser.add_argument("--device-label", required=True)
     parser.add_argument(
         "--contention",
@@ -508,6 +731,8 @@ def main():
         default=["gold", "nickel", "tin", "synthetic150k"],
     )
     args = parser.parse_args()
+    from playwright.sync_api import sync_playwright
+
     args.synthetic_rows = 150000
     root = (
         args.repo
@@ -581,15 +806,25 @@ def main():
             "latency": "Real action→owner predicate→plot queue idle→two requestAnimationFrames; metadata/hash checks are outside timed action.",
             "heap": "CDP JavaScript heap boundary snapshots only, including instrumentation and natural GC. No forced GC/peak RSS/device threshold. Output hashing allocates temporary buffers.",
             "acceptance": "Data/error invariants required. No latency/heap limits configured or real-device acceptance inferred.",
-            "scope": "Public four-table Core→Assay nativeCSV→Resource coarsegrid; separate150k synthetic Assay→Resource. Estimation/PDF/nativeGUI/offline/GPU/frame-rate not benchmarked.",
+            "scope": "Public four-table Core→Assay nativeCSV→Resource coarsegrid; separate150k synthetic Assay→Resource. Quick estimate measured separately on public tin upload; PDF/nativeGUI/offline/GPU/frame-rate excluded.",
         },
         "inputs": {},
         "runs": [],
         "status": "running",
     }
+    load_sequence = [0]
+    rss_sampler = None
+    if args.measure_rss:
+        try:
+            import psutil
+        except ImportError as error:
+            raise SystemExit("--measure-rss requires psutil in the benchmark Python") from error
+        rss_sampler = ProcessTreeRSSSampler(psutil)
     server = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(controls.Quiet, directory=str(site))
     )
+    if rss_sampler:
+        rss_sampler.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -655,6 +890,7 @@ def main():
                                 args,
                                 core,
                                 controls,
+                                load_sequence,
                             )
                         )
                         args.output.write_text(
@@ -690,6 +926,72 @@ def main():
                             ],
                         }
                     )
+                load_rows = [
+                    row
+                    for run in result["runs"]
+                    for row in run["page_loads"]
+                    if row["navigation"]
+                ]
+                result["page_load_summary"] = []
+                for phase, state in sorted({
+                    (row["phase"], row["browser_state"]) for row in load_rows
+                }):
+                    rows = [
+                        row for row in load_rows
+                        if row["phase"] == phase and row["browser_state"] == state
+                    ]
+                    for metric in ["response_end_ms", "dom_content_loaded_ms", "load_event_ms"]:
+                        values = [row["navigation"][metric] for row in rows]
+                        result["page_load_summary"].append({
+                            "phase": phase,
+                            "browser_state": state,
+                            "metric": metric,
+                            "observations": len(values),
+                            "median_ms": statistics.median(values),
+                            "min_ms": min(values),
+                            "max_ms": max(values),
+                        })
+                feedback_rows = [
+                    row
+                    for run in result["runs"]
+                    for row in run["click_feedback"]
+                ]
+                result["click_feedback_summary"] = []
+                for phase, action in sorted({
+                    (row["phase"], row["action"]) for row in feedback_rows
+                }):
+                    values = [
+                        row["wall_ms"] for row in feedback_rows
+                        if row["phase"] == phase and row["action"] == action
+                    ]
+                    result["click_feedback_summary"].append({
+                        "phase": phase,
+                        "action": action,
+                        "observations": len(values),
+                        "median_ms": statistics.median(values),
+                        "min_ms": min(values),
+                        "max_ms": max(values),
+                    })
+                cancel_values = [
+                    run["cancel_ack"]["wall_ms"]
+                    for run in result["runs"] if "cancel_ack" in run
+                ]
+                result["cancel_ack_summary"] = {
+                    "observations": len(cancel_values),
+                    "median_ms": statistics.median(cancel_values) if cancel_values else None,
+                    "min_ms": min(cancel_values) if cancel_values else None,
+                    "max_ms": max(cancel_values) if cancel_values else None,
+                }
+                quick_values = [
+                    run["quick_sample"]["end_to_end_ms"]
+                    for run in result["runs"] if "quick_sample" in run
+                ]
+                result["quick_sample_summary"] = {
+                    "observations": len(quick_values),
+                    "median_ms": statistics.median(quick_values) if quick_values else None,
+                    "min_ms": min(quick_values) if quick_values else None,
+                    "max_ms": max(quick_values) if quick_values else None,
+                }
                 # Exact repeated output hashes catch nondeterminism/stale state.
                 for workload in args.workloads:
                     runs = [r for r in result["runs"] if r["workload"] == workload]
@@ -723,6 +1025,8 @@ def main():
         result["error"] = {"type": type(error).__name__, "message": str(error)}
         raise
     finally:
+        if rss_sampler:
+            result["process_rss"] = rss_sampler.stop()
         server.shutdown()
         server.server_close()
         result["finished_at"] = datetime.now(timezone.utc).isoformat()

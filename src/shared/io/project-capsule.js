@@ -2,6 +2,17 @@
 // Inline this into each phase next to the shared CSV/dataset owners.
 const OREBIT_PROJECT_CAPSULE_VERSION = 1;
 const OREBIT_PROJECT_VERSION = 4;
+const OREBIT_PROJECT_MAX_BYTES = 64 * 1024 * 1024;
+
+function parseProjectBundleText(text, maxBytes = OREBIT_PROJECT_MAX_BYTES) {
+  if (typeof text !== 'string' || !text.trim()) _opcFail('PROJECT_SCHEMA_INVALID');
+  const byteLength = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+  if (byteLength > maxBytes) _opcFail('PROJECT_TOO_LARGE');
+  let bundle;
+  try { bundle = JSON.parse(text); } catch (e) { _opcFail('PROJECT_JSON_INVALID'); }
+  if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) _opcFail('PROJECT_SCHEMA_INVALID');
+  return bundle;
+}
 
 function _opcFail(code) {
   const error = new Error(code);
@@ -198,7 +209,7 @@ async function sealProjectCapsule(bundle, fallbackPhase) {
     }
   }
   if(bundle.assayCheckpointReturn) await validateAssayCheckpointReturnContext(bundle.assayCheckpointReturn,bundle.data,bundle.parentContexts);
-  const candidate = Object.assign({}, bundle, { schema: 'orebit-project', sourcePhase: phase });
+  const candidate = { ...bundle, schema: 'orebit-project', sourcePhase: phase };
   const sources = [];
   for (const source of _opcDescribe(candidate)) {
     const sha256 = await _opcSha256(source.content);
@@ -223,6 +234,7 @@ async function sealProjectCapsule(bundle, fallbackPhase) {
 
 async function validateProjectCapsule(bundle) {
   if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) _opcFail('PROJECT_SCHEMA_INVALID');
+  if (bundle.name != null && typeof bundle.name !== 'string') _opcFail('PROJECT_SCHEMA_INVALID');
   if (bundle.schema != null && bundle.schema !== 'orebit-project') _opcFail('PROJECT_SCHEMA_UNSUPPORTED');
   const version = bundle.schemaVersion == null ? 1 : bundle.schemaVersion;
   if (!Number.isInteger(version) || version < 1 || version > OREBIT_PROJECT_VERSION) _opcFail('PROJECT_SCHEMA_UNSUPPORTED');

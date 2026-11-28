@@ -285,7 +285,7 @@ try:
         page.evaluate("showTab(4)")
         dip = page.evaluate("STATE.survey[0].dip")
         cell = page.locator(
-            "#tab4 td[onclick=\"editCell(this, 'survey', 0, 'dip', false)\"]"
+            "#tab4 td[data-col=\"dip\"][onclick=\"editCell(this, 'survey', 0, this.dataset.col, false)\"]"
         )
         cell.click()
         cell.locator("input").fill("91")
@@ -306,7 +306,7 @@ try:
         )
         page.evaluate("showTab(4)")
         cell = page.locator(
-            "#tab4 td[onclick=\"editCell(this, 'survey', 0, 'dip', false)\"]"
+            "#tab4 td[data-col=\"dip\"][onclick=\"editCell(this, 'survey', 0, this.dataset.col, false)\"]"
         )
         cell.click()
         cell.locator("input").fill(str(dip))

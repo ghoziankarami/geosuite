@@ -9,7 +9,6 @@
   const assay = () => document.getElementById('assayAdvancedToggle')!==null || typeof OrebitAssayWorkflow!=='undefined';
   let current=1, lastMainStage=1, lastSource=null, initialized=false, validation=null;
   const moved=new Map();
-  let reportSettingsMarker=null;
   const dirty=new Map();
   let pending=null;
   let failedAttempt=null;
@@ -58,8 +57,6 @@
       if(marker.isConnected)marker.replaceWith(element);else element.remove();
     }
     moved.clear();
-    const reportSettings=document.getElementById('reportExportSettings');
-    if(reportSettingsMarker?.isConnected&&reportSettings){reportSettingsMarker.replaceWith(reportSettings);reportSettingsMarker=null;}
   }
   const main = () => resource()?[2,3,4,5,6,7,10,12]:(window._coreUseProvidedXYZ?[2,7,11,14,13]:[2,7,10,11,14,13]);
   function navigate(n) {showTab(n);document.getElementById('tab'+n)?.scrollIntoView({block:'start',behavior:'smooth'});}
@@ -84,7 +81,7 @@
   function links(stages,n) {
     const row=node('nav',null,'workflow-step-links');row.setAttribute('aria-label',tr('workflow'));
     const F=flow(),entries=F?F.STEPS.map(step=>step.panels[0]):stages,here=F?.stepOf(n)?.panels[0]??n;
-    for(const stage of entries){const b=button(label(stage),'inspect',()=>navigate(stage));if(stage===here)b.setAttribute('aria-current','step');row.append(b);}
+    for(let idx=0;idx<entries.length;idx++){const stage=entries[idx];if(idx>0){const sep=node('span','→','workflow-step-sep');sep.setAttribute('aria-hidden','true');row.append(sep);}const b=button(label(stage),'inspect',()=>navigate(stage));if(stage===here)b.setAttribute('aria-current','step');row.append(b);}
     row.addEventListener('focusin',event=>{
       const focused=event.target;
       if(focused.parentElement!==row||focused.tagName!=='BUTTON')return;
@@ -114,10 +111,19 @@
   function related(module,n,go) {
     const row=node('section',null,'workflow-related');row.setAttribute('aria-label',tr('related'));
     const origin=origins.get(module+':'+n);
+    const quickReturn=module==='resource'&&n!==1&&n!==11&&!!window.__resourceQuickReturnIntent?.active;
     // The Resource viewer's primary already returns to the report. Retain one
     // return path rather than a second row of the same destination above its plot.
-    const hasReturn=origin&&origin!==n&&!(module==='resource'&&n===11&&origin===12);
-    if(hasReturn){const back=button(module==='resource'&&origin===1?window.__t('res.summary.backToSummary'):tr('return',{stage:label(origin)}),'inspect',()=>go(origin));back.dataset.workflowReturn=String(origin);row.append(back);}
+    const hasReturn=(origin&&origin!==n&&!(module==='resource'&&n===11&&origin===12))||quickReturn;
+    if(hasReturn){
+      const targetOrigin=origin||1;
+      const isSummaryReturn=module==='resource'&&targetOrigin===1;
+      const back=button(isSummaryReturn?window.__t('res.summary.backToSummary'):tr('return',{stage:label(targetOrigin)}),'inspect',()=>{
+        if(isSummaryReturn&&typeof window.returnFromDetailedToSummary==='function')window.returnFromDetailedToSummary();
+        else go(targetOrigin);
+      });
+      back.dataset.workflowReturn=String(targetOrigin);row.append(back);
+    }
     const tools=RELATED[module]?.[n]||[];
     if(tools.length){row.append(node('p',tr('related'),'workflow-related-title'));
       const actions=node('div',null,'workflow-related-actions');
@@ -138,52 +144,99 @@
       if(+stage!==n&&stages.includes(+stage)&&tools.some(tool=>tool[0]===n))return +stage;
     return stages.filter(stage=>stage<n).pop()||1;
   }
-  function mirror() {
-    const onward=document.querySelector('.workflow-stage-bar-next'),why=document.querySelector('.workflow-stage-bar-why');
-    if(!onward||!barSource)return;
-    const card=barSource.closest('.assay-workflow-card'),repair=card?.querySelector('[data-workflow-repair]');
-    if(card)barSource=repair&&!repair.hidden?repair:card.querySelector('[data-workflow-next]')||card.querySelector('.workflow-actions [data-action-role="next"]');
-    if(!barSource)return;
-    onward.textContent=barSource.textContent;onward.disabled=barSource.disabled;
-    const gate=barSource.closest('.assay-workflow-card')?.querySelector('.workflow-gate'),gt=gate&&!gate.hidden?gate.textContent.trim():'';
-    const r=gt&&gt!==tr('calculating')&&gt!==tr('notAdvanced');
-    why.textContent=r?gt:(barSource.disabled?tr('blocked'):'');
+  const isQuickResourceSubscreen=(m,n)=>m==='resource'&&document.body.classList.contains('journey-quick')&&n!==1&&n!==11&&!!window.__resourceQuickReturnIntent?.active&&!!window.__resourceQuickReturnIntent?.quickBar;
+  const isQuickCoreSubscreen=(m,n)=>m==='core'&&document.body.classList.contains('journey-quick')&&(n===2||n===7);
+  function returnToQuickSettings(){
+    const head=typeof window.resourceEstimateHeadline==='function'?window.resourceEstimateHeadline():null;
+    const keepResult=!!(window.__resourceQuickReturnIntent?.fromResult&&head&&!head.stale);
+    window.__resourceQuickView=keepResult?'result':'settings';
+    window.__resourceQuickReturnIntent=null;
+    navigate(1);
+    if(typeof window.safeRender==='function'&&typeof window.renderResultSummary==='function')window.safeRender('result summary',window.renderResultSummary);
+    else if(typeof window.renderResultSummary==='function')window.renderResultSummary();
   }
-  function stageBar(module,stages,n,panel,card) {
-    document.querySelectorAll('.workflow-stage-bar').forEach(el=>el.remove());barSource=null;
-    document.body.classList.remove('workflow-stage-bar-on');
-    if(!card||n===1)return;
-    const i=stages.indexOf(n),back=i>0?stages[i-1]:i===0?1:module==='resource'&&n===11?viewerOrigin():origins.get(module+':'+n)||owner(module,n,stages);
-    const bar=node('nav',null,'workflow-stage-bar');bar.setAttribute('aria-label',tr('stageBar'));
-    bar.append(button(tr('return',{stage:label(back)}),'inspect',()=>navigate(back)),node('span',null,'workflow-stage-bar-why'));
-    barSource=card.querySelector('[data-workflow-repair]')||card.querySelector('[data-workflow-next]')||card.querySelector('.workflow-actions [data-action-role="next"]');
-    if(barSource){const onward=button('','next',()=>{if(barSource&&!barSource.disabled)barSource.click();});onward.classList.add('workflow-stage-bar-next');bar.append(onward);}
+  async function doneQuickResourceSubscreen(n){
+    if(n===3&&typeof window.confirmQuickResourceElement==='function')window.confirmQuickResourceElement();
+    if(n===4&&typeof window.updateModel==='function'&&document.getElementById('variogramModelCustom')?.open&&typeof variogramState!=='undefined'&&variogramState?.experimental){
+      const t=document.getElementById('varModelType')?.value,ng=Number(document.getElementById('varNugget')?.value),sl=Number(document.getElementById('varSill')?.value),rg=Number(document.getElementById('varRange')?.value),m=variogramState.model;
+      if(!m||m.type!==t||m.nugget!==ng||m.sill!==sl||m.range!==rg){await window.updateModel();}
+    }
+    if(n===5&&typeof window.commitQuickResourceBlockInputs==='function')window.commitQuickResourceBlockInputs();
+    returnToQuickSettings();
+  }
+  function resourcePrereqRemedy(n){
+    if(!resource()||![6,7,10,12].includes(n))return null;
+    const f=gateAt(n);
+    if(f?.remedy&&f.remedy!==n)return f.remedy;
+    if(typeof DATA==='undefined'||!DATA?.rows?.length)return 2;
+    if(!setupState.element||(typeof resourceGradeUnitValid==='function'&&!resourceGradeUnitValid()))return 3;
+    if(!variogramState.model)return 4;
+    if(!blockState.blocks?.length)return 5;
+    if([7,10,12].includes(n)&&!estimState.done)return 6;
+    return null;
+  }
+  function prevStage(m,stages,n){
+    if(isQuickResourceSubscreen(m,n)||isQuickCoreSubscreen(m,n))return 1;
+    const i=stages.indexOf(n);
+    return n===1?null:(i>0?stages[i-1]:i===0?1:(m==='resource'&&n===11?viewerOrigin():origins.get(m+':'+n)||owner(m,n,stages)));
+  }
+  function findNextEl(c){return c?.querySelector('[data-workflow-repair]:not([hidden])')||c?.querySelector('[data-workflow-next]:not([hidden])')||c?.querySelector('.workflow-actions [data-action-role="next"]:not([hidden])');}
+  function mirror() {
+    if(isQuickResourceSubscreen(resource()?'resource':assay()?'assay':'core',current))return;
+    const onward=document.querySelector('.workflow-stage-bar-next'),why=document.querySelector('.workflow-stage-bar-why');
+    const src=barSource||document.querySelector('.panel.active .assay-workflow-card .workflow-actions [data-action-role="next"]:not([hidden])');
+    if(src){
+      const card=src.closest('.assay-workflow-card');
+      const activeSrc=src.id==='domainWorkflowNext'?src:findNextEl(card)||src;
+      if(barSource)barSource=activeSrc;
+      if(onward){
+        onward.textContent=activeSrc.textContent;
+        onward.disabled=activeSrc.disabled;
+        onward.hidden=activeSrc.id==='domainWorkflowNext'&&activeSrc.hidden;
+      }
+      if(why){const g=card?.querySelector('.workflow-gate'),gt=g&&!g.hidden?g.textContent.trim():'',r=gt&&gt!==tr('calculating')&&gt!==tr('notAdvanced');why.textContent=r?gt:(activeSrc.disabled?tr('blocked'):'');}
+    }
+  }
+  function stageBar(m,S,n,panel,card){
+    document.querySelectorAll('.workflow-stage-bar').forEach(e=>e.remove());barSource=null;document.body.classList.remove('workflow-stage-bar-on');if(!card||n===1)return;
+    if(isQuickResourceSubscreen(m,n)){
+      const bar=node('nav',null,'workflow-stage-bar');bar.setAttribute('aria-label',tr('stageBar'));
+      const bk=button(tr('backToQuickEstimate'),'inspect',returnToQuickSettings);bk.dataset.workflowQuickBack='1';
+      const done=button(tr('doneBackToQuickEstimate'),'next',()=>doneQuickResourceSubscreen(n));done.classList.add('workflow-stage-bar-next');
+      bar.append(bk,node('span',null,'workflow-stage-bar-why'),done);
+      panel.append(bar);document.body.classList.add('workflow-stage-bar-on');revealFocusedControl(document.activeElement);
+      return;
+    }
+    const bk=prevStage(m,S,n),bar=node('nav',null,'workflow-stage-bar');bar.setAttribute('aria-label',tr('stageBar'));
+    const backLabel=isQuickCoreSubscreen(m,n)?tr('backToStart'):tr('return',{stage:label(bk)});
+    bar.append(button(backLabel,'inspect',()=>navigate(bk)),node('span',null,'workflow-stage-bar-why'));
+    // Domain can switch back from Handoff after its own export action takes over.
+    barSource=card.querySelector('#domainWorkflowNext')||findNextEl(card);
+    if(barSource){const o=button('','next',()=>barSource&&!barSource.hidden&&!barSource.disabled&&barSource.click());o.classList.add('workflow-stage-bar-next');bar.append(o);}
     panel.append(bar);document.body.classList.add('workflow-stage-bar-on');mirror();revealFocusedControl(document.activeElement);
   }
-  function dashboard(panel, insight, purpose, first, resume=false) {
+  function dashboard(panel,insight,purpose,first,resume=false){
     panel.querySelector('.assay-workflow-card')?.remove();
+    let quick=1;try{quick=localStorage.getItem('orebit.journeyMode.v1')!=='detailed';}catch(e){}
+    if(window.__OREBIT_RT__&&!window.__OREBIT_RT__.single)quick=0;
+    const isC=!assay()&&!resource();if(isC&&document.getElementById){const ms=document.getElementById('coreQuickMoreStats'),mb=document.getElementById('coreQuickMoreBtn');ms&&(ms.hidden=!!quick);mb&&mb.setAttribute('aria-expanded',String(!quick));}
     const card=node('section',null,'assay-workflow-card workflow-dashboard');card.setAttribute('aria-label',tr('guide'));
-    card.append(node('h2',label(1)),node('p',purpose,'workflow-purpose'));
+    const hr=node('div',null,'workflow-dashboard-head');hr.append(node('h2',isC&&quick?tr('coreQuickTitle'):label(1)),node('span',tr(isC?(quick?'badge.coreQuick':'badge.coreDetailed'):assay()?'badge.assay':'badge.resource'),'workflow-step-badge'));
+    const p=node('p',purpose,'workflow-purpose'),sh=typeof screenHelp==='function'?screenHelp(assay()?'assay':resource()?'resource':'core',1):null;if(sh)p.append(' ',sh);
+    card.append(hr,node('p',tr(isC?(quick?'coreQuickOrientation':'coreDetailedOrientation'):assay()?'assayOrientation':'resourceOrientation'),'workflow-orientation'),p);
     const facts=node('div',null,'workflow-insight');facts.append(node('strong',tr('quickInsight')),node('p',insight));card.append(facts);
-    const actions=node('div',null,'workflow-actions');
-    // Quick (the default) leads with adding data, as in the owner mock; Start review / Resume
-    // are the Detailed workflow's entries. Read the stored choice so load order cannot matter.
-    let quick=true;try{quick=localStorage.getItem('orebit.journeyMode.v1')!=='detailed';}catch(e){}
-    // A blocked built-in sample makes "repair the sample" (in the data check below) the one primary action,
-    // so importing your own data becomes the secondary choice instead of a competing primary.
-    const sampleRepair=!assay()&&!resource()&&typeof window.__isSampleData==='function'&&window.__isSampleData()&&!!window.OrebitCoreRepair?.candidate?.();
-    if(quick&&first!==2&&!assay()&&!resource()){
-      // Blocked built-in sample: the first screen offers exactly two choices, repair it and continue (primary) or import your own data.
-      // The ready built-in sample: one primary straight to the estimate, Import as the secondary choice.
-      const sampleReady=!sampleRepair&&!assay()&&!resource()&&typeof window.__isSampleData==='function'&&window.__isSampleData()&&typeof _coreAnalysisReady==='function'&&_coreAnalysisReady()&&window.OrebitQuickRun?.available();
-      if(sampleReady){const go=button(window.__t('core.check.estimateSample'),'next',()=>coreQuickEstimate());go.dataset.dashboardAction='estimate-sample';go.dataset.checkAction='estimate';actions.append(go);}
-      if(sampleRepair){const repair=button(window.__t('core.check.repairSample'),'next',async()=>{window.OrebitCoreRepair.armQuickReturn();if(!await window.OrebitCoreRepair.applySource())window.OrebitCoreRepair.disarmQuickReturn();});repair.dataset.dashboardAction='repair-sample';repair.dataset.checkAction='repair-sample';actions.append(repair);}
-      const importData=button(tr('import'),sampleRepair||sampleReady?'inspect':'next',()=>navigate(2));importData.dataset.dashboardAction='import';actions.append(importData);}
-    else{const lead=button(resume?tr('resume',{stage:label(first)}):tr(first===2?'import':'start'),'next',()=>navigate(first));lead.dataset.dashboardAction=first===2?'import':'start';actions.append(lead);if(first!==2){const importData=button(tr('import'),'inspect',()=>navigate(2));importData.dataset.dashboardAction='import';actions.append(importData);}}
-    card.append(actions);
-    card.append(related('core',1,navigate));panel.prepend(card);
-    document.body.classList.add('screening-guided','workflow-on-dashboard');
-    return card;
+    const actions=node('div',null,'workflow-actions'),isSample=isC&&typeof window.__isSampleData==='function'&&window.__isSampleData();
+    const sampleRepair=isSample&&!!window.OrebitCoreRepair?.candidate?.();
+    const sampleReady=isSample&&!sampleRepair&&typeof _coreAnalysisReady==='function'&&_coreAnalysisReady()&&window.OrebitQuickRun?.available();
+    const da=(b,k,d)=>{b.dataset.dashboardAction=k;isC&&quick&&d&&(b.dataset.choiceDesc=tr(d));actions.append(b);};
+    if(quick&&first!==2&&(sampleReady||sampleRepair)){
+      if(sampleReady){const g=button(window.__t('core.check.estimateSample'),'next',()=>coreQuickEstimate());g.dataset.checkAction='estimate';da(g,'estimate-sample','choice.sampleDesc');}
+      if(sampleRepair){const r=button(window.__t('core.check.repairSample'),'next',async()=>{window.OrebitCoreRepair.armQuickReturn();if(!await window.OrebitCoreRepair.applySource())window.OrebitCoreRepair.disarmQuickReturn();});r.dataset.checkAction='repair-sample';da(r,'repair-sample','choice.repairDesc');}
+      da(button(tr('import'),'inspect',()=>navigate(2)),'import','choice.importDesc');}
+    else{da(button(resume?tr('resume',{stage:label(first)}):tr(first===2?'import':'start'),'next',()=>navigate(first)),resume?'resume':first===2?'import':'start',first===2?'choice.importDesc':'choice.resumeDesc');if(first!==2)da(button(tr('import'),'inspect',()=>navigate(2)),'import','choice.importDesc');if(isC&&first===2&&!resume&&typeof window.resetToSample==='function')da(button(window.__t('journey.entry.sample'),'inspect',()=>window.resetToSample({practice:false})),'sample','choice.sampleDesc');}
+    if(isC&&typeof window.openProjectManager==='function')da(button(window.__t('journey.entry.project'),'inspect',()=>window.openProjectManager()),'project','choice.projectDesc');
+    card.append(actions,related('core',1,navigate));panel.prepend(card);
+    document.body.classList.add('screening-guided','workflow-on-dashboard');return card;
   }
   function facts(n) {
     if(resource()){
@@ -253,8 +306,6 @@
         if(details.isConnected&&source===optionsSource)optionsOpen.set(details.id,details.open);
       });
     });
-    const opts=[...panel.querySelectorAll('details[data-workflow-options]')];
-    if(opts.length>1&&!panel.querySelector('.workflow-reference')){const box=node('section',null,'workflow-reference');opts[0].before(box);box.append(node('p',tr('options'),'workflow-eyebrow'),...opts);}
   }
   function customize(panel) {
     const options=panel.querySelector('details[data-workflow-options]');
@@ -347,27 +398,28 @@
         }
       }
     }
-    const onward=card.querySelector('[data-workflow-next]');if(onward){onward.disabled=!canContinue(current);if(calculation(current))onward.textContent=tr(!ready(current)||dirty.has(current)?'computeNext':'next',{stage:label(next(current))});
-      const repair=card.querySelector('[data-workflow-repair]');if(repair){repair.hidden=canContinue(current);onward.hidden=!canContinue(current);}
+    const onward=card.querySelector('[data-workflow-next]');
+    const repair=card.querySelector('[data-workflow-repair]');
+    const rStage=resource()?resourcePrereqRemedy(current):null;
+    if(onward){onward.disabled=!canContinue(current);if(calculation(current))onward.textContent=tr(!ready(current)||dirty.has(current)?'computeNext':'next',{stage:label(next(current))});}
+    if(repair&&resource()&&[6,7,10,12].includes(current)){
+      if(rStage){repair.textContent=tr('gate.fix',{stage:label(rStage)});repair.onclick=()=>navigate(rStage);}
+      repair.hidden=!rStage;
+      if(onward)onward.hidden=!!rStage;
+    }else if(repair&&onward){
+      repair.hidden=canContinue(current);onward.hidden=!canContinue(current);
     }
     const inspect=card.querySelector('[data-workflow-inspect]');if(inspect&&resource()&&[4,6,7].includes(current))inspect.disabled=!ready(current);
-    // Move the owner's real button into the focused action area; retain its handler and ID.
+    // Move the owner's primary entry/calculation button into the focused action area where appropriate; retain its handler and ID.
     if(resource()){
-      const id=({3:'resourceSetupNext',4:'varComputeBtn',5:'bmGenBtn',6:'resourceRunEstimate',7:'resourceRunCrossval',12:'pdf-export-btn'})[current];
+      const id=({3:'resourceSetupNext',7:'resourceRunCrossval'})[current];
       const old=id&&moved.get(id);
-      if(old)old.element.dataset.actionRole=current===12?'export':current===3?'next':'custom';
+      if(old)old.element.dataset.actionRole=current===3?'next':'custom';
       if(old&&!old.marker.isConnected){old.element.remove();moved.delete(id);}
       const action=id&&document.getElementById(id);if(action&&!card.contains(action)){
         const marker=document.createComment('workflow action location');action.before(marker);moved.set(id,{element:action,marker});
         if(current===3)action.dataset.workflowNext='true';
-        action.dataset.actionRole=current===12?'export':current===3?'next':'custom';const actions=card.querySelector('.workflow-actions');if(current===3||current===12)actions.prepend(action);else actions.append(action);
-      }
-      if(current===12){
-        const settings=document.getElementById('reportExportSettings'),actions=card.querySelector('.workflow-actions');
-        if(settings&&actions&&!card.contains(settings)){
-          reportSettingsMarker=document.createComment('report export settings location');
-          settings.before(reportSettingsMarker);actions.before(settings);
-        }
+        action.dataset.actionRole=current===3?'next':'custom';const actions=card.querySelector('.workflow-actions');if(current===3)actions.prepend(action);else actions.append(action);
       }
     }
     mirror();
@@ -384,6 +436,19 @@
     }
   }
   document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&resource()&&current===11&&ev.target.closest?.('#tab11')&&!ev.defaultPrevented)closeViewer();});
+  const S='start/',R='ref/',W='workflows/',C='concepts/',T=R+'tabs';
+  const SCREEN_HELP={
+    core:{1:m=>[S+(m==='quick'?'quick-5-minutes':'overview')],2:m=>[S+(m==='quick'?'quick-5-minutes':'data')],3:[T,'Collar'],4:[T,'Survey'],5:[T,'Assay'],6:[T,'Geology'],7:[R+'validation'],8:[T,'Strip Log'],9:[T,'Section'],10:[C+'desurvey'],11:[T,'Merge'],12:[T,'Composite'],13:[T,'Export'],14:[R+'domain-workflow']},
+    assay:{1:m=>[S+(m==='quick'?'quick-5-minutes':'overview')],2:[W+'prepare'],3:[R+'params-assay'],4:[C+'correlation'],5:[C+'pca'],6:[W+'blocksize'],7:[R+'params-assay','Compositing (tab 7)'],8:[R+'params-assay','EDA Stats (tab 8)'],9:[W+'topcut'],10:[T,'Litho'],11:[R+'domains'],12:[W+'qaqc'],13:[W+'reporting']},
+    resource:{1:m=>[S+(m==='quick'?'quick-5-minutes':'overview')],2:[W+'prepare'],3:[R+'params-resource','Setup (tab 3)'],4:[R+'variography'],5:[W+'blocksize'],6:[R+'estimation'],7:[W+'estimate'],8:[C+'swath'],9:[R+'confidence'],10:[T,'Grade-Tonnage'],11:[T,'3D View'],12:[W+'reporting']}
+  };
+  function screenHelp(module,n){
+    const raw=SCREEN_HELP[module]?.[n];if(!raw)return null;
+    const mode=typeof window.OrebitJourney?.mode==='function'?window.OrebitJourney.mode():((window.__OREBIT_RT__&&!window.__OREBIT_RT__.single)||(()=>{try{return localStorage.getItem('orebit.journeyMode.v1')==='detailed';}catch(e){return false;}})()?'detailed':'quick');
+    const [route,find]=typeof raw==='function'?raw(mode):raw;
+    const t=tr('screenHelp'),a=node('a',t!=='flow.screenHelp'?t:'Help for this screen →','workflow-screen-help');
+    a.href='#';a.dataset.docs=route;if(find)a.dataset.docsFind=find;return a;
+  }
   function refresh(n=current) {
     if(!initialized)return;const focusedBeforeRefresh=document.activeElement;
     restoreActions();stageBar();current=n;navigation(n);if(resource())viewerPanel(n);const panel=document.getElementById('tab'+n);if(!panel)return;
@@ -395,15 +460,17 @@
     if(!resource()&&n===7)validation=_p1RunValidationChecks();
     panel.querySelector('.assay-workflow-card')?.remove();
     if(!resource()&&({3:'collar',4:'survey',5:'assay',6:'geology'})[n]===window.OrebitCoreRepair?.activeTable()){
-      const card=node('section',null,'assay-workflow-card core-correction-guide');card.append(node('p',window.__t('core.repair.focused')+' · '+label(n),'workflow-eyebrow'),links(main(),n));panel.prepend(card);return;
+      const card=node('section',null,'assay-workflow-card core-correction-guide');const sh=screenHelp('core',n);card.append(node('p',window.__t('core.repair.focused')+' · '+label(n),'workflow-eyebrow'),links(main(),n));if(sh)card.append(sh);panel.prepend(card);return;
     }
-    if(n===1){const loaded=resource()?!!DATA?.rows?.length:!!STATE.collar.length&&!!STATE.assay.length;const first=!loaded?2:lastMainStage>1?lastMainStage:resource()?3:7;dashboard(panel,facts(n),tr('purpose1'),first,loaded&&lastMainStage>1);return;}
+    if(n===1){if(window.__resourceQuickReturnIntent?.active&&window.__resourceQuickReturnIntent?.from==='setting')window.__resourceQuickReturnIntent.active=false;const loaded=resource()?!!DATA?.rows?.length:!!STATE.collar.length&&!!STATE.assay.length;const first=!loaded?2:lastMainStage>1?lastMainStage:resource()?3:7;dashboard(panel,facts(n),tr('purpose1'),first,loaded&&lastMainStage>1);return;}
     const card=node('section',null,'assay-workflow-card');card.setAttribute('aria-label',tr('guide'));
     if(resource()&&n===11){const close=button(tr('viewerClose'),'inspect',closeViewer);close.classList.add('resource-viewer-close');card.append(close);}
     const stages=main(),F=flow(),step=F?.stepOf(n),stage=window.OrebitJourney?.stageOf(n),i=F?F.STEPS.indexOf(step):stages.indexOf(n);
     card.classList.toggle('workflow-optional',i<0);card.append(node('p',i<0?tr('optional'):(resource()?'RESOURCE':assay()?'ASSAY':'CORE')+' · '+tr('step',{n:stage||i+1,total:stage?7:F?F.STEPS.length:stages.length}),'workflow-eyebrow'),node('h2',label(step?step.panels[0]:n)));
-    const purpose=window.__t('flow.purpose'+n);if(purpose!=='flow.purpose'+n)card.append(node('p',purpose,'workflow-purpose'));
+    const purpose=window.__t('flow.purpose'+n),sh=screenHelp(resource()?'resource':'core',n);
+    if(purpose!=='flow.purpose'+n)card.append(node('p',purpose,'workflow-purpose'));
     card.append(links(stages,n));
+    if(sh)card.append(sh);
     const subTabs=stepTabs(n);if(subTabs){card.append(subTabs);
       // Narrow screens scroll the strip, not the page, to show the selected tab.
       requestAnimationFrame(()=>{const tab=subTabs.querySelector('[aria-selected="true"]');if(tab&&subTabs.isConnected&&subTabs.scrollWidth>subTabs.clientWidth)subTabs.scrollLeft=Math.max(0,tab.offsetLeft-subTabs.offsetLeft-16);});}
@@ -429,6 +496,11 @@
     if(n===2){const importFiles=button(tr('import'),'apply',()=>document.getElementById('fileInput').click());importFiles.dataset.stageImport='';actions.append(importFiles);}
     if(!resource()&&!assay()&&n===14){const nextTask=button(window.__t('dom.workflow.nextContacts'),'next',()=>{});nextTask.id='domainWorkflowNext';actions.append(nextTask);}
     const target=next(n);if(target&&!(resource()&&n===3)){const returning=resource()&&n===11&&origins.get('resource:'+n)===target;const onward=button(tr(returning?'return':'next',{stage:label(target)}),'next',()=>continueStage(n,target));onward.dataset.workflowNext='true';onward.disabled=!canContinue(n);actions.append(onward);}
+    if(resource()&&[6,7,10,12].includes(n)){
+      const rStage=resourcePrereqRemedy(n);
+      const repair=button(rStage?tr('gate.fix',{stage:label(rStage)}):'','next',()=>{const s=resourcePrereqRemedy(n);if(s)navigate(s);});
+      repair.dataset.workflowRepair='true';repair.hidden=!rStage;actions.prepend(repair);
+    }
     if(!resource()&&[10,11].includes(n)&&!_coreAnalysisReady()){
       const surveyIssue=measuredSurveyIssue(),xyzIssue=suppliedXYZIssue();
       const repairLabel=surveyIssue?window.__t('core.repair.importMissing').replace('{table}',window.__t('core.table.survey')):xyzIssue?window.__t('core.repair.fixSuppliedXYZ'):window.__t('core.repair.openFindings');
@@ -548,12 +620,12 @@
     const original=window.showTab;window.showTab=function(n){restoreActions();const result=original.apply(this,arguments);refresh(n);return result;};
     window.__i18nBeforeRenderHooks=window.__i18nBeforeRenderHooks||[];
     window.__i18nBeforeRenderHooks.push(()=>{
-      if(!resource()||!calculation(current))return;
+      if(!resource()||![3,4,5,6,7,10,12].includes(current))return;
       const stage=current,rows=DATA.rows;
-      const drafts=Array.from(document.querySelectorAll('#tab'+stage+' input[id],#tab'+stage+' select[id]')).filter(el=>!['file','hidden','button','submit'].includes(el.type)).map(el=>({id:el.id,type:el.type,value:el.value,checked:el.checked}));
+      const drafts=Array.from(document.querySelectorAll('#tab'+stage+' input[id],#tab'+stage+' select[id],#tab'+stage+' textarea[id]')).filter(el=>!['file','hidden','button','submit'].includes(el.type)).map(el=>({id:el.id,type:el.type,tag:el.tagName,value:el.value,checked:el.checked}));
       return ()=>{
         if(current!==stage||DATA.rows!==rows)return;
-        drafts.forEach(draft=>{const el=document.getElementById(draft.id);if(!el||el.type!==draft.type)return;if(el.tagName==='SELECT'&&!Array.from(el.options).some(option=>option.value===draft.value))return;el.value=draft.value;el.checked=draft.checked;});
+        drafts.forEach(draft=>{const el=document.getElementById(draft.id);if(!el||el.tagName!==draft.tag||(el.tagName==='INPUT'&&el.type!==draft.type))return;if(el.tagName==='SELECT'&&!Array.from(el.options).some(option=>option.value===draft.value))return;el.value=draft.value;el.checked=draft.checked;});
         if(stage===4&&typeof renderVariogramSamplingIssue==='function')renderVariogramSamplingIssue();
         if(stage===5&&typeof updateBlockPreview==='function')updateBlockPreview();
         sync();
@@ -588,7 +660,7 @@
     else refresh(typeof currentTab==='number'?currentTab:1);
   }
   function inspect(module,stage,origin) {origins.set(module+':'+stage,origin);navigate(stage);}
-  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,reset:()=>{failedAttempt=null;origins.clear();}};
+  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,reset:()=>{failedAttempt=null;origins.clear();}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else setTimeout(boot,0);
 })();
 
@@ -599,7 +671,7 @@
 (function () {
   'use strict';
   var MIN_WORDS = 12;
-  function label() { return window.__t ? window.__t('help.title') : 'Help'; }
+  function label() { const v = window.__t ? window.__t('help.inlineNote') : ''; return v && v !== 'help.inlineNote' ? v : 'Show explanation'; }
   function candidate(p, hint) {
     // A paragraph another control points to (aria-describedby, label) is that control's own guidance: keep it visible.
     if (p.id && document.querySelector('[aria-describedby~="' + p.id + '"],[aria-labelledby~="' + p.id + '"]')) return false;
@@ -635,4 +707,3 @@
   function start() { scan(); new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
-

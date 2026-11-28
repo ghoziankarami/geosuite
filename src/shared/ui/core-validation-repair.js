@@ -25,7 +25,7 @@
   async function applySource() {
     if (!candidate()) return false;
     const before = snapshot();
-    if (!await orebitConfirm(tr('confirm'))) return false;
+    if (!await orebitConfirm(tr('confirm'), { destructive: true })) return false;
     // A delayed dialog must never restore synthetic rows into a new project.
     if (!candidate() || snapshot() !== before) { toast(tr('changed'), 'warn'); return false; }
     const prior = Object.fromEntries(['collar','geology'].map(name => [name, {
@@ -45,6 +45,7 @@
     entry('Validation repair', 'Restored collar and geology from the bundled synthetic source; no assay or survey measurements changed.',diffs,true);
     undo = {before:prior, after:snapshot()};
     UNDO.push({type:'validation-repair'});
+    window.__coreQuickStepChecked = true;
     refresh(); toast(tr('applied'), 'good'); maybeReturnToQuick(); return true;
   }
   function undoSource() {
@@ -55,6 +56,7 @@
       STATE.isSample[name] = true;
     }
     undo = null;
+    window.__coreQuickStepChecked = false;
     entry('Undo validation repair', 'Restored the prior synthetic collar/geology findings; downstream geometry must be recomputed.');
     refresh(); return true;
   }
@@ -371,6 +373,7 @@
   function describe(){const r=record();return r?tr('active',{holes:r.included.length,assays:r.assays,excluded:r.excluded.length})+' '+tr('reason')+': '+r.note:tr('regional');}
   function csv(){const r=record();return '# validation-scope: '+(r?JSON.stringify(r):'full regional population; no validation exclusions');}
   function preview(host,onward){
+    const opener=document.activeElement;
     host.querySelector('[data-core-scope-preview]')?.remove();
     const plan=prepare(),before=snapshot(),section=node('section');section.dataset.coreScopePreview='';section.className='core-repair-context';
     section.append(node('h3',tr('title')),node('p',tr('preview',{holes:plan.included.length,assays:plan.assays,excluded:plan.excluded.length})),node('p',tr('policy')));
@@ -378,19 +381,21 @@
     for(const row of plan.excluded.slice(0,200)){details.append(node('p',row.table+' · '+tr('row',{n:row.row})+' · '+(row.hole_id||'—')+' · '+row.reason));}section.append(details);
     if(plan.excluded.length>200)section.append(node('p',tr('limited')));
     const download=node('button',tr('download'));download.type='button';download.className='btn secondary';download.onclick=()=>downloadFile('validation-excluded.csv',['table,source_row,hole_id,reason',...plan.excluded.map(row=>[row.table,row.row,row.hole_id,row.reason].map(csvEscape).join(','))].join('\n'),'text/csv');section.append(download);
-    const label=node('label',tr('reason')),note=node('textarea');note.id='coreScopeNote';note.maxLength=2000;note.required=true;label.htmlFor=note.id;section.append(label,note);
-    const status=node('p');status.setAttribute('role','status');section.append(status);
+    const status=node('p');status.id='coreScopeStatus';status.setAttribute('role','status');
+    const label=node('label',tr('reason')),note=node('textarea');note.id='coreScopeNote';note.maxLength=2000;note.required=true;label.htmlFor=note.id;
+    note.addEventListener('input',()=>{if(note.value.trim()){note.removeAttribute('aria-invalid');note.removeAttribute('aria-describedby');status.textContent='';}});
+    section.append(label,note,status);
     const actions=node('div');actions.className='workflow-actions';
     const apply=node('button',tr('continue'));apply.type='button';apply.className='btn';apply.dataset.actionRole='next';apply.disabled=!plan.assays;
     apply.onclick=()=>{
-      if(!note.value.trim()){note.reportValidity();note.focus();return;}
+      if(!note.value.trim()){note.setAttribute('aria-invalid','true');note.setAttribute('aria-describedby',status.id);status.textContent=tr('reason');note.reportValidity();note.focus();return;}
       if(snapshot()!==before){status.textContent=tr('changed');apply.disabled=true;return;}
       if(!activate(plan,note.value.trim())){status.textContent=tr('none');return;}
       logPipeline('Validation deferred — scoped screening',describe()+' Complete excluded-source records remain in project metadata and the exclusion CSV; the PDF details list the first 200.');
       STATE.CHANGE_LOG.push({table:'validation',timestamp:active.record.at,summary:describe(),diffs:[],scope:record()});
       AutoSave.schedule();showTab(onward);
     };
-    const cancel=node('button',tr('cancel'));cancel.type='button';cancel.className='btn secondary';cancel.onclick=()=>section.remove();actions.append(apply,cancel);section.append(actions);host.append(section);note.focus();
+    const cancel=node('button',tr('cancel'));cancel.type='button';cancel.className='btn secondary';cancel.onclick=()=>{section.remove();const target=opener?.isConnected?opener:host.querySelector('[data-core-skip]');target?.focus?.({preventScroll:true});};actions.append(apply,cancel);section.append(actions);host.append(section);note.focus();
   }
   window.OrebitCoreScope={source,record,ready,prepare,reset,restore,describe,csv,preview,clear};
 })();

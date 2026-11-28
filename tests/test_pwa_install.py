@@ -49,6 +49,16 @@ def check(name, ok, detail=""):
         print(f"  ❌ {name}  {detail}")
 
 
+def wait_async(page, expr, arg=None, timeout=60):
+    """Poll an async JS expression via evaluate() because wait_for_function does not await Promises."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if page.evaluate(expr) if arg is None else page.evaluate(expr, arg):
+            return
+        time.sleep(0.25)
+    raise TimeoutError(f"wait_async timed out after {timeout}s")
+
+
 def repo_root() -> Path:
     for p in Path(__file__).resolve().parents:
         if (p / "build" / "build.mjs").exists():
@@ -90,8 +100,12 @@ def serve(directory: Path):
                 return
             failure=self.server.test_responses.get(urllib.parse.urlsplit(self.path).path)
             if failure:
-                status,body=failure
-                self.send_response(status);self.send_header('Content-Type','text/html');self.end_headers();self.wfile.write(body.encode());return
+                if len(failure)==3:
+                    status,ctype,body=failure
+                else:
+                    status,body=failure
+                    ctype='text/html'
+                self.send_response(status);self.send_header('Content-Type',ctype);self.end_headers();self.wfile.write(body.encode());return
             try:
                 return super().do_GET()
             finally:
@@ -157,9 +171,9 @@ def worker_upgrade(browser_type, site, new_worker):
         pg.goto(base + "/Core.html", wait_until="load")
         if not pg.evaluate("navigator.storage.persist()"):
             raise RuntimeError("persistent storage was not granted to the upgrade fixture")
-        pg.wait_for_function("""async()=>navigator.serviceWorker.controller &&
+        wait_async(pg, """async()=>navigator.serviceWorker.controller &&
             (await caches.keys()).includes('geosuite-app-v4:/') &&
-            !!await (await caches.open('geosuite-app-v4:/')).match('/vendor/jspdf.umd.min.js')""", timeout=60000)
+            !!await (await caches.open('geosuite-app-v4:/')).match('/vendor/jspdf.umd.min.js')""", timeout=60)
         pg.reload(wait_until="load")
         # The reload starts a background soft update of the same worker. Let it
         # settle before the worker file is rewritten, or that in-flight fetch races
@@ -170,8 +184,8 @@ def worker_upgrade(browser_type, site, new_worker):
         # below still calls update() and asserts failure, retry, activation,
         # cache replacement and project preservation.
         pg.wait_for_timeout(500)
-        pg.wait_for_function("""async()=>{const r=await navigator.serviceWorker.getRegistration();
-            return !!r&&!r.installing&&!r.waiting&&r.active?.state==='activated'&&!!navigator.serviceWorker.controller}""", timeout=60000)
+        wait_async(pg, """async()=>{const r=await navigator.serviceWorker.getRegistration();
+            return !!r&&!r.installing&&!r.waiting&&r.active?.state==='activated'&&!!navigator.serviceWorker.controller}""", timeout=60)
         check("upgrade fixture runs the cached legacy vendor", pg.evaluate("window.__pwaVendorIdentity==='legacy-v4'"))
         pg.evaluate("""async()=>{
             localStorage.setItem('pwa-upgrade-project','saved-project');
@@ -214,6 +228,14 @@ def worker_upgrade(browser_type, site, new_worker):
         check("interrupted vendor update rejects the new worker", state == "redundant", state)
         if state != "redundant":
             return  # The unsafe-install mutation is already a visible failure.
+        httpd.test_responses.clear()
+        httpd.test_responses["/manifest.webmanifest"] = (200, "application/json", '{"error":"Sign in required"}')
+        manifest_state = pg.evaluate(update)
+        check("login/error JSON disguised as HTTP 200 manifest rejects the new worker", manifest_state == "redundant", manifest_state)
+        httpd.test_responses.clear()
+        httpd.test_responses["/vendor/jspdf.umd.min.js"] = (200, "application/javascript", "   ")
+        empty_js_state = pg.evaluate(update)
+        check("empty HTTP 200 JS response rejects the new worker", empty_js_state == "redundant", empty_js_state)
         caches_after_failure = pg.evaluate("async()=>await caches.keys()")
         check("failed upgrade retains old shell without publishing an incomplete v5 cache",
               "geosuite-app-v4:/" in caches_after_failure and "geosuite-app-v5:/" not in caches_after_failure,
@@ -280,6 +302,127 @@ def worker_upgrade(browser_type, site, new_worker):
             httpd.server_close()
         shutil.rmtree(profile, ignore_errors=True)
         shutil.rmtree(upgrade_site, ignore_errors=True)
+
+
+def verify_four_layouts(browser_type, dist, app_vendor, root):
+    """Verify root, legacy /try/, staging and release layouts with shared vendor/landing preservation."""
+    print("\n── Four layouts (root, /try/, staging, release) & landing assets ──")
+    landing_vendor = root / "sites" / "geosuite.orebit.id" / "vendor"
+    landing_files = [
+        p for p in ("react-18.3.1.production.min.js", "react-dom-18.3.1.production.min.js", "REACT-LICENSE.txt")
+        if (landing_vendor / p).is_file()
+    ]
+    layout_root = Path(tempfile.mkdtemp(prefix="pwa-layouts-"))
+    httpd = ctx = None
+    try:
+        def populate_layout(dest: Path):
+            dest.mkdir(parents=True, exist_ok=True)
+            for f in ("Core.html", "Assay.html", "Resource.html", "manifest.webmanifest", "service-worker.js"):
+                shutil.copy2(dist / f, dest / f)
+            shutil.copytree(dist / "pwa", dest / "pwa")
+            shutil.copytree(app_vendor, dest / "vendor")
+            for name in landing_files:
+                shutil.copy2(landing_vendor / name, dest / "vendor" / name)
+
+        populate_layout(layout_root)
+        for sub in ("try", "staging", "release"):
+            populate_layout(layout_root / sub)
+        expected_landing = {name: (landing_vendor / name).read_bytes() for name in landing_files}
+
+        httpd, base = serve(layout_root)
+        for layout_name, prefix in (("root", ""), ("legacy /try/", "/try"), ("staging", "/staging"), ("release", "/release")):
+            scope = prefix + "/"
+            cache_name = f"geosuite-app-v5:{scope}"
+            profile = Path(tempfile.mkdtemp(prefix=f"pwa-layout-{prefix.strip('/') or 'root'}-"))
+            ctx = browser_type.launch_persistent_context(
+                str(profile), headless=True, args=["--no-sandbox", "--disable-gpu"]
+            )
+            try:
+                pg = ctx.new_page()
+                pg.goto(f"{base}{scope}Core.html", wait_until="load", timeout=90000)
+                wait_async(
+                    pg,
+                    """async (expectedScope) => {
+                        const r = await navigator.serviceWorker.getRegistration();
+                        return !!navigator.serviceWorker.controller && !!r && r.active?.state === 'activated' && new URL(r.scope).pathname === expectedScope;
+                    }""",
+                    arg=scope,
+                    timeout=60,
+                )
+                pg.evaluate(
+                    """async (marker) => {
+                        localStorage.setItem('layout-project-' + marker, 'keep-' + marker);
+                        const db = await new Promise((res, rej) => {
+                            const q = indexedDB.open('orebit-projects', 1);
+                            q.onupgradeneeded = () => {
+                                if (!q.result.objectStoreNames.contains('projects'))
+                                    q.result.createObjectStore('projects', { keyPath: 'name' });
+                            };
+                            q.onsuccess = () => res(q.result);
+                            q.onerror = () => rej(q.error);
+                        });
+                        const tx = db.transaction('projects', 'readwrite');
+                        tx.objectStore('projects').put({ name: 'layout-' + marker, data: { ok: true } });
+                        await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+                        db.close();
+                    }""",
+                    arg=layout_name,
+                )
+                wait_async(
+                    pg,
+                    """async ([cname, pfx, shell]) => {
+                        const c = await caches.open(cname);
+                        for (const u of shell) if (!await c.match(pfx + u)) return false;
+                        return true;
+                    }""",
+                    arg=[cache_name, prefix, SHELL],
+                    timeout=60,
+                )
+                # Ensure a reload under the activated SW succeeds before cutting network.
+                pg.reload(wait_until="load", timeout=60000)
+                wait_async(
+                    pg,
+                    """async (expectedScope) => {
+                        const r = await navigator.serviceWorker.getRegistration();
+                        return !!navigator.serviceWorker.controller && !!r && r.active?.state === 'activated' && new URL(r.scope).pathname === expectedScope;
+                    }""",
+                    arg=scope,
+                    timeout=60,
+                )
+                ctx.set_offline(True)
+                for mod, ready_js in (
+                    ("Core", "() => typeof STATE !== 'undefined' && STATE.assay && STATE.assay.length > 0"),
+                    ("Assay", "() => typeof DATA !== 'undefined' && DATA && DATA.rows && DATA.rows.length > 0"),
+                    ("Resource", "() => typeof DATA !== 'undefined' && DATA && DATA.rows && DATA.rows.length > 0"),
+                ):
+                    op = ctx.new_page()
+                    op.goto(f"{base}{scope}{mod}.html?source=app", wait_until="load", timeout=60000)
+                    op.wait_for_function(ready_js, timeout=60000)
+                    ok = op.evaluate(
+                        """async (marker) => {
+                            const hasVendor = typeof Plotly !== 'undefined' && window.jspdf?.jsPDF?.version === '4.2.1';
+                            const lsOk = localStorage.getItem('layout-project-' + marker) === 'keep-' + marker;
+                            const db = await new Promise(res => { const q = indexedDB.open('orebit-projects', 1); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+                            const row = db ? await new Promise(res => { const g = db.transaction('projects').objectStore('projects').get('layout-' + marker); g.onsuccess = () => res(g.result); g.onerror = () => res(null); }) : null;
+                            if (db) db.close();
+                            return hasVendor && lsOk && !!row;
+                        }""",
+                        arg=layout_name,
+                    )
+                    check(f"{layout_name} layout works offline with vendor + preserved storage ({mod})", ok)
+                    op.close()
+                ctx.set_offline(False)
+                vendor_dir_path = (layout_root / prefix.lstrip("/")) / "vendor" if prefix else layout_root / "vendor"
+                landing_ok = all((vendor_dir_path / name).read_bytes() == raw for name, raw in expected_landing.items())
+                check(f"{layout_name} layout preserves landing runtime assets & license", landing_ok and len(expected_landing) == 3)
+            finally:
+                ctx.close()
+                shutil.rmtree(profile, ignore_errors=True)
+    finally:
+        if httpd:
+            httpd.shutdown()
+            httpd.server_close()
+        shutil.rmtree(layout_root, ignore_errors=True)
 
 
 def main():
@@ -404,7 +547,7 @@ def main():
         print("\n── Existing /try/ app → unified root ──")
         httpd.test_responses.clear()
         pg.goto(base+'/try/Core.html?project=synthetic-review',wait_until='load')
-        pg.wait_for_function("async()=>!!(await navigator.serviceWorker.getRegistrations()).find(r=>new URL(r.scope).pathname==='/try/'&&r.active)",timeout=60000)
+        wait_async(pg, "async()=>!!(await navigator.serviceWorker.getRegistrations()).find(r=>new URL(r.scope).pathname==='/try/'&&r.active)", timeout=60)
         pg.reload(wait_until='load')
         pg.wait_for_function("()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/try/service-worker.js')",timeout=60000)
         pg.evaluate("""async()=>{
@@ -441,6 +584,7 @@ def main():
         check("no 'Install app' button inside the Desktop EXE", ep.locator("[data-install-app]").count() == 0)
         exe.close()
         br.close()
+        verify_four_layouts(p.chromium, dist, vendor_dir(root), root)
     httpd.shutdown()
     shutil.rmtree(site, ignore_errors=True)
     print(f"\n  PWA INSTALL: {PASSED} passed, {FAILED} failed")

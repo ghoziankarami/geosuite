@@ -66,24 +66,28 @@ function applyLanguage(lang) {
   });
   // Patcher-injected chrome uses data-orebit-i18n (sidebar section labels, navbar, etc).
   // applyLanguage must re-translate these too, else they stay in English on toggle (pitfall #19).
+  // Skip keys absent from TR (e.g. help.* / shell.offlineBanner owned by OrebitI18n) so they are not overwritten with raw keys.
   document.querySelectorAll('[data-orebit-i18n]').forEach(el => {
     const key = el.getAttribute('data-orebit-i18n');
     if (!key) return;
     const v = t(key);
-    if (v !== undefined && v !== null) el.innerHTML = String(v).replace(/\{version\}/g, window.OREBIT_VERSION || '');
+    if (v !== undefined && v !== null && v !== key) el.innerHTML = String(v).replace(/\{version\}/g, window.OREBIT_VERSION || '');
   });
   document.querySelectorAll('[data-orebit-i18n-title]').forEach(el => {
     const key = el.getAttribute('data-orebit-i18n-title');
     if (!key) return;
     const v = t(key);
-    if (v !== undefined && v !== null) el.setAttribute('title', v);
+    if (v !== undefined && v !== null && v !== key) el.setAttribute('title', v);
   });
   document.querySelectorAll('[data-orebit-i18n-aria]').forEach(el => {
     const key = el.getAttribute('data-orebit-i18n-aria');
     if (!key) return;
     const v = t(key);
-    if (v !== undefined && v !== null) el.setAttribute('aria-label', v);
+    if (v !== undefined && v !== null && v !== key) el.setAttribute('aria-label', v);
   });
+  if (window.OrebitI18n && typeof window.OrebitI18n.applyI18n === 'function') {
+    try { window.OrebitI18n.applyI18n(); } catch (e) {}
+  }
   document.querySelectorAll('[data-i18n-attr]').forEach(el => {
     const spec = el.getAttribute('data-i18n-attr');
     if (!spec) return;

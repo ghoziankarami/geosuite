@@ -65,6 +65,19 @@ try:
                     name + " swallowed-render detector catches its canary",
                 )
             if name == "Core":
+                page.evaluate("showTab(2)")
+                check(page.evaluate("(()=>{const c=document.querySelectorAll('#tab2 .core-import-choice'),fmt=document.getElementById('coreColumnFormatTitle'),chk=document.getElementById('coreCheckSummaryImport'),tmpl=document.getElementById('coreImportTemplatesAndSample');return c.length===3 && fmt && chk && tmpl && !tmpl.open && !!(c[0].compareDocumentPosition(fmt)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(fmt.compareDocumentPosition(chk)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(chk.compareDocumentPosition(tmpl)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Core Import places 3 entry choices -> format -> data check -> folded templates/sample (A-1/D4)")
+                page.evaluate("showTab(10)")
+                check(page.locator('#desurveyPanel button[onclick="exportDesurveyCSV()"]').count() == 1,
+                      "Core Desurvey removes duplicate trace CSV export button (A-6)")
+                page.evaluate("showTab(13)")
+                check(page.evaluate("(()=>{const exp=document.getElementById('exportPanel'),pdf=document.getElementById('pdf-export-btn'),prev=document.getElementById('dataPreview'),audit=document.getElementById('coreExportAuditDetails');return exp && pdf && prev && audit && !audit.open && !!(exp.compareDocumentPosition(prev)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(prev.compareDocumentPosition(audit)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Core Export places primary outputs -> preview -> folded log/history (A-7)")
+                page.locator("#orebitProfileBtn").click()
+                check(page.evaluate("(()=>{const p=document.getElementById('orebitProfileBtn'),m=document.getElementById('orebitProfileMenu'),secs=[...m.querySelectorAll('.orebit-profile-sec')].map(s=>s.dataset.profileGroup);return !p.textContent.includes('GK') && !!p.querySelector('svg') && secs.join(',')==='project,display,about' && !!document.getElementById('orebitChatMenuBtn');})()"),
+                      "Shell uses project icon without GK initials and groups Project/Display/About menu (M-4)")
+                page.keyboard.press("Escape")
                 page.evaluate("showTab(3)")
                 page.locator(
                     '#tab3 .workflow-stage-bar-next'
@@ -117,6 +130,22 @@ try:
                 page.wait_for_function(
                     '() => document.body.classList.contains("assay-guided")'
                 )
+                check(
+                    page.evaluate("(()=>{const tabs=Array.from(document.querySelectorAll('nav.tabs .tab')).map((e,i)=>({tab:i+1,step:Number(e.dataset.workflowStep||0)})).filter(x=>x.step>0).sort((a,b)=>a.step-b.step).map(x=>x.tab);return tabs.join(',')==='2,3,12,8,11,7,13';})()"),
+                    "Assay guided order places QA/QC before Statistics and Composite after Domain (H-3/H-7)",
+                )
+                page.evaluate("showTab(12)")
+                check(page.locator("#qaqc .hint.warn").is_visible() and "sample_type" in page.locator("#qaqc").inner_text(),
+                      "Assay QA/QC shows informative empty state naming expected columns/patterns when no QC samples exist (A-10)")
+                page.evaluate("showTab(8)")
+                check(page.evaluate("(()=>{const qi=document.querySelector('#st .quick-insight'),hist=document.getElementById('statHist'),tr=document.getElementById('assayTransformOptions');return qi && hist && tr && !tr.open && !!(qi.compareDocumentPosition(hist)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(hist.compareDocumentPosition(tr)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Assay Statistics places Quick Insight above plots and folds transforms into Options (A-8)")
+                page.evaluate("showTab(11)")
+                check(page.evaluate("(()=>{const dm=document.getElementById('dm'),val=document.getElementById('domainValidation'),rev=document.getElementById('domainProposalReview');return dm && val && rev && !!(dm.compareDocumentPosition(val)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(val.compareDocumentPosition(rev)&Node.DOCUMENT_POSITION_FOLLOWING) && !dm.querySelector('button[onclick*=\"exportMasterForEstimation\"]') && !dm.querySelector('button[onclick*=\"sendResourceHandoff\"]') && !!document.getElementById('sendAssayEDAReferenceToCore');})()"),
+                      "Assay Domain places proposals/evidence -> validation -> reasoned decision + Core reference without Stage 5 export leapfrog (A-4/D6)")
+                page.evaluate("showTab(7)")
+                check(page.evaluate("(()=>{const rec=document.getElementById('compRecomputeBtn'),opts=document.getElementById('assayCompositeOptions'),hist=document.getElementById('cmpHist'),sens=document.getElementById('compositeSensitivity'),foot=document.getElementById('cmpFooter');return rec && opts && !opts.open && hist && sens && foot && !!(rec.compareDocumentPosition(hist)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(hist.compareDocumentPosition(sens)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(sens.compareDocumentPosition(foot)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Assay Composite places visible Re-compute -> comparison -> sensitivity -> footer (A-9)")
                 page.evaluate("showTab(8)")
                 check(
                     page.locator(
@@ -138,16 +167,16 @@ try:
                         path=str(evidence / "assay-actions-desktop.png"), full_page=True
                     )
                 page.evaluate("showTab(9)")
-                check(not page.locator("#assayTopCutOptions").evaluate("e=>e.open"),
-                      "Assay task Options start closed without hiding the result")
+                check(page.evaluate("(()=>{const card=document.querySelector('#tab9 .assay-workflow-card'),qi=document.querySelector('#tc .quick-insight'),box=document.getElementById('tcBox'),dec=document.getElementById('assayTopCutOptions'),mat=document.getElementById('assayTopCutMatrix');return card && qi && box && dec && mat && !!(card.compareDocumentPosition(qi)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(box.compareDocumentPosition(dec)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(dec.compareDocumentPosition(mat)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Assay Top-cut places title -> tail/cap impact evidence -> visible decision card -> folded matrix (A-3/D5)")
+                check(not page.locator("#assayTopCutMatrix").evaluate("e=>e.open"),
+                      "Assay Top-cut matrix starts closed without hiding the decision card")
                 page.locator('#tab9 .assay-workflow-card button[data-action-role="custom"]').click()
-                check(page.locator("#assayTopCutOptions").evaluate("e=>e.open"),
-                      "Assay Options open the threshold task rather than an element selector")
-                check(not page.locator('#assayTopCutMatrix').evaluate('e=>e.open')
-                      and not page.locator('#assayTopCutDiagnostics').evaluate('e=>e.open')
+                check(page.locator("#assayTopCutMatrix").evaluate("e=>e.open"),
+                      "Assay Options opens the all-element matrix without hiding the visible decision card")
+                check(not page.locator('#assayTopCutDiagnostics').evaluate('e=>e.open')
                       and not page.locator('#assayTopCutImpact').evaluate('e=>e.open'),
                       "Assay keeps one primary plot without removing inspection or diagnostics")
-                page.locator('#assayTopCutMatrix>summary').click()
                 check(page.locator('#assayTopCutMatrix table').is_visible(),
                       "Full all-element comparison remains accessible through native inspection")
                 page.locator('#assayTopCutMatrix>summary').click()
@@ -290,7 +319,17 @@ try:
                       "Resource Options do not fit or start optional diagnostics")
                 page.locator('#variogramAdvanced>summary').focus()
                 page.keyboard.press('Enter')
-                for tool in ['variogramMapTool','variogramScanTool','variogramDownholeTool','variogramNestedTool']:
+                for tool in ['variogramMapTool','variogramScanTool']:
+                    disclosure=page.locator('#'+tool)
+                    check(not disclosure.evaluate('e=>e.open'),
+                          tool+' is a distinct optional investigation')
+                    disclosure.locator(':scope > summary').focus()
+                    page.keyboard.press('Enter')
+                    check(disclosure.evaluate('e=>e.open')
+                          and disclosure.locator('input').first.is_visible(),
+                          tool+' opens its own actual controls by keyboard')
+                    page.keyboard.press('Enter')
+                for tool in ['variogramDownholeTool','variogramNestedTool']:
                     disclosure=page.locator('#'+tool)
                     check(not disclosure.evaluate('e=>e.open'),
                           tool+' is a distinct optional investigation')
@@ -303,6 +342,19 @@ try:
                 check(page.evaluate('JSON.stringify(variogramState.model)') == model
                       and page.evaluate('variogramState.variogramMap===null && !variogramState.directionalScan.results && !variogramState.downhole.lags'),
                       'Inspecting optional continuity tools neither calculates nor applies a model')
+                page.evaluate("showTab(6)")
+                check(page.evaluate("(()=>{const s=document.getElementById('srMaj'),n=document.getElementById('sMaxN'),run=document.getElementById('resourceRunEstimate'),res=document.getElementById('estimResults');return s && n && run && res && !!(s.compareDocumentPosition(run)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(n.compareDocumentPosition(run)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(run.compareDocumentPosition(res)&Node.DOCUMENT_POSITION_FOLLOWING) && !document.querySelector('#tab6 .assay-workflow-card #resourceRunEstimate');})()"),
+                      "Resource Estimation keeps essential search parameters visible before Run Estimation (A-2)")
+                page.evaluate("showTab(9)")
+                check("(screening)" in page.locator(".tab[onclick='showTab(9)']").text_content().lower() and "(screening)" in page.locator("#tab9 .resource-step-tab[data-step-tab='9']").inner_text().lower() and "(screening)" in page.locator("#tab9 > h2").text_content().lower(),
+                      "Resource Confidence carries the (screening) label (H-5)")
+                page.evaluate("showTab(12)")
+                check(page.evaluate("(()=>{const chk=document.getElementById('rpeDomainCheck'),pdf=document.getElementById('pdf-export-btn'),save=document.getElementById('kcmiSaveProjectBtn'),audit=document.getElementById('resourceReportAuditDetails');return chk && pdf && save && audit && !audit.open && !!(chk.compareDocumentPosition(pdf)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(pdf.compareDocumentPosition(audit)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
+                      "Resource Handoff Report places checklist -> PDF/save -> folded processing log/history (A-12)")
+                page.evaluate("(() => { window.__prevEst=estimState; window.__prevSize=blockState.size; blockState.size=blockState.size||[10,10,10]; estimState={done:true,results:{ok:new Float32Array([1.5]),variance:new Float32Array([0.1]),nearestDist:new Float32Array([5]),nNb:new Int16Array([4])}}; showTab(9); })()")
+                check(page.locator("#classCanonicalCutoffCard").is_visible() and page.locator("#thCutoff").count() == 0,
+                      "Resource Confidence references the canonical reporting cutoff without a competing cutoff input (A-11)")
+                page.evaluate("(() => { estimState=window.__prevEst; blockState.size=window.__prevSize; delete window.__prevEst; delete window.__prevSize; })()")
                 for stage in range(4, 13):
                     page.evaluate(f"showTab({stage})")
                     page.wait_for_timeout(180)

@@ -12,6 +12,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
+from journey_test_helpers import open_project_menu
 
 from playwright.sync_api import sync_playwright
 
@@ -152,6 +153,7 @@ def calculate(page):
     check('R² alone does not select an estimator' in insight,
           'actual completed LOO comparison requires errors, bias and spatial validation')
     before_language = page.evaluate('JSON.stringify({rows:DATA.rows,results:estimState.results,labels:classState.labels,metrics:crossvalState.metrics})')
+    open_project_menu(page)
     page.locator('#lang-switch').click()
     if page.locator('.lang-picker-overlay').is_visible():
         page.locator('.lang-picker-overlay [data-pick="id"]').click()
@@ -166,6 +168,7 @@ def calculate(page):
     check('Tidak ada ambang penerimaan R² universal' in page.locator('#tab7').text_content(),
           'Indonesian LOO help preserves the same acceptance limitation')
     nav(page, 9)
+    open_project_menu(page)
     page.locator('#lang-switch').click()
     if page.locator('.lang-picker-overlay').is_visible():
         page.locator('.lang-picker-overlay [data-pick="en"]').click()

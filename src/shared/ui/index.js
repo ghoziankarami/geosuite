@@ -501,9 +501,12 @@ function _activateTab(n) {
   // sidebar click. Keep the header's current location in the same router.
   const crumb = document.getElementById('orebitCrumb');
   if (crumb) {
+    const quickHome = n === 1 && document.body.classList.contains('journey-quick');
     const name = (document.querySelector('nav.tabs .tab.active')?.textContent || '').trim();
-    crumb.textContent = name;
-    crumb.style.display = name ? 'inline-flex' : 'none';
+    if (!quickHome) {
+      crumb.textContent = name;
+      crumb.style.display = name ? 'inline-flex' : 'none';
+    }
   }
   document.querySelectorAll('.panel').forEach((p, i) => {
     p.classList.toggle('active', i === n - 1);

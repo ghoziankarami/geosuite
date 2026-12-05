@@ -34,8 +34,19 @@
 
       <div class="core-import-choice">
         <h3><svg class="lucide-icon" viewBox="0 0 24 24" style="width:18px;height:18px" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> <span data-i18n="core.imp.gdriveTitle">Open from Google Drive</span></h3>
-        <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;"><span data-i18n="core.imp.gdriveHint">Read CSV files from your Google Drive. The files stay in your browser — nothing is uploaded to any server.</span></p>
+        <p style="font-size:13px;color:var(--fg-mute);margin-bottom:8px;"><span data-i18n="core.imp.gdriveHint">Read CSV files from your Google Drive. The files stay in your browser; nothing is uploaded to any server.</span></p>
         <button class="btn secondary" onclick="GDRIVE.openPicker()"><svg class="lucide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> <span data-i18n="core.imp.gdriveTitle">Open from Google Drive</span></button>
+      </div>
+    </div>
+
+    <div class="core-import-datasets" id="corePracticeDatasets" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+      <h3 style="margin:0 0 4px 0;font-size:14px;" data-i18n="core.imp.datasetsTitle">Practice datasets (orebit-datasets)</h3>
+      <p style="font-size:13px;color:var(--fg-mute);margin:0 0 8px 0;" data-i18n="core.imp.datasetsHint">Load a synthetic CC BY 4.0 drillhole dataset in 1 click to test the full workflow.</p>
+      <div class="row-controls" style="flex-wrap:wrap;gap:8px;">
+        <button type="button" class="btn secondary small" data-orebit-dataset="02-nikel-laterit" onclick="loadOrebitDataset('02-nikel-laterit')" data-i18n="core.imp.dsNickel">Nickel Laterite (Ni/Co)</button>
+        <button type="button" class="btn secondary small" data-orebit-dataset="01-emas-epitermal" onclick="loadOrebitDataset('01-emas-epitermal')" data-i18n="core.imp.dsGold">Epithermal Gold (Au/Ag)</button>
+        <button type="button" class="btn secondary small" data-orebit-dataset="03-timah-placer" onclick="loadOrebitDataset('03-timah-placer')" data-i18n="core.imp.dsTin">Tin Placer (Sn kg/m3)</button>
+        <button type="button" class="btn secondary small" data-orebit-dataset="known-answer" onclick="loadOrebitDataset('known-answer')" data-i18n="core.imp.dsKnown">Known-Answer Benchmark</button>
       </div>
     </div>
 

@@ -6,8 +6,8 @@ authors:
   - family-names: Karami
     given-names: Ghozian Islam
     affiliation: Orebit
-version: "3.3.0"
-date-released: "2026-11-28"
+version: "3.3.1"
+date-released: "2026-12-05"
 license: GPL-3.0-only
 repository-code: "https://github.com/ghoziankarami/geosuite"
 url: "https://geosuite.orebit.id"

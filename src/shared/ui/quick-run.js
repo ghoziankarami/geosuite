@@ -20,6 +20,7 @@
     try { localStorage.setItem(KEY, JSON.stringify({ next: next, ts: Date.now() })); return true; } catch (e) { return false; }
   }
   function hideLoading() {
+    document.documentElement.classList.remove('orebit-quick-passthrough');
     if (loadTimer) { clearInterval(loadTimer); loadTimer = 0; }
     var el = document.getElementById('orebitQuickLoadingOverlay');
     if (el) el.remove();
@@ -40,6 +41,11 @@
     }
     var tt=g('orebitQuickLoadingTitle'),ul=g('orebitQuickLoadingSteps');tt&&(tt.textContent=L[idx]+'…');
     ul&&(ul.replaceChildren(),L.forEach((s,k)=>{var li=document.createElement('li'),ic=document.createElement('span');li.className=k<idx?'is-done':k===idx?'is-now':'';ic.className='step-ic';ic.textContent=k<idx?'✓':k+1;li.append(ic,s);ul.append(li);}));
+  }
+  if (here === 'Assay' && /[?&]handoff=1(?:&|$)/.test(location.search) && read()?.next === 'Assay') {
+    document.documentElement.classList.add('orebit-quick-passthrough');
+    if (document.body) showLoading(1);
+    else document.addEventListener('DOMContentLoaded', function () { if (read()?.next === 'Assay') showLoading(1); });
   }
   window.addEventListener('orebit-handoff-activated', function () {
     var run = read();

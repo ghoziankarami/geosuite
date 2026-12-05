@@ -10,6 +10,7 @@ import http.server
 import os
 import threading
 from pathlib import Path
+from journey_test_helpers import open_project_menu, open_help_menu, start_header_tour
 from playwright.sync_api import sync_playwright
 import practice_sample  # this suite checks the sample's known defects, so it uses the practice copy
 practice_sample.enable()
@@ -109,11 +110,17 @@ def tour_has_no_side_effects(page, name):
 
 
 def tour(page, name, language, expected_stages=None):
+    page.evaluate('showTab(1)')
+    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
     start = active(page)
     before = raw(page)
-    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
     stages = expected_stages if expected_stages is not None else ([start] * 4 if is_quick else TOUR[name])
-    page.locator("#mobileTourBtn").click()
+    # The Help menu tour starts at the active stage (T-3); in Quick the rail may
+    # already sit on a later stage, so start the full tour at step 1 directly.
+    if is_quick:
+        page.evaluate("() => { if (typeof startTour === 'function') startTour(); }")
+    else:
+        start_header_tour(page)
     for i, stage in enumerate(stages):
         page.wait_for_function(
             '(i)=>document.getElementById("tourStepInfo").textContent.includes(String(i+1))',
@@ -193,11 +200,15 @@ def tour(page, name, language, expected_stages=None):
 
 def tour_smoke(page, name, language):
     """Check responsive localized rendering without replaying every tour step."""
+    page.evaluate('showTab(1)')
+    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
     start = active(page)
     before = raw(page)
-    is_quick = page.evaluate("document.body.classList.contains('journey-quick')")
     stage = start if is_quick else TOUR[name][0]
-    page.locator("#mobileTourBtn").click()
+    if is_quick:
+        page.evaluate("() => { if (typeof startTour === 'function') startTour(); }")
+    else:
+        start_header_tour(page)
     page.wait_for_function(
         '()=>document.getElementById("tourStepInfo").textContent.includes("1")'
     )
@@ -340,12 +351,16 @@ try:
                 # Browser install availability is an external browser event, not
                 # a test-created button. Reproduce the previously untested header.
                 page.evaluate("""() => {window.__installClicks=0;const event=new Event('beforeinstallprompt');event.prompt=()=>{window.__installClicks++};event.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(event);}""")
-                menu=page.locator(".mobile-nav-hamburger")
+                menu=page.locator('#mobileBottomNav [data-group="analysis"]')
                 install=page.locator("[data-install-app]")
                 help_btn=page.locator("button.orebit-help-bubble.orebit-help-header")
                 profile_btn=page.locator("button.orebit-avatar")
-                for control in (menu,install,page.locator("#lang-switch"),help_btn,profile_btn):
+                for control in (menu,help_btn,profile_btn):
                     check(fits(page,control) and control.bounding_box()["width"]>=43 and control.bounding_box()["height"]>=43 and control.evaluate("e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"),name + " header control is touch-sized and unobscured with install visible " + str(width))
+                open_project_menu(page)
+                for control in (install,page.locator("#lang-switch")):
+                    control.scroll_into_view_if_needed()
+                    check(fits(page,control) and control.bounding_box()["width"]>=43 and control.bounding_box()["height"]>=43,name + " Project control fits and remains touch-sized after native menu scroll")
                 check(install.get_attribute("aria-label")=="Install app",name + " compact install icon has an accessible label")
                 install.click()
                 check(page.evaluate("__installClicks")==1,name + " install invokes the browser prompt exactly once")
@@ -359,10 +374,10 @@ try:
                 primary.evaluate("e=>e.scrollIntoView({block:'center'})")
                 check(
                     primary.evaluate("e=>{const r=e.getBoundingClientRect();return [.1,.5,.9].every(x=>[.2,.5,.8].every(y=>e.contains(document.elementFromPoint(r.x+x*r.width,r.y+y*r.height))))}")
-                    and page.locator("#mobileTourBtn").is_visible()
+                    and not page.locator("#mobileTourBtn").count()
                     and help_btn.is_visible()
                     and not page.locator(".orebit-help-bubble:not(.orebit-help-header)").is_visible(),
-                    name + " mobile dashboard action is fully unobscured while header Help and bottom Tour remain reachable",
+                    name + " mobile dashboard action is fully unobscured while header Help remains reachable without a duplicate Tour",
                 )
                 # M-1: Help & Project menus open cleanly and stay inside viewport on phone
                 help_btn.click()
@@ -492,6 +507,7 @@ try:
                 )
                 for language in ("en", "id"):
                     if page.locator("html").get_attribute("lang") != language:
+                        open_project_menu(page)
                         page.locator("#lang-switch").click()
                         if page.locator(".lang-picker-overlay").count():
                             page.locator(
@@ -508,7 +524,8 @@ try:
                         name + " mobile labels follow the real language control",
                     )
                     check(install.get_attribute("aria-label")==("Install app" if language=="en" else "Install aplikasi"),name + " install accessible label follows EN/ID")
-                    check(menu.get_attribute("aria-label")==("Steps" if language=="en" else "Alur"),name + " header menu accessible label follows EN/ID")
+                    check(menu.get_attribute("aria-label")==("Steps" if language=="en" else "Alur"),name + " Steps accessible label follows EN/ID")
+                    check(menu.inner_text().strip()==("Steps" if language=="en" else "Alur"),name + " Steps visible text follows EN/ID")
                     if width == 390:
                         # Tour is mode-aware. Exercise both Detailed and Quick full tours in both locales.
                         tour(page, name, language)
@@ -526,7 +543,7 @@ try:
                     elif width != 1440:
                         tour_smoke(page, name, language)
                 page.locator('#journeyMode [data-journey-mode="quick"]').click()
-                page.locator("#mobileTourBtn").click()
+                start_header_tour(page)
                 page.set_viewport_size({"width": 568, "height": 320})
                 page.wait_for_timeout(100)
                 check(
@@ -589,7 +606,7 @@ try:
             check("matrix-canary" in " ".join(page.evaluate("window.__matrixErrors.splice(0)")), f"{name} matrix swallowed-render canary is live")
             if name == "Core":
                 # T-1: Ready default sample Quick tour step 2 must NOT claim missing collar
-                page.locator("#mobileTourBtn").click()
+                start_header_tour(page)
                 page.wait_for_function("()=>window._tourActive===true")
                 page.locator("#tourNext").click()
                 page.wait_for_function("()=>document.getElementById('tourStepInfo').textContent.includes('2')")
@@ -602,13 +619,14 @@ try:
             page.evaluate("window.dispatchEvent(new Event('offline'))")
             page.wait_for_function("()=>!document.getElementById('offlineBanner').hidden")
             check(page.locator("#offlineBanner").is_visible() and fits(page, page.locator("#offlineBanner")), f"{name} offline banner is visible and fits 390px EN")
+            open_project_menu(page)
             page.locator("#lang-switch").click()
             if page.locator(".lang-picker-overlay").count():
                 page.locator('.lang-picker-overlay [data-pick="id"]').click()
             page.wait_for_function("()=>document.documentElement.lang==='id'")
             check("Mode offline" in page.locator("#offlineBanner").inner_text(), f"{name} offline banner translates to ID")
             help_text = page.locator(".orebit-help-menu").inner_text()
-            check("help." not in help_text and "Ikuti tour" in help_text, f"{name} Help menu translates cleanly to ID without raw keys")
+            check("help." not in help_text and "Tur layar ini" in help_text, f"{name} Help menu translates cleanly to ID without raw keys")
             ctx.set_offline(False)
             page.evaluate("window.dispatchEvent(new Event('online'))")
             page.wait_for_function("()=>document.getElementById('offlineBanner').hidden")
@@ -623,13 +641,19 @@ try:
                         overflow = page.evaluate("document.documentElement.scrollWidth > innerWidth + 2")
                         check(not overflow, f"{name} {w}x{h} {theme} zoom={zoom}x has no horizontal overflow")
                         if zoom == 1:
-                            for sel in ("button.orebit-help-bubble.orebit-help-header", "button.orebit-avatar", "#lang-switch"):
+                            for sel in ("button.orebit-help-bubble.orebit-help-header", "button.orebit-avatar"):
                                 box = page.locator(sel).bounding_box()
                                 check(box and box["width"] >= 43 and box["height"] >= 43, f"{name} {w}x{h} {theme} {sel} >=44px")
+                            open_project_menu(page)
+                            lang_box = page.locator("#lang-switch").bounding_box()
+                            check(lang_box and lang_box["width"] >= 43 and lang_box["height"] >= 43, f"{name} {w}x{h} {theme} Project #lang-switch >=44px")
+                            page.keyboard.press("Escape")
                             if w < 1080:
                                 q_stages = page.locator("#journeyBar.is-quick [data-journey-stage]")
                                 check(q_stages.count() == 4 and all(q_stages.nth(i).is_visible() for i in range(4)), f"{name} {w}x{h} {theme} shows 4-step Quick rail")
-                                check(page.locator("#mobileTourBtn").bounding_box()["height"] >= 43, f"{name} {w}x{h} {theme} bottom Tour >=44px")
+                                open_help_menu(page)
+                                check(page.locator('#orebitHelpMenu [data-action="tour"]').bounding_box()["height"] >= 43, f"{name} {w}x{h} {theme} menu Tour >=44px")
+                                page.keyboard.press("Escape")
                         page.evaluate("document.documentElement.style.zoom='1'")
             check(not m_errors and not page.evaluate("window.__matrixErrors.length"), f"{name} matrix has no uncaught or swallowed errors: {m_errors}")
             ctx.close()

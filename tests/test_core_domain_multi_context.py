@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+from journey_test_helpers import open_project_menu
 import tempfile
 import threading
 
@@ -48,6 +49,7 @@ def boot(page, url, language):
     if page.locator('#tourOverlay.open').count():
         page.locator('#tourCard .tour-skip').click()
     if page.locator('html').get_attribute('lang') != language:
+        open_project_menu(page)
         page.locator('#lang-switch').click()
         if page.locator('.lang-picker-overlay').count():
             page.locator(f'.lang-picker-overlay [data-pick="{language}"]').click()

@@ -2,7 +2,7 @@
   <section class="result-summary" id="coreCheckSummary" aria-live="polite" hidden></section>
 
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-    <p id="dashSubtitle" style="color:var(--fg-mute);font-size:13px;margin:-4px 0 4px;" data-i18n="panel.dashboard.subtitle">Built-in synthetic sample</p>
+    <p id="dashSubtitle" style="color:var(--fg-mute);font-size:14px;margin:0 0 4px;" data-i18n="panel.dashboard.subtitle">Built-in synthetic sample</p>
   </div>
 
   <!-- Empty-state import CTA (shown only when no data loaded; project actions live in the profile/avatar menu) -->
@@ -51,7 +51,7 @@
   <!-- hidden survey/geology counts retained for compatibility -->
   <div style="display:none;"><span id="dashSurveyCount">0</span><span id="dashGeologyCount">0</span></div>
 
-  <div id="coreQuickMoreWrap" class="card core-quick-more-wrap" style="margin-top:14px;">
+  <div id="coreQuickMoreWrap" class="card core-quick-more-wrap" style="margin-top:16px;">
     <button id="coreQuickMoreBtn" type="button" class="btn secondary core-quick-more-btn" aria-expanded="false" aria-controls="coreQuickMoreStats" onclick="var s=document.getElementById('coreQuickMoreStats'),o=this.getAttribute('aria-expanded')==='true';this.setAttribute('aria-expanded',String(!o));if(s)s.hidden=o;" data-i18n="core.dash.moreStats">More data &amp; statistics</button>
     <div id="coreQuickMoreStats" hidden>
     <div id="dashHoleRecon"></div>

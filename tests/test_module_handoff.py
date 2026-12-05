@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from journey_test_helpers import open_project_menu
 
 from playwright.sync_api import sync_playwright
 from geological_review_fixture import reviewed_packet
@@ -110,6 +111,7 @@ def main():
               == ["collar", "survey", "assay", "geology"])
         # FLOW-320-1: the header "Core ↗" link returns the active project, not the bundled 349-collar sample.
         pages_before_return = len(ctx.pages)
+        open_project_menu(assay)
         assay.locator('a[data-phase-switch][href="Core.html"]').click()
         assay.wait_for_url("**/Core.html*", wait_until="domcontentloaded")
         core_back = assay

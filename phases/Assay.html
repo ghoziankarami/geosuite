@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Assay — GeoSuite v3.3.0
+Orebit Assay — GeoSuite v3.3.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: assay-v3.3.0-source
+Build: assay-v3.3.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="assay-v3.3.0-source";</script>
+<script>window.OREBIT_BUILD_ID="assay-v3.3.1-source";</script>
 
 
 
@@ -31,7 +31,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.3.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.3.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Assay">
 <meta name="product-stage" content="Assay">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -1885,7 +1885,11 @@ function availableElements() {
     DATA.rows.forEach(r => { const value = r[idx]; if (value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value))) n++; });
     return n;
   };
-  return [...registered, ...extras].sort((a, b) => density(b) - density(a));
+  // Economic commodity first (Au/Cu/Ni/... before Fe/Mg/Si), THEN data density.
+  // Density alone put Fe first in nickel laterite, where Fe is always the
+  // fullest column. Ties keep file order.
+  return [...registered, ...extras].sort((a, b) =>
+    commodityPriority(a) - commodityPriority(b) || density(b) - density(a));
 }
 
 function elementMeta(col) {
@@ -2357,6 +2361,7 @@ function cancelPendingImport() {
 }
 
 function _activateImport(merged, report) {
+  const fromHandoff = window.__orebitHandoffRefresh === true;
   const status = document.getElementById('uploadStatus');
   setActiveDataset(merged, {source: DATASET_SOURCE.UPLOAD, treatments: {}, projectName: null});
   // setActiveDataset() -> _resetDatasetState() clears _lastImportReport; this report belongs to
@@ -2388,7 +2393,11 @@ function _activateImport(merged, report) {
   // renderDataProvenance / refreshDemoBanner / _snapshotSourceDomain /
   // _refreshDomainScopeSelectors / _domainPlanFilter reset are already done by
   // setActiveDataset() above; this function only adds the upload-specific extras.
-  setTimeout(() => showTab(3), 300);
+  const originTab = typeof currentTab === 'number' ? currentTab : 1;
+  setTimeout(() => {
+    if (fromHandoff && window.__orebitHandoffRouted) return;
+    if (currentTab === originTab) showTab(3);
+  }, 300);
 }
 
 // Sprint F: show provenance + unit conversion result so user trusts the pipeline.

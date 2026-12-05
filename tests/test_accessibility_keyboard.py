@@ -158,8 +158,8 @@ def stage(page, number, mobile):
 
 
 def profile_projects(page):
-    page.locator('button.orebit-avatar').click()
-    support = page.locator('.orebit-profile-upgrade a')
+    page.locator('button.orebit-help-bubble').click()
+    support = page.locator('#orebitHelpMenu a[href="https://saweria.co/orebitindonesia"]')
     # Read actual browser styles; calculate WCAG relative luminance independently.
     def ratio():
         colors = support.evaluate('e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor]')
@@ -172,6 +172,8 @@ def profile_projects(page):
     check(ratio() >= 4.5, 'Visible profile support text meets normal-text contrast minimum')
     support.hover()
     check(ratio() >= 4.5, 'Hovered profile support text meets normal-text contrast minimum')
+    page.keyboard.press('Escape')
+    page.locator('button.orebit-avatar').click()
     page.locator('.orebit-profile-menu [data-act="open"]').focus()
     page.keyboard.press('Enter')
     page.locator('#projectManagerModal').wait_for(state='visible')
@@ -680,23 +682,21 @@ try:
                 check(page.locator('button.orebit-avatar').evaluate('e=>e===document.activeElement'),
                       phase + ' refreshed project manager returns to its original visible trigger')
                 if not mobile:
-                    for action,overlay in (('help','#helpOverlay'),('glossary','#glossaryOverlay')):
+                    for action,overlay in (('reference','.obh-panel'),('glossary','#glossaryOverlay')):
                         page.locator('button.orebit-help-bubble').click()
-                        page.locator(f'.orebit-help-menu [data-action="{action}"]').focus()
+                        page.locator('.orebit-help-menu [data-workflow-reference]' if action=='reference' else f'.orebit-help-menu [data-action="{action}"]').focus()
                         page.keyboard.press('Enter')
-                        dialog = page.locator(overlay + ' [role="dialog"]')
+                        dialog = page.locator(overlay) if action=='reference' else page.locator(overlay + ' [role="dialog"]')
+                        if action=='reference':
+                            page.wait_for_function("() => document.querySelector('.obh-panel.obh-on')?.contains(document.activeElement)")
                         assert_dialog(page, dialog, phase + ' ' + action)
                         page.keyboard.press('Escape')
                         check(page.locator('button.orebit-help-bubble').evaluate('e=>e===document.activeElement'),
                               phase + ' ' + action + ' Escape returns to visible help trigger')
-                if mobile:
-                    tour_trigger = page.locator('#mobileTourBtn')
-                    tour_trigger.click()
-                else:
-                    tour_trigger = page.locator('button.orebit-help-bubble')
-                    tour_trigger.click()
-                    page.locator('.orebit-help-menu [data-action="tour"]').focus()
-                    page.keyboard.press('Enter')
+                tour_trigger = page.locator('button.orebit-help-bubble')
+                tour_trigger.click()
+                page.locator('.orebit-help-menu [data-action="tour"]').focus()
+                page.keyboard.press('Enter')
                 assert_dialog(page, page.locator('#tourCard'), phase + ' tour')
                 page.keyboard.press('Escape')
                 check(tour_trigger.evaluate('e=>e===document.activeElement'),

@@ -609,7 +609,11 @@
     return (typeof DATA !== 'undefined' && DATA && Array.isArray(DATA.rows)) ? DATA.rows.length : 0;
   }
 
-  async function runRead(commandName, args, builders) {
+  function chatRawBypassAllowed(opts) {
+    return !!(opts && opts.skipRawConfirm === true && typeof window !== 'undefined' && window.OrebitChat && typeof window.OrebitChat.isActive === 'function' && window.OrebitChat.isActive());
+  }
+
+  async function runRead(commandName, args, builders, opts) {
     const mod = detectModule();
     const rawCheck = parseRawFlag(args);
     if (!rawCheck.valid) return rawCheck.error;
@@ -620,14 +624,14 @@
         'Open Resource.html for estimation settings and results.'
       );
     }
-    if (rawCheck.wantsRaw) {
+    if (rawCheck.wantsRaw && !chatRawBypassAllowed(opts)) {
       const gate = await gateRawRows(commandName, mod, rawRowCountFor(mod, commandName));
       if (!gate.ok) return gate.error;
     }
     return ok(await builder(rawCheck.wantsRaw));
   }
 
-  async function runEstimateCutoffs(args) {
+  async function runEstimateCutoffs(args, opts) {
     const mod = detectModule();
     const rawCheck = parseRawFlag(args);
     if (!rawCheck.valid) return rawCheck.error;
@@ -638,7 +642,7 @@
     if (!head || head.stale) {
       return fail('No accepted estimation result is available yet.', 'Run estimate.run or complete estimation in stage 6 first.');
     }
-    if (rawCheck.wantsRaw) {
+    if (rawCheck.wantsRaw && !chatRawBypassAllowed(opts)) {
       const gate = await gateRawRows('estimate.cutoffs', mod, rawRowCountFor(mod, 'estimate.result'));
       if (!gate.ok) return gate.error;
     }
@@ -1564,11 +1568,11 @@
         raw: { type: 'boolean', required: false, description: 'Include raw records (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('project.summary', args, {
+      handler: (args, opts) => runRead('project.summary', args, {
         Core: coreProjectSummary,
         Assay: assayProjectSummary,
         Resource: resourceProjectSummary
-      })
+      }, opts)
     },
     {
       name: 'validation.findings',
@@ -1579,11 +1583,11 @@
         raw: { type: 'boolean', required: false, description: 'Include raw finding rows (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('validation.findings', args, {
+      handler: (args, opts) => runRead('validation.findings', args, {
         Core: coreValidationFindings,
         Assay: assayValidationFindings,
         Resource: resourceValidationFindings
-      })
+      }, opts)
     },
     {
       name: 'estimate.settings',
@@ -1594,7 +1598,7 @@
         raw: { type: 'boolean', required: false, description: 'Include raw block array (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('estimate.settings', args, { Resource: resourceEstimateSettings })
+      handler: (args, opts) => runRead('estimate.settings', args, { Resource: resourceEstimateSettings }, opts)
     },
     {
       name: 'estimate.result',
@@ -1605,7 +1609,7 @@
         raw: { type: 'boolean', required: false, description: 'Include raw block grade array (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('estimate.result', args, { Resource: resourceEstimateResult })
+      handler: (args, opts) => runRead('estimate.result', args, { Resource: resourceEstimateResult }, opts)
     },
     {
       name: 'stage.open',
@@ -1652,7 +1656,7 @@
         raw: { type: 'boolean', required: false, description: 'Include raw assay rows (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('assay.summary', args, { Assay: assaySummary })
+      handler: (args, opts) => runRead('assay.summary', args, { Assay: assaySummary }, opts)
     },
     {
       name: 'domain.summary',
@@ -1663,7 +1667,7 @@
         raw: { type: 'boolean', required: false, description: 'Include raw domain interpretation state (requires user confirmation).' },
         includeRaw: { type: 'boolean', required: false, description: 'Alias for raw.' }
       },
-      handler: args => runRead('domain.summary', args, { Core: coreDomainSummary })
+      handler: (args, opts) => runRead('domain.summary', args, { Core: coreDomainSummary }, opts)
     },
     {
       name: 'estimate.cutoffs',
@@ -1840,7 +1844,7 @@
       }));
   }
 
-  async function run(name, args) {
+  async function run(name, args, opts) {
     try {
       if (typeof name !== 'string' || !name.trim()) {
         return fail('Command name must be a non-empty string.', 'Call OrebitCommands.list() to see available commands.');
@@ -1859,7 +1863,7 @@
         return fail('Command arguments must be a plain object.', 'Pass an object like { stage: 2 } or omit args.');
       }
       const safeArgs = args ? Object.assign({}, args) : {};
-      return await REGISTRY[key].handler(safeArgs);
+      return await REGISTRY[key].handler(safeArgs, opts);
     } catch (err) {
       return fail(err && err.message ? err.message : String(err), 'Check command arguments and module state.');
     }

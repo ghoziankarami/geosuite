@@ -235,5 +235,24 @@ eq('planGradeRenames: two headers claiming one name -> neither renamed', JSON.st
   eq('grade rename leaves literal prototype-like headers unchanged', names.map(c => plan[c] || c), ['constructor', '__proto__', 'au_gpt']);
 }
 
+// ------------------------------------------------------------------ default primary commodity
+section('Primary commodity default: pay element beats Fe/gangue (customer report: laterite defaulted to Fe)');
+{
+  const { sortByCommodityPriority } = sandbox;
+  const first = (cols) => sortByCommodityPriority(cols)[0];
+  eq('nickel laterite: Ni wins over Fe even when Fe is first in file',
+    first(['fe_pct', 'mgo_pct', 'sio2_pct', 'ni_pct', 'co_pct']), 'ni_pct');
+  eq('nickel laterite, raw header names', first(['Fe', 'Mg', 'Si', 'Ni', 'Co']), 'Ni');
+  eq('gold + iron: Au wins', first(['fe_pct', 'au_gpt']), 'au_gpt');
+  eq('porphyry: Au/Cu outrank Fe, Au first', first(['fe_pct', 'cu_pct', 'au_gpt']), 'au_gpt');
+  eq('Cu with Fe/S gangue: Cu wins', first(['s_pct', 'fe_pct', 'cu_pct']), 'cu_pct');
+  eq('placer tin kgm3: Sn wins over Fe', first(['fe_pct', 'sn_kgm3']), 'sn_kgm3');
+  eq('Indonesian tin header (unranked) still beats Fe', first(['fe_pct', 'Kadar SnO2 Taksasi']), 'Kadar SnO2 Taksasi');
+  eq('iron ore: Fe wins over Si/Al gangue', first(['sio2_pct', 'al2o3_pct', 'fe_pct']), 'fe_pct');
+  eq('Fe2O3 oxide form counts as Fe (below Ni)', sortByCommodityPriority(['fe2o3_pct', 'ni_pct']), ['ni_pct', 'fe2o3_pct']);
+  eq('stable within a rank (file order kept)', sortByCommodityPriority(['zn_pct', 'pb_pct', 'cu_pct']), ['zn_pct', 'pb_pct', 'cu_pct']);
+  eq('does not mutate input', (() => { const a = ['fe_pct', 'ni_pct']; sortByCommodityPriority(a); return a; })(), ['fe_pct', 'ni_pct']);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

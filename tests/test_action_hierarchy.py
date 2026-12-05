@@ -75,8 +75,8 @@ try:
                 check(page.evaluate("(()=>{const exp=document.getElementById('exportPanel'),pdf=document.getElementById('pdf-export-btn'),prev=document.getElementById('dataPreview'),audit=document.getElementById('coreExportAuditDetails');return exp && pdf && prev && audit && !audit.open && !!(exp.compareDocumentPosition(prev)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(prev.compareDocumentPosition(audit)&Node.DOCUMENT_POSITION_FOLLOWING);})()"),
                       "Core Export places primary outputs -> preview -> folded log/history (A-7)")
                 page.locator("#orebitProfileBtn").click()
-                check(page.evaluate("(()=>{const p=document.getElementById('orebitProfileBtn'),m=document.getElementById('orebitProfileMenu'),secs=[...m.querySelectorAll('.orebit-profile-sec')].map(s=>s.dataset.profileGroup);return !p.textContent.includes('GK') && !!p.querySelector('svg') && secs.join(',')==='project,display,about' && !!document.getElementById('orebitChatMenuBtn');})()"),
-                      "Shell uses project icon without GK initials and groups Project/Display/About menu (M-4)")
+                check(page.evaluate("(()=>{const p=document.getElementById('orebitProfileBtn'),m=document.getElementById('orebitProfileMenu'),secs=[...m.querySelectorAll('.orebit-profile-sec')].map(s=>s.dataset.profileGroup),about=document.querySelector('#orebitHelpMenu [data-profile-group=\"about\"]');return !p.textContent.includes('GK') && !!p.querySelector('svg') && secs.join(',')==='project,display' && !!about && !!document.getElementById('orebitAiHeaderBtn');})()"),
+                      "Shell uses project icon without GK initials, keeps Project/Display in Project menu, About in Help menu, and AI in header (M-4)")
                 page.keyboard.press("Escape")
                 page.evaluate("showTab(3)")
                 page.locator(

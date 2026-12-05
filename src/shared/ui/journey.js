@@ -2,10 +2,34 @@
 (function () {
   'use strict';
   var MODE_KEY = 'orebit.journeyMode.v1';
+  var ORIENT_KEY = 'orebit.orientation.dismissed.v1';
   var mode = 'quick';
   var resultAnchor = null;
   var quickAdvancedOpen = false;
+  var orientDismissedMem = false;
+  var handoffArrival = /[?&]handoff=1(?:&|$)/.test(location.search) || !!window.__orebitHandoffRefresh || !!window.__orebitSampleHandoff;
   try { mode = localStorage.getItem(MODE_KEY) === 'detailed' ? 'detailed' : 'quick'; } catch (e) {}
+  try {
+    var qp = new URLSearchParams(location.search);
+    var qpMode = qp.get('mode');
+    if (qpMode === 'quick' || qpMode === 'detailed') {
+      mode = qpMode;
+      localStorage.setItem(MODE_KEY, mode);
+      qp.delete('mode');
+      var cleanSearch = qp.toString();
+      history.replaceState(null, '', location.pathname + (cleanSearch ? '?' + cleanSearch : '') + location.hash);
+    }
+  } catch (e) {}
+  function readOrientDismissed() {
+    try { return localStorage.getItem(ORIENT_KEY) === '1'; } catch (e) { return orientDismissedMem; }
+  }
+  function writeOrientDismissed(dismissed) {
+    orientDismissedMem = !!dismissed;
+    try {
+      if (dismissed) localStorage.setItem(ORIENT_KEY, '1');
+      else localStorage.removeItem(ORIENT_KEY);
+    } catch (e) {}
+  }
   // The Desktop EXE has no same-window module handoff yet (SHELL-1), so the Quick run cannot continue there:
   // it uses the Detailed workflow only and does not offer the Quick/Detailed switch.
   if (window.__OREBIT_RT__ && !window.__OREBIT_RT__.single) mode = 'detailed';
@@ -76,8 +100,10 @@
     return Promise.resolve(false);
   }
   function routeAfterHandoff() {
-    if (!handoffPanel || !['Assay', 'Resource'].includes(here)) return;
+    handoffArrival = true;
+    if (!handoffPanel || !['Assay', 'Resource'].includes(here)) { render(); return; }
     var panel = handoffPanel; handoffPanel = 0;
+    window.__orebitHandoffRouted = true;
     showTab(panel);
   }
   // A page that has just received a handoff shows its data before the project
@@ -142,6 +168,104 @@
     if (focusedMode) switcher.querySelector('[data-journey-mode="'+focusedMode+'"]').focus({preventScroll:true});
   }
   function syncMore(o){if(here==='Core'){var s=document.getElementById('coreQuickMoreStats'),b=document.getElementById('coreQuickMoreBtn');s&&(s.hidden=!o);b&&b.setAttribute('aria-expanded',String(!!o));}}
+  function renderOrientation(panelHost, sidebarHost, bar) {
+    var oldPanel = document.getElementById('orebitOrientPanel');
+    var oldReopen = document.getElementById('orebitOrientReopen');
+    var isHandoff = handoffArrival || !!window.__orebitHandoffRefresh || !!window.__orebitSampleHandoff || !!(window.OrebitHandoff && window.OrebitHandoff.isPending && window.OrebitHandoff.isPending());
+    if (!panelHost || mode !== 'quick' || activePanel() !== 1 || isHandoff) {
+      if (oldPanel) oldPanel.remove();
+      if (oldReopen) oldReopen.remove();
+      return null;
+    }
+    var idx = here === 'Core' ? 0 : here === 'Assay' ? 1 : 2;
+    var anchor = sidebarHost ? null : bar;
+    var place = function (el) {
+      if (sidebarHost) {
+        if (panelHost.firstElementChild !== el) panelHost.prepend(el);
+      } else if (anchor && anchor.parentElement === panelHost) {
+        if (anchor.nextSibling !== el) anchor.after(el);
+      } else if (panelHost.firstElementChild !== el) {
+        panelHost.prepend(el);
+      }
+    };
+    if (readOrientDismissed()) {
+      if (oldPanel) oldPanel.remove();
+      var reopen = oldReopen || document.createElement('button');
+      reopen.type = 'button';
+      reopen.id = 'orebitOrientReopen';
+      reopen.className = 'orebit-orient-reopen';
+      reopen.textContent = tr('journey.orient.reopen');
+      if (!reopen.dataset.bound) {
+        reopen.dataset.bound = '1';
+        reopen.addEventListener('click', function () {
+          writeOrientDismissed(false);
+          render();
+        });
+      }
+      place(reopen);
+      return reopen;
+    }
+    if (oldReopen) oldReopen.remove();
+    var docLang = (document.documentElement.lang || 'en').slice(0, 2);
+    var orientKey = idx + ':' + docLang;
+    if (oldPanel && oldPanel.dataset.orientKey === orientKey) {
+      place(oldPanel);
+      return oldPanel;
+    }
+    var box = oldPanel || document.createElement('section');
+    box.id = 'orebitOrientPanel';
+    box.className = 'orebit-orient';
+    box.dataset.orientKey = orientKey;
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', tr('journey.orient.newHere'));
+    var ey = document.createElement('span');
+    ey.className = 'orebit-orient-eyebrow';
+    ey.textContent = tr('journey.orient.toolOf').replace('{n}', String(idx + 1));
+    var h2 = document.createElement('h2');
+    h2.textContent = tr('journey.orient.newHere');
+    var strip = document.createElement('div');
+    strip.className = 'orebit-toolstrip';
+    strip.setAttribute('role', 'list');
+    strip.setAttribute('aria-label', ey.textContent);
+    var tools = [
+      ['journey.orient.coreName', 'journey.orient.coreRole'],
+      ['journey.orient.assayName', 'journey.orient.assayRole'],
+      ['journey.orient.resourceName', 'journey.orient.resourceRole']
+    ];
+    tools.forEach(function (pair, i) {
+      var item = document.createElement('div');
+      item.className = 'orebit-tool';
+      item.setAttribute('role', 'listitem');
+      if (i === idx) item.setAttribute('aria-current', 'step');
+      var b = document.createElement('b');
+      b.textContent = tr(pair[0]);
+      var sp = document.createElement('span');
+      sp.textContent = tr(pair[1]);
+      item.append(b, sp);
+      strip.append(item);
+    });
+    var bodyKey = idx === 0 ? 'journey.orient.coreBody' : idx === 1 ? 'journey.orient.assayBody' : 'journey.orient.resourceBody';
+    var nextKey = idx === 0 ? 'journey.orient.coreNext' : idx === 1 ? 'journey.orient.assayNext' : 'journey.orient.resourceNext';
+    var p = document.createElement('p');
+    p.textContent = tr(bodyKey);
+    var nextP = document.createElement('p');
+    nextP.className = 'orebit-orient-next';
+    nextP.textContent = tr(nextKey);
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.id = 'orebitOrientClose';
+    closeBtn.className = 'btn';
+    closeBtn.textContent = tr('journey.orient.close');
+    closeBtn.addEventListener('click', function () {
+      writeOrientDismissed(true);
+      render();
+      var r = document.getElementById('orebitOrientReopen');
+      if (r) r.focus();
+    });
+    box.replaceChildren(ey, h2, strip, p, nextP, closeBtn);
+    place(box);
+    return box;
+  }
   function render() {
     renderMode();
     if (mode === 'detailed') syncMore(true);
@@ -163,14 +287,23 @@
       bar.id = 'journeyBar'; bar.className = 'journey-bar';
     }
     if (bar.parentElement !== host || host.firstElementChild !== bar) host.prepend(bar);
+    // Orientation comes before the result summary; placing it first keeps both anchors
+    // stable, so a re-render never swaps the two elements back and forth.
+    var orientEl = renderOrientation(panelHost, sidebarHost, bar);
     if (here === 'Resource' && activePanel() === 1) {
       var summary = document.getElementById('resultSummary');
       if (summary && summary.parentElement === panelHost) {
         if (!resultAnchor) { resultAnchor = document.createComment('detailed result location'); summary.before(resultAnchor); }
         if (mode === 'quick' && sidebarHost) {
-          if (panelHost.firstElementChild !== summary) panelHost.prepend(summary);
+          var lead = panelHost.firstElementChild;
+          if (lead && (lead.id === 'orebitOrientPanel' || lead.id === 'orebitOrientReopen')) {
+            if (lead.nextElementSibling !== summary) lead.after(summary);
+          } else if (panelHost.firstElementChild !== summary) panelHost.prepend(summary);
         }
-        else if (mode === 'quick' && !sidebarHost && bar.nextSibling !== summary) bar.after(summary);
+        else if (mode === 'quick' && !sidebarHost) {
+          var ahead = orientEl || bar;
+          if (ahead.nextSibling !== summary) ahead.after(summary);
+        }
         else if (mode === 'detailed' && resultAnchor.nextSibling !== summary) resultAnchor.after(summary);
       }
     }
@@ -189,12 +322,22 @@
     explain.replaceChildren(line);
     if (mode === 'quick') { var hint = document.createElement('p'); hint.className = 'journey-explain-hint'; hint.textContent = tr('journey.explain.hint'); explain.append(hint); }
     explain.append(other);
-    var anchor = bar.nextSibling && bar.nextSibling.id === 'resultSummary' ? bar.nextSibling : bar;
+    // Canonical order below the strip on phone Quick: orientation panel, result summary, then this line.
+    // On desktop Quick (sidebarHost) and Detailed mode, keep #journeyExplain directly after #journeyBar.
+    var anchor = bar;
+    if (!sidebarHost && mode === 'quick') {
+      var summaryEl = document.getElementById('resultSummary');
+      var orientLead = orientEl || document.getElementById('orebitOrientReopen');
+      if (summaryEl && summaryEl.parentElement === panelHost) anchor = summaryEl;
+      else if (orientLead && orientLead.parentElement === panelHost) anchor = orientLead;
+    }
     if (anchor.nextSibling !== explain) anchor.after(explain);
     }
     bar.setAttribute('aria-label', tr(mode === 'quick' ? 'journey.mode.quick' : 'journey.label'));
     if(mode==='quick'){
-      var quick=[['journey.quick.add','Core',2],['journey.quick.check','Core',1],['journey.quick.estimate','Core',1],['journey.quick.result','Resource',1]],list=document.createElement('ol');
+      var quick=here==='Assay'
+        ?[['journey.quick.add','Assay',2],['journey.quick.check','Assay',3],['journey.quick.composite','Assay',7],['journey.quick.export','Assay',13]]
+        :[['journey.quick.add','Core',2],['journey.quick.check','Core',1],['journey.quick.estimate','Core',1],['journey.quick.result','Resource',1]],list=document.createElement('ol');
       var summary = document.getElementById(here === 'Core' ? 'coreCheckSummaryImport' : 'resultSummary'),
         resultState = summary && summary.dataset.state,
         sample = here === 'Core' && typeof window.__isSampleData === 'function' && window.__isSampleData(),
@@ -202,9 +345,10 @@
         checked = !!window.__coreQuickStepChecked,
         // Start on Add data (1) on initial Core landing or before own files are read; advance to Check (2) once own data or repair/validation is active.
         coreStep = (activePanel() === 2 && !(summary && !summary.hidden)) || (sample && dash && dash.dataset.state === 'blocked') || (sample && activePanel() === 1 && !checked) ? 1 : 2,
+        assayStep = activePanel() === 13 ? 4 : activePanel() === 7 ? 3 : activePanel() === 3 ? 2 : 1,
         viewingSettings = here === 'Resource' && window.__resourceQuickView === 'settings',
         resourceStep = (['ready', 'partial', 'empty'].indexOf(resultState) >= 0 && !viewingSettings) ? 4 : 3,
-        currentStep = here === 'Core' ? coreStep : here === 'Assay' ? 3 : resourceStep,
+        currentStep = here === 'Core' ? coreStep : here === 'Assay' ? assayStep : resourceStep,
         estimate = (panelHost && panelHost.querySelector('[data-check-action=estimate]')) ||
           (typeof _coreAnalysisReady === 'function' && _coreAnalysisReady() && document.querySelector('[data-check-action=estimate]')) || null;
       quick.forEach(function(step,i){
@@ -237,20 +381,33 @@
           });
         }else node.title=tr('journey.otherModule').replace('{module}',owner);
         if(n===currentStep){item.className='is-current';node.setAttribute('aria-current','step');}
+        if(here==='Resource'&&window.__orebitSampleHandoff&&n<currentStep&&n<=2){item.className='is-done';item.dataset.state='done';node.dataset.state='done';}
         if(here==='Core'&&n===3&&(!estimate||estimate.disabled)){
           node.setAttribute('aria-disabled','true');node.title=tr('journey.quick.blocked');
           node.disabled=true;
         }
         var num=document.createElement('span');num.className='journey-num';num.textContent=String(n);
+        if(here==='Resource'&&window.__orebitSampleHandoff&&n<currentStep&&n<=2)num.textContent='✓';
         var name=document.createElement('span');name.className='journey-name';name.textContent=tr(step[0]);
         // A collapsed sidebar shows the numbers only, so the step name stays on the control itself.
         if(!node.getAttribute('aria-label'))node.setAttribute('aria-label',n+'. '+tr(step[0]));
         node.append(num,name);item.append(node);list.append(item);
       });
       list.className = 'journey-list';
-      bar.replaceChildren(list); bar.classList.remove('is-detailed'); bar.classList.add('is-quick'); return;
+      bar.replaceChildren(list); bar.classList.remove('is-detailed'); bar.classList.add('is-quick');
+      if (activePanel() === 1) {
+        var crumb = document.getElementById('orebitCrumb');
+        if (crumb && quick[currentStep - 1]) { crumb.textContent = tr(quick[currentStep - 1][0]); crumb.style.display = 'inline-flex'; }
+      }
+      return;
     }
     bar.classList.remove('is-quick'); bar.classList.add('is-detailed');
+    var detCrumb = document.getElementById('orebitCrumb');
+    if (detCrumb) {
+      var tabName = (document.querySelector('nav.tabs .tab.active')?.textContent || '').trim();
+      detCrumb.textContent = tabName;
+      detCrumb.style.display = tabName ? 'inline-flex' : 'none';
+    }
     var current = PANEL_STAGE[here](activePanel());
     // Phone: one quiet line saying where you are. The bottom navigation and the Steps drawer already
     // move between stages there, so the strip adds no extra row of touch targets.
@@ -305,8 +462,15 @@
       new MutationObserver(function () {
         if (!panel.classList.contains('active') || !panel.firstElementChild) return;
         var sidebar = mode === 'quick' && window.matchMedia('(min-width: 1080px)').matches;
+        // The orientation panel/reopen button is prepended above the summary by design,
+        // so that layout is settled; requiring the summary first would re-render forever.
+        var orient = document.getElementById('orebitOrientPanel') || document.getElementById('orebitOrientReopen');
+        var orientFirst = !!orient && orient.parentElement === panel
+          && panel.firstElementChild === orient
+          && orient.nextElementSibling && orient.nextElementSibling.id === 'resultSummary';
         if (!sidebar && panel.firstElementChild.id !== 'journeyBar') schedule();
-        else if (sidebar && here === 'Resource' && activePanel() === 1 && panel.firstElementChild.id !== 'resultSummary') schedule();
+        else if (sidebar && here === 'Resource' && activePanel() === 1 && panel.firstElementChild.id !== 'resultSummary' && !orientFirst) schedule();
+        else if (sidebar && here !== 'Resource' && activePanel() === 1 && orient && orient.parentElement === panel && panel.firstElementChild !== orient) schedule();
       }).observe(panel, { childList: true });
     });
     new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });

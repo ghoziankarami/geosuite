@@ -33,6 +33,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from journey_test_helpers import open_project_menu
 
 from playwright.sync_api import sync_playwright
 
@@ -530,6 +531,7 @@ def main():
         pg.wait_for_function("() => typeof showTab === 'function'", timeout=60000)
         pg.evaluate("""() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; };
             e.userChoice = Promise.resolve({ outcome: 'dismissed' }); window.__testInstallPrompt=e; window.dispatchEvent(e); }""")
+        open_project_menu(pg)
         btn = pg.locator("[data-install-app]")
         check("the browser's install event shows an 'Install app' button", btn.count() == 1 and btn.is_visible())
         if btn.count():

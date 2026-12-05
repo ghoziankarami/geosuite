@@ -100,6 +100,45 @@ var OrebitHandoff = (function () {
   var received = null, boundDataset = null, boundSample = false, pendingDomain = null, receivedContexts = [], pendingSource = null;
   var pendingCheckpointReturn = null, returnedCheckpointReturn = null;
   var domainJob=0, domainValidation=Promise.resolve();
+  var SAMPLE_STORE='orebit.sample.handoff';
+  function sampleStored(){
+    try{
+      if(sessionStorage.getItem(SAMPLE_STORE)==='1')return true;
+      var raw=localStorage.getItem(SAMPLE_STORE); if(!raw)return false;
+      var stamp=JSON.parse(raw)&&JSON.parse(raw).t;
+      return typeof stamp==='number'&&(Date.now()-stamp)<600000;
+    }catch(e){return false;}
+  }
+  function clearSample(){
+    try{sessionStorage.removeItem(SAMPLE_STORE);localStorage.removeItem(SAMPLE_STORE);}catch(e){}
+    window.__orebitSampleHandoff=false;
+  }
+  // The rail Check mark and the Resource handoff notice both read this flag, so it
+  // must reflect the dataset that is actually active. A sample handoff sets it; any
+  // own-data activation clears it (storage included) so an upload never keeps the
+  // sample's Check or its duplicate notice. A plain sample boot is left untouched.
+  function markSampleHandoff() { window.__orebitSampleHandoff = true; }
+  function activeIsSample() { return typeof window.__isSampleData === 'function' && !!window.__isSampleData(); }
+  // A Core entry point that changes the active data (open saved project, upload,
+  // classify) recomputes STATE.usingSample; it calls this so the sample marker
+  // follows that decision instead of a stale sample stamp.
+  function syncSampleMarker(isSample){ if(isSample) markSampleHandoff(); else clearSample(); }
+  if (typeof window !== 'undefined') {
+    // A sample handoff carries &sample=1 and a short-lived localStorage token; both
+    // survive the Core -> Assay -> Resource chain and any new tab. Any manual file
+    // pick or drop means own data, so the sample checked state must not persist.
+    window.__orebitSampleHandoff = /[?&]sample=1(&|$)/.test(location.search) || sampleStored();
+    document.addEventListener('change', function (e) {
+      // The handoff import dispatches an untrusted change on its own file input;
+      // only a real user choice means own data.
+      if (!e.isTrusted) return;
+      if (e.target && e.target.matches && e.target.matches('input[type=file]')) clearSample();
+    }, true);
+    document.addEventListener('drop', function (e) {
+      var files=e.dataTransfer&&e.dataTransfer.files;
+      if(files&&files.length)clearSample();
+    }, true);
+  }
   var awaitingHandoff = false;
   var handoffWindows = Object.create(null);
   var importSources = new WeakMap();
@@ -129,14 +168,20 @@ var OrebitHandoff = (function () {
     if (record && token === record) {
       boundDataset = dataset;
       boundSample = !!record.sample;
+      if (record.sample) markSampleHandoff(); else clearSample();
       acceptDomain(record.domain,record);
       if (record.source) receivedContexts = [record.source];
       try { window.dispatchEvent(new CustomEvent('orebit-handoff-activated')); } catch (e) { /* ignore */ }
     } else if (projectDomain) {
       boundDataset = dataset;
       acceptDomain(JSON.stringify(projectDomain));
+      clearSample();
       if (!awaitingHandoff && typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
     } else {
+      // Own uploads (pick or drop) land here; the sample boot does too. Clear only
+      // when the active dataset is no longer the sample, so an upload never keeps
+      // the sample's Check mark or notice while a plain sample boot is left alone.
+      if (!activeIsSample()) clearSample();
       if (!awaitingHandoff && typeof window.OrebitQuickRun?.clear === 'function') window.OrebitQuickRun.clear();
       showDomain();
       try { window.dispatchEvent(new CustomEvent('orebit-domain-handoff', {detail:null})); } catch (e) { /* ignore */ }
@@ -404,12 +449,14 @@ var OrebitHandoff = (function () {
     }
     var w = openedWindow === undefined ? null : openedWindow;
     if(openedWindow === undefined && !quiet)try { w = window.open('', '_blank'); } catch (e) { w = null; }
-    var url = target + '.html?handoff=1' + (panel ? '&journeyStage=' + encodeURIComponent(panel) : '');
+    var sampleSource = !!((typeof window.__isSampleData === 'function' && window.__isSampleData()) || boundSample || window.__orebitSampleHandoff);
+    if (sampleSource) { try{sessionStorage.setItem(SAMPLE_STORE,'1');}catch(e){} }
+    var url = target + '.html?handoff=1' + (sampleSource ? '&sample=1' : '') + (panel ? '&journeyStage=' + encodeURIComponent(panel) : '');
     return Promise.all([domainPayload(file), sourcePayload(file, target)]).then(function (payloads) {
       current();
       var rev = typeof OrebitRevision !== 'undefined' ? OrebitRevision.touch() : null;
       return put(target, { name: file.name, text: file.text, domain: payloads[0], source: payloads[1], rev: rev, ts: Date.now(),
-        sample: !!(typeof window.__isSampleData === 'function' && window.__isSampleData()) });
+        sample: sampleSource });
     }).then(function () {
       if (quiet) return true; // refresh for an already-open tab: store only, never navigate
       if (w) { handoffWindows[target] = w; w.location.href = url; return true; }
@@ -615,14 +662,17 @@ var OrebitHandoff = (function () {
         console.warn('[handoff]', e);
       });
     };
+    var delay = window.OrebitQuickRun && typeof window.OrebitQuickRun.pending === 'function' && window.OrebitQuickRun.pending() ? 0 : 600;
     if (force) go();
-    else if (document.readyState === 'complete') setTimeout(go, 600);
-    else window.addEventListener('load', function () { setTimeout(go, 600); });
+    else if (document.readyState === 'complete') setTimeout(go, delay);
+    else window.addEventListener('load', function () { setTimeout(go, delay); });
   }
   return { available: available, isPending: function () { return !!awaitingHandoff; }, sourceStateKey: sourceStateKey, capture: capture, send: send, sendSameWindow: sendSameWindow, sendProjectSameWindow: sendProjectSameWindow, takeProjectSameWindow: takeProjectSameWindow, sendFile:sendFile, receive: receive,
     bindTextImport:bindTextImport, bindFileImport:bindFileImport, inheritImport:inheritImport, activated:activated,
     domainReady:function(){return domainValidation;}, domain: currentDomain, contexts: function () { return receivedContexts.slice(); }, showDomain: showDomain,
     fromSample:function(dataset){return !!dataset && dataset === boundDataset && boundSample;},
+    boundFromSample:function(){return !!boundSample;},
+    syncSampleMarker:syncSampleMarker,
     sendEDAReference: sendEDAReference, sendCoreProject:sendCoreProject, takeCoreProject:takeCoreProject, workspaceSave: workspaceSave, workspaceLoad: workspaceLoad, receiveDesktopAssayReference: receiveDesktopAssayReference,
     sendAssayCheckpointReturn:sendAssayCheckpointReturn, receiveDesktopAssayCheckpointReturn:receiveDesktopAssayCheckpointReturn,
     receiveAssayCheckpointReturn:receiveAssayCheckpointReturn, importAssayCheckpointReturnFile:importAssayCheckpointReturnFile,

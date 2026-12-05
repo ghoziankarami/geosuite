@@ -1,62 +1,60 @@
-# Quickstart: GeoSuite in 10 minutes
+# Quickstart: GeoSuite v3.3.0 in 5 minutes
 
-This guide is for GeoSuite 3.2.0. All three modules open with a synthetic nickel laterite sample project (CC BY 4.0, credit Orebit.id). Core loads 349 collars with deliberate data errors. Assay and Resource load prepared LIM/SAP intervals from the complete 350-hole source. The sample is for practice, not field data.
+This guide is for **GeoSuite v3.3.0**. All calculations run locally in your browser or desktop app without uploading your data to any server.
 
-## 1. Core: check the drillholes (3 minutes)
+When you first open GeoSuite, it starts in **Quick Mode** with a built-in synthetic nickel laterite project (CC BY 4.0, from [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). The sample is for practice, not field data.
 
-[Open Orebit Core](https://geosuite.orebit.id/Core.html) and click **Start review**. The main stages are in the sidebar: Import, Validation, Desurvey, Merge, Domain, Export. **Advanced tools** opens the tables, strip log and section views.
+## 1. Fast path: sample to first estimate (under 5 minutes)
 
-- **Dashboard** shows 349 collars, 8,896 assay intervals, 1,368 geology intervals and 8,796 m of total depth.
-- **Validation** lists every finding by hole: missing collars, missing surveys, overlapping or gapped intervals and mismatched IDs. Desurvey stays locked until the blocking findings are resolved.
-- **Fix the sample:** click **Download source CSVs**, extract them, import the four original tables and validate again. Use this only for the synthetic source.
-- **Desurvey** calculates each hole's 3D trace. **Merge** joins collar, survey, assay and geology into one master table.
+Quick Mode keeps the workflow to 4 clear steps: **Add data → Check → Estimate → Review**.
 
-## 2. Core: build a domain (optional, about 10 minutes)
+1. [Open Orebit Core](https://geosuite.orebit.id/Core.html?mode=quick).
+2. On the start screen, click **Estimate with the sample** to use the ready-to-estimate synthetic nickel laterite dataset.
+3. GeoSuite prepares 1 m composites automatically and opens the **Review settings** screen in Orebit Resource. Check the 6 core settings: data source, element (`ni_pct`), unit (`%`), density, composite length, and cut-off.
+4. Click **Estimate with these settings**. In a few seconds you get tonnage, average grade, contained metal, a grade-tonnage table, cross-validation verdict, plus **Export PDF** and **Save project (.orebit)**.
 
-Open **Domain**. It has four tasks: **1 · Choose method**, **2 · Contacts**, **3 · Build & review**, **4 · Handoff**.
+Quick Mode produces a **screening estimate**, not a reportable Mineral Resource (JORC/KCMI/NI 43-101).
 
-- **Between contact surfaces:** make a geological group from lithology codes (for example SAP), save its upper and lower contact surfaces, then build the solid between them.
-- **Digitized section rings:** draw a closed ring on several parallel sections, then build the loft.
-- After the build, check the volume, topology and the collar check. Enter a reviewer and a reason, then accept the solid. You can export it as DXF or OBJ.
-- **Continue in Assay →** carries the master table and the reviewed solid to Assay.
+## 2. Try 4 practice packs from orebit-datasets (1 click)
 
-Each step is described in the [Core Domain → Assay → Resource guide](https://geosuite.orebit.id/docs/#/ref/domain-workflow).
+In Core, open **Import** and pick any CC BY 4.0 practice pack under **Practice datasets (orebit-datasets)**:
 
-## 3. Assay: understand the grades (3 minutes)
+- **Nickel Laterite (Ni/Co):** 350 holes across limonite and saprolite horizons (`02-nikel-laterit`).
+- **Epithermal Gold (Au/Ag):** gold veins reported in `g/t` (`01-emas-epitermal`).
+- **Tin Placer (Sn kg/m3):** alluvial volume-based deposit (`03-timah-placer`).
+- **Known-Answer Benchmark:** small analytical verification dataset (`known-answer`).
 
-[Open Orebit Assay](https://geosuite.orebit.id/Assay.html). The built-in sample holds 1 m intervals from 350 holes with Ni, Co, Fe, MgO, SiO2, Al2O3 and Cr2O3.
+You can also download the raw CSV files anytime from [github.com/ghoziankarami/orebit-datasets](https://github.com/ghoziankarami/orebit-datasets).
 
-- **Stats** shows the mean, CV and percentiles for each element.
-- **Top-Cut** shows the upper tail of the distribution and a suggested cap.
-- **Domain Statistics** compares populations by domain. Method changes are a preview. Enter a reason and click **Apply reviewed population** to use one.
-- **Composite** makes composites at the length you choose. When the data comes from Core Domain, composites stop at hard domain boundaries.
+## 3. Your own drillhole data
 
-## 4. Resource: estimate and report (4 minutes)
+1. In Core, click **Import your data** and select your 4 CSV files (`Collar`, `Survey`, `Assay`, `Geology`/`Litho`).
+2. Column headers like `Au (g/t)` or `Cu (%)` and lab codes like `-0.005` (below detection) or `-999` (missing) are detected automatically.
+3. Review the **Validation** summary. If any blocking findings appear (missing collars, overlaps, or mismatched hole IDs), fix them in your source CSVs and reload before continuing.
+4. Save your work from the **Project** menu at the top right as a `.orebit` file so your project stays safe outside browser storage.
 
-[Open Orebit Resource](https://geosuite.orebit.id/Resource.html) and click **Start review**.
+## 4. Detailed Mode for full geological control
 
-- **Setup:** choose Ni, percent units and one horizon, for example saprolite.
-- **Variography:** click **Compute & fit variogram**. Check the experimental points, pair counts and model. A custom 3D direction (azimuth and dip) is in the variogram parameters.
-- **Block Model:** check the cell size and density, then click **Generate Grid**. When a Core domain solid is attached, the blocks are clipped to it.
-- **Estimation:** click **Run Estimation (IDW + OK + NN)**, then check **Cross-Val** and **Swath**.
-- **Grade-Tonnage** compares cut-offs. The **Handoff Report** records the cut-off, methods, density and limits. The result is a screening estimate, not a Mineral Resource.
+Use the **Quick | Detailed** switch in the header whenever you want to inspect or tune individual stages:
 
-## 5. Your own data
+- **Core:** raw tables, Strip Log, Section view, Desurvey, Merge, and **3D Domains** (contact surfaces or digitized section rings, DXF/OBJ export). See the [Domain → Assay → Resource guide](https://geosuite.orebit.id/docs/#/ref/domain-workflow).
+- **Assay:** element statistics, **Top-Cut** inspection, **Domain Statistics**, QA/QC, and custom **Composite** length.
+- **Resource:** experimental & fitted **Variography** (including 3D direction), **Block Model** cell size, **IDW + OK + NN** estimation, **Cross-Val**, **Swath**, **3D View**, and **Handoff Report**.
 
-In Core, open **Import** and add your collar, survey, assay and geology CSV files. Column names such as `Au (g/t)` or `Cu (%)` are recognised. Lab codes such as `-0.005` (below detection) and `-999` (missing) are handled on import. Import and calculations run on your computer.
+## 5. Optional AI Assistant (1-click free or local Ollama)
 
-Save the project from the profile menu (the avatar at the top right) as a `.orebit` file. You can reopen it in the same module.
+AI Assistant is **off by default** and makes zero network requests on boot. When you want to use it:
 
-## Install and work offline
+- **1-click free (OpenRouter):** open **AI assistant** in the header and click **Connect Free AI (OpenRouter)**. Create a free account, click once, and GeoSuite connects a free model automatically with the key kept in memory only (no manual API key copy needed).
+- **Local or bring your own key:** choose **Ollama**, **LM Studio**, or **OpenAI** in the same drawer.
+- Before sending your first message, GeoSuite requires explicit consent, locks network access to that single host, and never sends raw CSV rows unless you tick the per-message opt-in.
 
-The web version needs no installation. In Chrome or Edge, choose **Install app**; in Safari on macOS 14+, choose **File → Add to Dock**. Open Core, Assay and Resource once while online before using them offline. Google Drive, satellite maps and update checks still need internet.
+## 6. Desktop App and offline use
 
-Windows users can download three executables from [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest). The executables are unsigned; compare them with the checksum list on the release page.
+- **Web / PWA:** open `Core`, `Assay`, and `Resource` once while online, then choose **Install app** in Chrome/Edge or **File → Add to Dock** in Safari on macOS 14+.
+- **Desktop (1 unified app):** download `Orebit-GeoSuite.exe` (Windows) or `Orebit-GeoSuite-macos.dmg` (macOS) together with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
 
-Browser storage belongs to the browser profile. Clearing it can remove saved work, so keep `.orebit` files outside the browser. To build from source, follow the [repository installation guide](https://github.com/ghoziankarami/geosuite#run-from-source).
+## Next steps
 
-On a phone or tablet, **Steps** opens the main stages and **Advanced** opens the optional tools.
-
-## Next
-
-The [Thalanga tutorial](01-thalanga-vms.md) uses a public Queensland dataset and explains each decision, from the raw compilation to a grade-tonnage screen compared with 1989–1998 production. The [manual](https://geosuite.orebit.id/docs/) describes every screen and setting. The synthetic nickel laterite CSV files are in the [public dataset repository](https://github.com/ghoziankarami/orebit-datasets/tree/main/02-nikel-laterit).
+- **Advanced real-production case study:** work through the [Thalanga VMS tutorial](01-thalanga-vms.md), which uses a public Queensland dataset from raw compilation through grade-tonnage reconciliation against 1989–1998 mine production.
+- **Full reference:** open the [GeoSuite Manual](https://geosuite.orebit.id/docs/) for every screen, parameter, and numerical verification check.

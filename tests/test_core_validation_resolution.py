@@ -11,6 +11,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
+from journey_test_helpers import open_project_menu
 
 import fitz
 from playwright.sync_api import sync_playwright, expect
@@ -338,6 +339,7 @@ def main():
                 check(page.locator('[data-repair-issue="duplicate:collar"]').count() == 0 and page.locator('#tab7 [data-workflow-next]').is_disabled(), 'Reviewed duplicate deletion resolves only that finding')
                 page.locator('[data-repair-issue="overlaps:assay"] [data-repair-row="1"]').click()
                 check(page.locator('#assayPanel .editable-table tbody tr').count() == 2 and page.locator('#assayPanel td.cell-validation-focus[data-col="from_m"]').count() == 2, 'Overlap inspection shows the two actual neighbouring interval boundaries')
+                open_project_menu(page)
                 page.locator('#lang-switch').click()
                 if page.locator('.lang-picker-overlay').count():
                     page.locator('.lang-picker-overlay [data-pick="id"]').click()
@@ -350,6 +352,7 @@ def main():
                 audit = page.evaluate('async()=>await OrebitProject.save("duplicate-overlap")')
                 changes = [d for e in audit['metadata']['audit']['changes'] for d in e.get('diffs', [])]
                 check(any(d.get('kind') == 'deleted' and d.get('col') == 'x' and d.get('old') == 1001 for d in changes), 'Deleted source values remain in the saved correction audit')
+                open_project_menu(page)
                 page.locator('#lang-switch').click()
                 if page.locator('.lang-picker-overlay').count():
                     page.locator('.lang-picker-overlay [data-pick="en"]').click()

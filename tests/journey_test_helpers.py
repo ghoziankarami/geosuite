@@ -34,3 +34,25 @@ def open_detailed_tab(page, tab):
         opener.click()
         page.locator(f'#mobileNavDrawer .sub-tab[data-tab="{tab}"]').click()
     page.wait_for_function('(n) => document.getElementById("tab"+n)?.classList.contains("active")', arg=tab)
+
+
+def open_project_menu(page):
+    """Reach retained preferences through their single visible header menu."""
+    trigger = page.locator('#orebitProfileBtn')
+    if trigger.get_attribute('aria-expanded') != 'true':
+        trigger.click()
+    page.locator('#orebitProfileMenu').wait_for(state='visible')
+
+
+def open_help_menu(page):
+    """Reach Help, screen references and tours through the header."""
+    trigger = page.locator('#orebitHelpBtn')
+    if trigger.get_attribute('aria-expanded') != 'true':
+        trigger.click()
+    page.locator('#orebitHelpMenu').wait_for(state='visible')
+
+
+def start_header_tour(page):
+    """Start the real current-screen tour without a duplicate bottom shortcut."""
+    open_help_menu(page)
+    page.locator('#orebitHelpMenu [data-action="tour"]').click()

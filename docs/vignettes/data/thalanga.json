@@ -21723,11 +21723,11 @@
       "s_pct"
     ],
     "elements": [
+      "au_gpt",
+      "ag_gpt",
       "cu_pct",
       "pb_pct",
-      "zn_pct",
-      "au_gpt",
-      "ag_gpt"
+      "zn_pct"
     ],
     "unit_conversions": [
       {
@@ -21746,7 +21746,7 @@
         "raw": "zn_ppm"
       }
     ],
-    "first_element_before_choice": "cu_pct",
+    "first_element_before_choice": "au_gpt",
     "img_stats": "thalanga-05-assay-stats.png",
     "topcut": {
       "n": 667,
@@ -21787,11 +21787,11 @@
         "midy",
         "midz",
         "domain",
+        "au_gpt",
+        "ag_gpt",
         "cu_pct",
         "pb_pct",
-        "zn_pct",
-        "au_gpt",
-        "ag_gpt"
+        "zn_pct"
       ],
       "domains": {
         "M1-Mineralised": 98,
@@ -22194,7 +22194,7 @@
       "CLASS"
     ],
     "img_kcmi": "thalanga-14-resource-kcmi.png",
-    "density_basis_text": "ASSUMED uniform default — not measured. Enter documented dry bulk density (t/m³) before reporting tonnage.",
+    "density_basis_text": "ASSUMED uniform default: not measured. Enter documented dry bulk density (t/m³) before reporting tonnage.",
     "page_errors": []
   },
   "independent_gt": {
@@ -22242,5 +22242,5 @@
     ],
     "tonnes_Mt_at_3_6": 4.973
   },
-  "runtime_s": 73
+  "runtime_s": 72
 }

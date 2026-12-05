@@ -195,7 +195,7 @@ try:
         r.locator('#tab4 [data-workflow-return="1"]').click()
         r.evaluate('showTab(1)')
         stale_summary=r.locator('#resultSummary')
-        check(stale_summary.get_attribute('data-state')=='stale' and stale_summary.locator('h3').first.inner_text()=='Estimate needs recalculation' and stale_summary.locator('.result-summary-metrics').count()==0 and stale_summary.locator('#resultSummaryGtPlot').count()==0,
+        check(stale_summary.get_attribute('data-state')=='stale' and stale_summary.locator('h1, h3').first.inner_text()=='Estimate needs recalculation' and stale_summary.locator('.result-summary-metrics').count()==0 and stale_summary.locator('#resultSummaryGtPlot').count()==0,
               'Changing the applied model shows a stale summary without old cards or curve')
         check(stale_summary.locator('#resultSummaryEstimate').is_visible() and 'Recalculate' in stale_summary.locator('#resultSummaryEstimate').inner_text(),
               'A stale model result offers the primary recalculation action')

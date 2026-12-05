@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from journey_test_helpers import open_project_menu, start_header_tour
 
 from playwright.sync_api import sync_playwright
 
@@ -40,7 +41,7 @@ def nav(page, number):
     # These are main stages in both modules; never force hidden navigation.
     target = page.locator(f'nav.tabs .tab[onclick="showTab({number})"]')
     if page.viewport_size['width'] < 1080 and not target.is_visible():
-        page.locator('.mobile-nav-hamburger').click()
+        page.locator('#mobileBottomNav [data-group="analysis"]').click()
         target = page.locator(f'#mobileNavDrawer .sub-tab[data-tab="{number}"]')
     check(target.is_visible(), f"stage {number} is reachable in the main navigation")
     target.click()
@@ -59,11 +60,12 @@ def ready(browser, base, module, viewport=None, language="en"):
     page.wait_for_function("()=>window.__i18nBooted===true")
     # Open real first-run controls when this build does not open them itself.
     if not page.locator(".lang-picker-overlay").is_visible():
+        open_project_menu(page)
         page.locator("#lang-switch").click()
     page.locator(f'.lang-picker-overlay [data-pick="{language}"]').click()
     if not page.locator(".tour-skip").is_visible():
         if viewport["width"] < 1080:
-            page.locator('#mobileTourBtn').click()
+            start_header_tour(page)
         else:
             page.locator("button.orebit-help-bubble").click()
             page.locator('.orebit-help-menu [data-action="tour"]').click()

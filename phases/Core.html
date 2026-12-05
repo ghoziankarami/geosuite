@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Core — GeoSuite v3.3.0
+Orebit Core — GeoSuite v3.3.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: core-v3.3.0-source
+Build: core-v3.3.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="core-v3.3.0-source";</script>
+<script>window.OREBIT_BUILD_ID="core-v3.3.1-source";</script>
 
 
 
@@ -30,7 +30,7 @@ Terms: https://geosuite.orebit.id/terms
 
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.3.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.3.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Core">
 <meta name="product-stage" content="Core">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -62,15 +62,16 @@ Terms: https://geosuite.orebit.id/terms
   </div>
 </div>
 <style>/* UX-QUICK-1: summary card shared look with Resource's estimate summary */
-.result-summary{margin:12px 0 16px;border:1px solid var(--accent);border-radius:var(--radius-lg,12px);background:var(--accent-soft);padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.result-summary{margin:var(--sp-12,12px) 0 var(--sp-16,16px);border:1px solid var(--accent);border-radius:var(--radius-lg,12px);background:var(--accent-soft);padding:var(--sp-16,16px);display:flex;flex-direction:column;gap:var(--sp-12,12px);min-width:0}
 .result-summary.is-pending{border-color:var(--border);background:var(--bg-card)}
-.result-summary h3{margin:0;font-size:15px}
-.result-summary-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 18px;margin:0}
-.result-summary-metrics dt{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--fg-mute)}
+.result-summary h3{margin:0;font-size:var(--fs-16,16px)}
+.result-summary-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--sp-8,8px) var(--sp-16,16px);margin:0}
+.result-summary-metrics>div{background:var(--bg-soft,#f1f5f9);border:0;border-radius:var(--radius,8px);padding:var(--sp-12,12px)}
+.result-summary-metrics dt{font-size:var(--fs-12,12px);letter-spacing:.04em;color:var(--fg-mute)}
 .result-summary-metrics dd{margin:0;font-weight:600;color:var(--fg);overflow-wrap:anywhere}
-.result-summary-notice{margin:0;padding:10px 12px;border-radius:var(--radius,8px);background:var(--warn-soft);color:var(--warn-ink);font-size:13px}
-.result-summary-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.result-summary-note{margin:0;font-size:13px;color:var(--fg-body)}
+.result-summary-notice{margin:0;padding:var(--sp-8,8px) var(--sp-12,12px);border-radius:var(--radius,8px);background:var(--warn-soft);color:var(--warn-ink);font-size:var(--fs-14,14px)}
+.result-summary-actions{display:flex;gap:var(--sp-8,8px);flex-wrap:wrap;align-items:center}
+.result-summary-note{margin:0;font-size:var(--fs-14,14px);color:var(--fg-body)}
 </style>
 <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
 
@@ -1515,6 +1516,36 @@ function resetToSample(options = {}) {
   if (options.notify !== false) toast((t('core.resetToSample.resetThalangaVmsSample')) + STATE.collar.length + (t('core.resetToSample.holes')) + bdlMsg);
 }
 
+async function loadOrebitDataset(slug) {
+  const ALLOWED = new Set(['02-nikel-laterit', '01-emas-epitermal', '03-timah-placer', 'known-answer']);
+  if (!ALLOWED.has(slug)) return false;
+  const tables = ['collar.csv', 'survey.csv', 'assay.csv', 'litho.csv'];
+  try {
+    const base = new URL('./datasets/' + slug + '/', location.href);
+    const files = [];
+    for (const name of tables) {
+      const res = await fetch(new URL(name, base).href, { credentials: 'omit', cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      if (!text.trim()) throw new Error('Empty ' + name);
+      files.push(new File([text], name, { type: 'text/csv' }));
+    }
+    if (typeof handleUpload === 'function') {
+      await handleUpload({ target: { files } });
+      return true;
+    }
+    return false;
+  } catch (err) {
+    if (slug === '02-nikel-laterit') {
+      resetToSample({ practice: false });
+      return true;
+    }
+    toast(t('core.imp.datasetOffline'), 'warn');
+    return false;
+  }
+}
+window.loadOrebitDataset = loadOrebitDataset;
+
 // Sprint F: auto-fix BDL placeholder values + sanitize impossibly-large s_pct.
 // Order matters:
 //   1) Detect s_pct unit per-column (any positive value >100 means it's PPM mislabeled
@@ -2109,7 +2140,7 @@ function renderRichDashboard() {
   const depthVal = document.getElementById('dashDepthVal'), depthSub = document.getElementById('dashDepthSub');
   let totDepth = 0, deepest = 0;
   collar.forEach(r => { const d = _numField(r, ['depth','total_depth','td','eoh']); if (d != null) { totDepth += d; if (d > deepest) deepest = d; } });
-  if (depthVal) depthVal.innerHTML = Math.round(totDepth).toLocaleString('en-US') + '<span style="font-size:15px;color:var(--fg-mute);"> m</span>';
+  if (depthVal) depthVal.innerHTML = Math.round(totDepth).toLocaleString('en-US') + '<span style="font-size:14px;color:var(--fg-mute);"> m</span>';
   if (depthSub) depthSub.textContent = (t('core.renderRichDashboard.deepest')) + Math.round(deepest).toLocaleString('en-US') + ' m';
 
   // ---- Validation checks (lightweight, recomputed) ----
@@ -2162,7 +2193,7 @@ function renderRichDashboard() {
   // The default is a synthetic validation case. Its findings are real
   // structural checks; display the same readiness colour as imported data.
   const sampleView = typeof window.__isSampleData === 'function' && window.__isSampleData() && warnCount > 0;
-  if (qVal) qVal.innerHTML = (collar.length ? '<span style="color:' + (qPct >= 90 ? 'var(--good-ink)' : 'var(--warn-ink)') + ';">' + qPct + '</span><span style="font-size:15px;color:var(--fg-mute);"> %</span>' : '—');
+  if (qVal) qVal.innerHTML = (collar.length ? '<span style="color:' + (qPct >= 90 ? 'var(--good-ink)' : 'var(--warn-ink)') + ';">' + qPct + '</span><span style="font-size:14px;color:var(--fg-mute);"> %</span>' : '—');
   // The tile used to print a bare percentage. It is a checks-PASSED rate over
   // the validation checks listed on this same screen — not the DQ/100 score in
   // the header badge, which is a different formula entirely. Saying which
@@ -2341,6 +2372,14 @@ function coreCheckFacts() {
 }
 // Quick: prepare the Core data and carry it through Assay to the Resource review in this window.
 function coreQuickEstimate() {
+  // Only the built-in sample arrives in Resource already checked. Stamping the
+  // marker for own data would let it skip Check and show the sample notice.
+  const fromSample = typeof window.__isSampleData === 'function' && window.__isSampleData();
+  if (fromSample) {
+    window.__orebitSampleHandoff = true;
+    try { sessionStorage.setItem('orebit.sample.handoff', '1'); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('orebit.sample.handoff', JSON.stringify({ t: Date.now() })); } catch (e) { /* private mode */ }
+  }
   if (!STATE.merged) computeMerge();
   if (!STATE.merged?.length) { renderCoreCheckSummary(); return; }
   OrebitQuickRun.expect('Assay');
@@ -3475,6 +3514,7 @@ function applyCoreGateMapping(pfIdx) {
   window.OrebitCoreScope?.reset(); STATE.desurvey = null;
   STATE.merged = null;
   STATE.usingSample = Object.keys(STATE.isSample).some(k => STATE.isSample[k] && STATE[k] && STATE[k].length > 0);
+  if (typeof window.OrebitHandoff === 'object' && typeof window.OrebitHandoff.syncSampleMarker === 'function') window.OrebitHandoff.syncSampleMarker(STATE.usingSample);
   if (host) host.innerHTML = `✓ <strong>${escapeHtml(pf.name)}</strong> → <code>${cls}</code> (${gate.mapped.length} rows)` + renderImportReportHtml(gate.report, { tr: _coreImportTr });
   updateDataTag();
   _autoApplyBDLOnLoad();
@@ -3623,6 +3663,7 @@ function handleUpload(evt) {
     // unfilled Geology) is still demo/empty, not just false the instant one
     // real file lands. 2026-08-18.
     STATE.usingSample = Object.keys(STATE.isSample).some(k => STATE.isSample[k] && STATE[k] && STATE[k].length > 0);
+    if (typeof window.OrebitHandoff === 'object' && typeof window.OrebitHandoff.syncSampleMarker === 'function') window.OrebitHandoff.syncSampleMarker(STATE.usingSample);
     // Sprint F: same BDL auto-apply logic for user uploads, so the pipeline
     // contract (negative grades cleaned before downstream) is consistent.
     const bdlReport = _autoApplyBDLOnLoad();
@@ -3907,6 +3948,7 @@ function assignManual(idx) {
   pending.assignedTo = tableName;
   pending.gateFor = null;
   STATE.usingSample = Object.keys(STATE.isSample).some(k => STATE.isSample[k] && STATE[k] && STATE[k].length > 0);
+  if (typeof window.OrebitHandoff === 'object' && typeof window.OrebitHandoff.syncSampleMarker === 'function') window.OrebitHandoff.syncSampleMarker(STATE.usingSample);
 
   toast(t('core.classifyPending.mappedRows').replace('{name}', pending.name).replace('{table}', tableName).replace('{n}', mapped.length), 'good');
 
@@ -10544,6 +10586,10 @@ document.addEventListener('keydown', (e) => {
     STATE.merged   = null; STATE.mergeAudit = null; STATE.composite = null; STATE._compLen = null; STATE._compCols = null;
     window.OrebitCoreDomain?.reset();
     STATE.usingSample = Object.keys(STATE.isSample).some(k => STATE.isSample[k] && STATE[k] && STATE[k].length > 0);
+    // Opening a saved project (or any bundle apply) is not the sample run: the
+    // sample marker must follow the schema decision, so an own project reopened
+    // after a sample never inherits Check ✓ or the Resource handoff notice.
+    if (typeof window.OrebitHandoff === 'object' && typeof window.OrebitHandoff.syncSampleMarker === 'function') window.OrebitHandoff.syncSampleMarker(STATE.usingSample);
     // Explicit cache reset for grade column detection (may have changed on re-import)
     _cachedGradeCols = null;
     _cachedGradeColsDataLen = -1;

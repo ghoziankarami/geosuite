@@ -55,8 +55,8 @@ def main():
             assert (
                 seen and page.locator(".orebit-avatar.orebit-has-update").count() == 1
             )
-            page.locator(".orebit-avatar").click()
-            links = page.locator(".orebit-profile-menu a").evaluate_all(
+            page.locator("button.orebit-help-bubble").click()
+            links = page.locator(".orebit-help-menu a").evaluate_all(
                 "(els) => els.map(e => e.href)"
             )
             assert any(

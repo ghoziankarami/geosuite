@@ -7,7 +7,7 @@
   const label = n => document.querySelectorAll('nav.tabs .tab')[n-1]?.textContent.trim() || String(n);
   const resource = () => document.getElementById('blockModelContent')!==null;
   const assay = () => document.getElementById('assayAdvancedToggle')!==null || typeof OrebitAssayWorkflow!=='undefined';
-  let current=1, lastMainStage=1, lastSource=null, initialized=false, validation=null;
+  let current=1, lastMainStage=1, lastSource=null, initialized=false, validation=null, activeScreenHelp=null;
   const moved=new Map();
   const dirty=new Map();
   let pending=null;
@@ -154,6 +154,7 @@
     navigate(1);
     if(typeof window.safeRender==='function'&&typeof window.renderResultSummary==='function')window.safeRender('result summary',window.renderResultSummary);
     else if(typeof window.renderResultSummary==='function')window.renderResultSummary();
+    arriveAtTop(document.getElementById('tab1'));
   }
   async function doneQuickResourceSubscreen(n){
     if(n===3&&typeof window.confirmQuickResourceElement==='function')window.confirmQuickResourceElement();
@@ -221,9 +222,16 @@
     if(window.__OREBIT_RT__&&!window.__OREBIT_RT__.single)quick=0;
     const isC=!assay()&&!resource();if(isC&&document.getElementById){const ms=document.getElementById('coreQuickMoreStats'),mb=document.getElementById('coreQuickMoreBtn');ms&&(ms.hidden=!!quick);mb&&mb.setAttribute('aria-expanded',String(!quick));}
     const card=node('section',null,'assay-workflow-card workflow-dashboard');card.setAttribute('aria-label',tr('guide'));
-    const hr=node('div',null,'workflow-dashboard-head');hr.append(node('h2',isC&&quick?tr('coreQuickTitle'):label(1)),node('span',tr(isC?(quick?'badge.coreQuick':'badge.coreDetailed'):assay()?'badge.assay':'badge.resource'),'workflow-step-badge'));
+    // UXR-05: the Core start screen keeps one title in Quick and Detailed.
+    // UXR-03: in Quick the badge is the current step of the SAME four-step model the
+    // rail shows, never a second Detailed "Stage N"; Detailed keeps its stage badge.
+    const quickStep=(function(){try{const st=Number(document.querySelector('#journeyBar [data-journey-stage][aria-current="step"]')?.dataset.journeyStage);return st>=1&&st<=4?st:1;}catch(e){return 1;}})();
+    const badgeText=isC?tr(quick?'badge.coreQuick':'badge.coreDetailed'):assay()?tr('badge.assay'):(quick?tr('badge.resourceQuick',{n:quickStep}):tr('badge.resource'));
+    const hr=node('div',null,'workflow-dashboard-head');hr.append(node(quick?'h1':'h2',isC?tr('coreQuickTitle'):label(1)),node('span',badgeText,'workflow-step-badge'));
+    const orientation=node('p',tr(isC?(quick?'coreQuickOrientation':'coreDetailedOrientation'):assay()?'assayOrientation':'resourceOrientation'),'workflow-orientation');
     const p=node('p',purpose,'workflow-purpose'),sh=typeof screenHelp==='function'?screenHelp(assay()?'assay':resource()?'resource':'core',1):null;if(sh)p.append(' ',sh);
-    card.append(hr,node('p',tr(isC?(quick?'coreQuickOrientation':'coreDetailedOrientation'):assay()?'assayOrientation':'resourceOrientation'),'workflow-orientation'),p);
+    if(quick){hr.append(orientation,p);card.append(hr);}
+    else card.append(hr,orientation,p);
     const facts=node('div',null,'workflow-insight');facts.append(node('strong',tr('quickInsight')),node('p',insight));card.append(facts);
     const actions=node('div',null,'workflow-actions'),isSample=isC&&typeof window.__isSampleData==='function'&&window.__isSampleData();
     const sampleRepair=isSample&&!!window.OrebitCoreRepair?.candidate?.();
@@ -233,7 +241,9 @@
       if(sampleReady){const g=button(window.__t('core.check.estimateSample'),'next',()=>coreQuickEstimate());g.dataset.checkAction='estimate';da(g,'estimate-sample','choice.sampleDesc');}
       if(sampleRepair){const r=button(window.__t('core.check.repairSample'),'next',async()=>{window.OrebitCoreRepair.armQuickReturn();if(!await window.OrebitCoreRepair.applySource())window.OrebitCoreRepair.disarmQuickReturn();});r.dataset.checkAction='repair-sample';da(r,'repair-sample','choice.repairDesc');}
       da(button(tr('import'),'inspect',()=>navigate(2)),'import','choice.importDesc');}
-    else{da(button(resume?tr('resume',{stage:label(first)}):tr(first===2?'import':'start'),'next',()=>navigate(first)),resume?'resume':first===2?'import':'start',first===2?'choice.importDesc':'choice.resumeDesc');if(first!==2)da(button(tr('import'),'inspect',()=>navigate(2)),'import','choice.importDesc');if(isC&&first===2&&!resume&&typeof window.resetToSample==='function')da(button(window.__t('journey.entry.sample'),'inspect',()=>window.resetToSample({practice:false})),'sample','choice.sampleDesc');}
+    else{// UXR-04 (U-6): Resource Quick keeps ONE primary (the estimate CTA); the dashboard's Resume entry is a secondary link there, never a second primary. Detailed keeps the primary entry.
+      const resourceQuick=resource()&&quick;const entryRole=(resume&&resourceQuick)?'inspect':'next';
+      da(button(resume?tr('resume',{stage:label(first)}):tr(first===2?'import':'start'),entryRole,()=>navigate(first)),resume?'resume':first===2?'import':'start',first===2?'choice.importDesc':'choice.resumeDesc');if(first!==2)da(button(tr('import'),'inspect',()=>navigate(2)),'import','choice.importDesc');if(isC&&first===2&&!resume&&typeof window.resetToSample==='function')da(button(window.__t('journey.entry.sample'),'inspect',()=>window.resetToSample({practice:false})),'sample','choice.sampleDesc');}
     if(isC&&typeof window.openProjectManager==='function')da(button(window.__t('journey.entry.project'),'inspect',()=>window.openProjectManager()),'project','choice.projectDesc');
     card.append(actions,related('core',1,navigate));panel.prepend(card);
     document.body.classList.add('screening-guided','workflow-on-dashboard');return card;
@@ -435,7 +445,17 @@
       shade.addEventListener('click',closeViewer);document.body.append(shade);
     }
   }
-  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&resource()&&current===11&&ev.target.closest?.('#tab11')&&!ev.defaultPrevented)closeViewer();});
+  function hasOverlayAboveViewer(){
+    return Array.from(document.querySelectorAll('dialog[open],[aria-modal="true"],#orebitChatPanel,.obh-panel.obh-on,#orebitHelpMenu.open,#orebitProfileMenu.open')).some(d=>{
+      if(d.hidden||d.inert||d.closest('[inert]'))return false;
+      if(d.id==='mobileNavDrawer'&&!d.classList.contains('show'))return false;
+      if(d.classList.contains('obh-panel')&&!d.classList.contains('obh-on'))return false;
+      const st=getComputedStyle(d);
+      if(st.display==='none'||st.visibility==='hidden')return false;
+      const r=d.getBoundingClientRect();return r.width>0&&r.height>0;
+    });
+  }
+  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&resource()&&current===11&&!ev.defaultPrevented&&!hasOverlayAboveViewer())closeViewer();});
   const S='start/',R='ref/',W='workflows/',C='concepts/',T=R+'tabs';
   const SCREEN_HELP={
     core:{1:m=>[S+(m==='quick'?'quick-5-minutes':'overview')],2:m=>[S+(m==='quick'?'quick-5-minutes':'data')],3:[T,'Collar'],4:[T,'Survey'],5:[T,'Assay'],6:[T,'Geology'],7:[R+'validation'],8:[T,'Strip Log'],9:[T,'Section'],10:[C+'desurvey'],11:[T,'Merge'],12:[T,'Composite'],13:[T,'Export'],14:[R+'domain-workflow']},
@@ -447,10 +467,169 @@
     const mode=typeof window.OrebitJourney?.mode==='function'?window.OrebitJourney.mode():((window.__OREBIT_RT__&&!window.__OREBIT_RT__.single)||(()=>{try{return localStorage.getItem('orebit.journeyMode.v1')==='detailed';}catch(e){return false;}})()?'detailed':'quick');
     const [route,find]=typeof raw==='function'?raw(mode):raw;
     const t=tr('screenHelp'),a=node('a',t!=='flow.screenHelp'?t:'Help for this screen →','workflow-screen-help');
-    a.href='#';a.dataset.docs=route;if(find)a.dataset.docsFind=find;return a;
+    a.href='#';a.dataset.docs=route;if(find)a.dataset.docsFind=find;
+    a.textContent=tr('headerScreenHelp');a.setAttribute('role','menuitem');
+    activeScreenHelp=a;
+    const menu=document.getElementById('orebitHelpMenu');
+    if(menu){menu.querySelector('.workflow-screen-help')?.remove();menu.prepend(a);}
+    return null;
   }
+  // Keep the shell's original nodes and listeners when its Project menu rerenders.
+  const headerControls=new Map();
+  let headerObserver;
+  function syncHeader() {
+    const header=document.querySelector('header.orebit-header'),help=document.getElementById('orebitHelpMenu'),project=document.getElementById('orebitProfileMenu');
+    if(!header||!help||!project)return;
+    headerObserver?.disconnect();
+    header.classList.add('workflow-header');
+    const title=header.querySelector('h1');
+    if(title&&!title.querySelector('.workflow-brand-owner'))title.replaceChildren(node('span','Orebit ','workflow-brand-owner'),document.createTextNode(document.querySelector('meta[name="product-stage"]').content));
+    const toolbar=header.querySelector('.toolbar'),mode=document.getElementById('journeyMode');
+    if(mode&&mode.nextElementSibling!==toolbar)header.insertBefore(mode,toolbar);
+    const helpBtn=document.getElementById('orebitHelpBtn'),projectBtn=document.getElementById('orebitProfileBtn'),ai=document.getElementById('orebitAiHeaderBtn');
+    for(const [el,key] of [[helpBtn,'headerHelp'],[projectBtn,'headerProject']]){
+      if(!el)continue;
+      el.setAttribute('aria-label',tr(key));el.title=tr(key);
+      el.removeAttribute('data-orebit-i18n-aria');
+      let label=el.querySelector('.workflow-header-label');
+      if(!label){label=node('span',null,'workflow-header-label');el.querySelector('[data-orebit-i18n]')?.remove();el.append(label);}
+      label.textContent=tr(key);
+    }
+    if(ai){
+      ai.querySelector('.orebit-ai-lbl').textContent=tr('headerAi');
+      if(!ai.querySelector('svg')){
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d','M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z');svg.append(path);ai.prepend(svg);
+      }
+      if(ai.nextElementSibling!==helpBtn||helpBtn.nextElementSibling!==projectBtn)toolbar.append(ai,helpBtn,projectBtn);
+    }
+    header.querySelectorAll('#lang-switch,[data-phase-switch],[data-desktop-cta],#orebitRevision,[data-install-app]').forEach(el=>{headerControls.set(el.id||el.getAttribute('href'),el);el.remove();});
+    const install=project.querySelector('[data-install-app]');if(install)headerControls.set('install',install);
+    const display=project.querySelector('[data-profile-group="display"]'),group=project.querySelector('[data-profile-group="project"]');
+    if(!project.children.length)project.append(node('div',null,'workflow-header-controls'));
+    const holding=project.querySelector('.workflow-header-controls');
+    if(holding)for(const el of headerControls.values())if(!holding.contains(el))holding.append(el);
+    if(display&&group){
+      for(const el of headerControls.values()){
+        el.removeAttribute('data-orebit-collapse-mobile');
+        if(el.id==='orebitRevision'){if(el.parentElement!==group)group.prepend(el);continue;}
+        if(el.matches('[data-phase-switch],[data-desktop-cta]'))el.hidden=false;
+        el.classList.add('orebit-profile-act');el.setAttribute('role','menuitem');
+        if(el.parentElement!==display)display.append(el);
+      }
+      if(!group.querySelector('[data-workflow-save]')){
+        const save=button(tr('headerSave'),'inspect',()=>{projectBtn.click();window.OrebitProject?.save();});
+        save.dataset.workflowSave='';save.className='orebit-profile-act';save.setAttribute('role','menuitem');
+        group.querySelector('[data-act="open"]').after(save);
+      }
+      const projAbout=project.querySelector('[data-profile-group="about"]');
+      if(projAbout)projAbout.remove();
+    }
+    if(activeScreenHelp&&!help.contains(activeScreenHelp)){help.querySelector('.workflow-screen-help')?.remove();help.prepend(activeScreenHelp);}
+    let tutorial=help.querySelector('[data-workflow-tutorial]');
+    if(!tutorial){
+      tutorial=node('a',tr('headerTutorial'),'workflow-help-link');
+      tutorial.href='https://geosuite.orebit.id/tutorials/';tutorial.target='_blank';tutorial.rel='noopener noreferrer';
+      tutorial.setAttribute('role','menuitem');tutorial.dataset.workflowTutorial='';
+      const afterScreen=help.querySelector('.workflow-screen-help');
+      if(afterScreen)afterScreen.after(tutorial);else help.prepend(tutorial);
+    }else tutorial.textContent=tr('headerTutorial');
+    const tour=help.querySelector('[data-action="tour"] .label');if(tour)tour.textContent=tr('headerTour');
+    let reference=help.querySelector('[data-action="help"],[data-workflow-reference]');
+    if(reference?.tagName==='BUTTON'){
+      const link=node('a');link.append(...reference.childNodes);reference.replaceWith(link);reference=link;
+    }
+    if(reference){reference.href='#';reference.setAttribute('role','menuitem');reference.querySelector('.label').textContent=tr('headerReference');reference.dataset.docs='ref/tabs';reference.dataset.workflowReference='';reference.removeAttribute('data-action');}
+    let feedback=help.querySelector('[data-workflow-feedback]');
+    if(!feedback){
+      feedback=node('a',tr('headerFeedback'),'workflow-help-link');
+      feedback.href='https://orebit.id/?feedback=1&from=geosuite-help&v='+encodeURIComponent(window.OREBIT_VERSION||'3.3.0')+'#feedback';
+      feedback.target='_blank';feedback.rel='noopener noreferrer';
+      feedback.setAttribute('role','menuitem');feedback.dataset.workflowFeedback='';
+      const tourItem=help.querySelector('[data-action="tour"]');
+      if(tourItem)tourItem.after(feedback);else help.append(feedback);
+    }else feedback.textContent=tr('headerFeedback');
+    const contactEl=help.querySelector('[data-action="contact-us"]');
+    const glossaryEl=help.querySelector('[data-action="glossary"]');
+    const problem=contactEl?.querySelector('.label');if(problem)problem.textContent=tr('headerProblem');
+    help.querySelectorAll('[data-workflow-social],[data-workflow-privacy],[data-action="obh-docs"]').forEach(el=>el.remove());
+    let about=help.querySelector('[data-profile-group="about"]');
+    if(!about||!about.dataset.workflowCompact){
+      about?.remove();
+      about=node('section',null,'workflow-help-footer');about.dataset.profileGroup='about';about.dataset.workflowCompact='1';
+      about.append(node('span','GeoSuite '+(window.OREBIT_VERSION||''),'workflow-help-ver'));
+      for(const [title,href,cls] of [['orebit.id','https://orebit.id',''],['GitHub','https://github.com/ghoziankarami/geosuite',''],[tr('headerSupport'),'https://saweria.co/orebitindonesia','workflow-help-support'],[tr('headerPrivacyShort'),'https://orebit.id/privacy-policy.html','workflow-help-privacy']]){
+        const link=node('a',title,cls||null);link.href=href;link.target='_blank';link.rel='noopener noreferrer';link.setAttribute('role','menuitem');about.append(link);
+      }
+      help.append(about);
+    }else{
+      const sup=about.querySelector('.workflow-help-support');if(sup)sup.textContent=tr('headerSupport');
+      const prv=about.querySelector('.workflow-help-privacy');if(prv)prv.textContent=tr('headerPrivacyShort');
+    }
+    if(glossaryEl&&glossaryEl.parentElement!==about){glossaryEl.classList.add('workflow-help-contact');about.append(glossaryEl);}
+    if(contactEl&&contactEl.parentElement!==about){contactEl.classList.add('workflow-help-contact');about.append(contactEl);}
+    document.getElementById('mobileTourBtn')?.remove();
+    document.documentElement.style.setProperty('--workflow-header-height',header.getBoundingClientRect().height+'px');
+    headerObserver?.observe(header,{childList:true,subtree:true});
+    headerObserver?.observe(project,{childList:true,subtree:true});
+    headerObserver?.observe(document.body,{childList:true});
+  }
+  function headerBoot(){
+    headerObserver=new MutationObserver(syncHeader);
+    headerObserver.observe(document.body,{childList:true,subtree:true});
+    window.__i18nPostApplyHooks=window.__i18nPostApplyHooks||[];window.__i18nPostApplyHooks.push(syncHeader);
+    window.addEventListener('resize',syncHeader);syncHeader();
+    document.addEventListener('click',event=>{
+      const target=event.target.closest('#lang-switch,[data-phase-switch],[data-desktop-cta],[data-install-app]');
+      if(target?.closest('#orebitProfileMenu.open'))document.getElementById('orebitProfileBtn').click();
+      if(event.target.closest('#orebitHelpMenu [data-docs]'))document.getElementById('orebitHelpMenu').__closeMenu();
+    },true);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',headerBoot);else setTimeout(headerBoot,0);
+  function markSampleHandoff(){
+    const h=window.OrebitHandoff;
+    const bound=h&&typeof h.boundFromSample==='function'?h.boundFromSample():null;
+    const stored=(function(){try{return sessionStorage.getItem('orebit.sample.handoff')==='1';}catch(e){return false;}})();
+    const fromSample=(window.__orebitSampleHandoff!==undefined)?(window.__orebitSampleHandoff||stored):(stored||/sample=1/.test(location.search));
+    if(!resource())return;
+    document.body.classList.toggle('resource-handoff-sample',!!fromSample);
+    const existing=[...document.querySelectorAll('.resource-handoff-notice')];
+    const summary=document.getElementById('resultSummary');
+    const inResultView=!!(summary&&!summary.hidden&&summary.dataset.view==='result'&&!summary.classList.contains('is-pending'));
+    if(!fromSample||inResultView){existing.forEach(n=>n.remove());return;}
+    // The built-in sample reaches Resource already checked (0 blocking). The rail
+    // renderer marks Add data and Check done; place one notice at the top of the Q3
+    // settings summary (or active non-tab1 panel).
+    window.__orebitSampleHandoff=true;
+    if(window.OrebitJourney&&typeof window.OrebitJourney.render==='function')window.OrebitJourney.render();
+    if(summary&&!summary.hidden&&summary.classList.contains('is-pending')){
+      existing.filter(n=>!summary.contains(n)).forEach(n=>n.remove());
+      if(!summary.querySelector('.resource-handoff-notice')){
+        const notice=node('div',window.__t('res.quick.handoff'),'workflow-insight resource-handoff-notice');
+        notice.setAttribute('role','status');
+        const ess=summary.querySelector('.result-summary-essentials-wrap');
+        if(ess)summary.insertBefore(notice,ess);else summary.append(notice);
+      }
+      return;
+    }
+    const targets=[document.getElementById('tab1'),document.querySelector('.panel.active')].filter(Boolean);
+    targets.forEach(panel=>{
+      if(panel.querySelector('.resource-handoff-notice'))return;
+      const notice=node('div',window.__t('res.quick.handoff'),'workflow-insight resource-handoff-notice');
+      notice.setAttribute('role','status');
+      panel.prepend(notice);
+    });
+  }
+  window.__orebitSyncSampleHandoffNotice=markSampleHandoff;
+  function queueSampleHandoffMark(){requestAnimationFrame(markSampleHandoff);}
+  if(typeof window!=='undefined')window.addEventListener('orebit-handoff-activated',function(){markSampleHandoff();});
+  // Set by the showTab wrapper when navigation changes the active step; consumed
+  // exactly once at the top of refresh so every return path (including early ones)
+  // clears it and an ordinary re-render never scrolls or moves focus.
+  let arrivalPending=false;
   function refresh(n=current) {
-    if(!initialized)return;const focusedBeforeRefresh=document.activeElement;
+    const arrival=arrivalPending;arrivalPending=false;
+    if(!initialized)return;queueSampleHandoffMark();const focusedBeforeRefresh=document.activeElement;
     restoreActions();stageBar();current=n;navigation(n);if(resource())viewerPanel(n);const panel=document.getElementById('tab'+n);if(!panel)return;
     const source=resource()?DATA:[STATE.collar,STATE.survey,STATE.assay,STATE.geology];
     const changed=resource()?source!==lastSource:!lastSource||source.some((rows,index)=>rows!==lastSource[index]);
@@ -459,12 +638,19 @@
     decorateOptions(panel);
     if(!resource()&&n===7)validation=_p1RunValidationChecks();
     panel.querySelector('.assay-workflow-card')?.remove();
+    panel.querySelector('.resource-viewer-bar')?.remove();
     if(!resource()&&({3:'collar',4:'survey',5:'assay',6:'geology'})[n]===window.OrebitCoreRepair?.activeTable()){
       const card=node('section',null,'assay-workflow-card core-correction-guide');const sh=screenHelp('core',n);card.append(node('p',window.__t('core.repair.focused')+' · '+label(n),'workflow-eyebrow'),links(main(),n));if(sh)card.append(sh);panel.prepend(card);return;
     }
-    if(n===1){if(window.__resourceQuickReturnIntent?.active&&window.__resourceQuickReturnIntent?.from==='setting')window.__resourceQuickReturnIntent.active=false;const loaded=resource()?!!DATA?.rows?.length:!!STATE.collar.length&&!!STATE.assay.length;const first=!loaded?2:lastMainStage>1?lastMainStage:resource()?3:7;dashboard(panel,facts(n),tr('purpose1'),first,loaded&&lastMainStage>1);return;}
+    if(n===1){if(window.__resourceQuickReturnIntent?.active&&window.__resourceQuickReturnIntent?.from==='setting')window.__resourceQuickReturnIntent.active=false;const loaded=resource()?!!DATA?.rows?.length:!!STATE.collar.length&&!!STATE.assay.length;const first=!loaded?2:lastMainStage>1?lastMainStage:resource()?3:7;dashboard(panel,facts(n),tr('purpose1'),first,loaded&&lastMainStage>1);markSampleHandoff();if(arrival)arriveAtTop(panel);return;}
     const card=node('section',null,'assay-workflow-card');card.setAttribute('aria-label',tr('guide'));
-    if(resource()&&n===11){const close=button(tr('viewerClose'),'inspect',closeViewer);close.classList.add('resource-viewer-close');card.append(close);}
+    let viewerBar=null;
+    if(resource()&&n===11){
+      viewerBar=node('div',null,'resource-viewer-bar');
+      const vTitle=node('span',label(11),'resource-viewer-bar-title');
+      const close=button('× '+tr('viewerClose'),'inspect',closeViewer);close.classList.add('resource-viewer-close');
+      viewerBar.append(vTitle,close);
+    }
     const stages=main(),F=flow(),step=F?.stepOf(n),stage=window.OrebitJourney?.stageOf(n),i=F?F.STEPS.indexOf(step):stages.indexOf(n);
     card.classList.toggle('workflow-optional',i<0);card.append(node('p',i<0?tr('optional'):(resource()?'RESOURCE':assay()?'ASSAY':'CORE')+' · '+tr('step',{n:stage||i+1,total:stage?7:F?F.STEPS.length:stages.length}),'workflow-eyebrow'),node('h2',label(step?step.panels[0]:n)));
     const purpose=window.__t('flow.purpose'+n),sh=screenHelp(resource()?'resource':'core',n);
@@ -573,12 +759,40 @@
       }
     }
     if(!resource()&&window.OrebitCoreScope.record()){const scope=node('section',null,'workflow-insight');scope.dataset.coreAnalysisScope='';scope.append(node('p',window.OrebitCoreScope.describe()),button(window.__t('core.scope.clear'),'inspect',()=>{window.OrebitCoreScope.clear();navigate(7);}));card.append(scope);}
-    compact(card);panel.prepend(card);sync();stageBar(resource()?'resource':'core',stages,n,panel,card);
+    compact(card);panel.prepend(card);if(viewerBar)panel.prepend(viewerBar);sync();stageBar(resource()?'resource':'core',stages,n,panel,card);
     // Moving an owner's real action also blurs it; retain native focus only
     // when that same control is still visible in the active panel.
-    if(document.activeElement===document.body&&focusedBeforeRefresh?.isConnected&&
+    const focusRetained=document.activeElement===document.body&&focusedBeforeRefresh?.isConnected&&
       focusedBeforeRefresh.closest('.panel')===panel&&panel.classList.contains('active')&&
-      focusedBeforeRefresh.getClientRects().length)focusedBeforeRefresh.focus({preventScroll:true});
+      focusedBeforeRefresh.getClientRects().length;
+    if(focusRetained)focusedBeforeRefresh.focus({preventScroll:true});
+    // UXR-03 (U-8): only on a real step/result arrival (a showTab/refresh from
+    // navigation), never on an ordinary re-render or when focus was just retained.
+    if(arrival&&!focusRetained)arriveAtTop(panel);
+  }
+  // UXR-03 (U-8): a step/result screen opens at the top with focus on its heading.
+  // Focus moves only when the user is not already on a real control in this panel
+  // (body or a replaced node), so it never steals focus from a pressed button.
+  function arriveAtTop(panel){
+    if(!panel)return;
+    requestAnimationFrame(()=>{
+      if(!panel.isConnected||!panel.classList.contains('active'))return;
+      const ae=document.activeElement;
+      if(window._tourActive||ae?.closest?.('[role="dialog"],[aria-modal="true"],#tourCard,nav.tabs'))return;
+      const userOnControl=!!ae&&ae!==document.body&&panel.contains(ae)&&ae.matches('button,input,textarea,select,a[href],summary,[role="button"],[contenteditable=""],[contenteditable="true"]');
+      if(userOnControl)return;
+      const scroller=panel.closest('.panel-scroll,main,.app-main')||panel;
+      if(scroller&&'scrollTop'in scroller)scroller.scrollTop=0;
+      window.scrollTo({top:0,left:0});
+      // If stage navigation already placed focus on the destination panel itself,
+      // keep it there so Tab enters #journeyBar before the stage heading.
+      if(ae===panel)return;
+      // The screen heading: prefer the panel's own h1; Resource panels use the
+      // workflow/dashboard h2 as the visible screen title, so fall back to it.
+      const head=[...panel.querySelectorAll('h1')].find(e=>e.getClientRects().length)
+        ||[...panel.querySelectorAll('.workflow-dashboard-head h2, #resultSummary h1, #resultSummary h3, .assay-workflow-card h2')].find(e=>e.getClientRects().length);
+      if(head){if(!head.hasAttribute('tabindex'))head.setAttribute('tabindex','-1');head.focus({preventScroll:true});}
+    });
   }
   // View hierarchy only; scientific state, actions and parameter controls keep their owners.
   function compact(card) {
@@ -617,7 +831,7 @@
   },true);
   function boot() {
     if(assay()||typeof showTab!=='function'||initialized)return;initialized=true;
-    const original=window.showTab;window.showTab=function(n){restoreActions();const result=original.apply(this,arguments);refresh(n);return result;};
+    const original=window.showTab;window.showTab=function(n){restoreActions();arrivalPending=n!==current;const result=original.apply(this,arguments);refresh(n);return result;};
     window.__i18nBeforeRenderHooks=window.__i18nBeforeRenderHooks||[];
     window.__i18nBeforeRenderHooks.push(()=>{
       if(!resource()||![3,4,5,6,7,10,12].includes(current))return;
@@ -660,7 +874,7 @@
     else refresh(typeof currentTab==='number'?currentTab:1);
   }
   function inspect(module,stage,origin) {origins.set(module+':'+stage,origin);navigate(stage);}
-  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,reset:()=>{failedAttempt=null;origins.clear();}};
+  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,arriveAtTop:(id)=>{const p=document.getElementById(id||('tab'+current));if(p)arriveAtTop(p);},reset:()=>{failedAttempt=null;origins.clear();}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else setTimeout(boot,0);
 })();
 

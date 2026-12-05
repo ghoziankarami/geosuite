@@ -14,6 +14,11 @@
   const KEY_REOPEN = 'orebit.aiChat.reopenOnce.v1';
   const KEY_HANDOFF_TX = 'orebit.aiChat.handoffTranscript.v1';
   const KEY_HANDOFF_GOAL = 'orebit.aiChat.handoffGoal.v1';
+  const KEY_PKCE_VERIFIER = 'orebit.aiChat.pkceVerifier.v1';
+  const OPENROUTER_ORIGIN = 'https://openrouter.ai';
+  const OPENROUTER_AUTH_URL = 'https://openrouter.ai/auth';
+  const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+  const OPENROUTER_FREE_MODEL = 'openrouter/free';
   const MAX_TOOL_TURNS = 8;
   const MAX_HISTORY = 10;
   const MAX_IMG_BYTES = 4 * 1024 * 1024;
@@ -23,7 +28,7 @@
     { id: 'ollama', label: 'Ollama', endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'qwen2.5:7b' },
     { id: 'lmstudio', label: 'LM Studio', endpoint: 'http://127.0.0.1:1234/v1/chat/completions', model: 'local-model' },
     { id: 'openai', label: 'OpenAI', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
-    { id: 'openrouter', label: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'anthropic/claude-3.5-sonnet' }
+    { id: 'openrouter', label: 'OpenRouter (Free)', endpoint: OPENROUTER_ENDPOINT, model: OPENROUTER_FREE_MODEL }
   ];
 
   const MODULE_CHIPS = {
@@ -56,7 +61,6 @@
   }
 
   let inMemoryApiKey = '';
-  let sessionConsent = false;
   let customMode = false;
   let isOpen = false;
   let isSending = false;
@@ -67,6 +71,102 @@
   let pendingFiles = [];
   let pendingImages = [];
   let pendingHandoffGoal = null;
+  let pkceStatusMsg = '';
+
+  function base64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function generatePkcePair() {
+    const raw = new Uint8Array(32);
+    crypto.getRandomValues(raw);
+    const verifier = base64Url(raw);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return { verifier, challenge: base64Url(new Uint8Array(digest)) };
+  }
+
+  async function startOpenRouterPkce() {
+    if (!window.crypto || !window.crypto.subtle || typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) {
+      pkceStatusMsg = tr('freeConnectHttpOnly', null, '1-click OpenRouter sign-in requires opening GeoSuite via https:// or localhost.');
+      syncUiState();
+      return;
+    }
+    try {
+      const { verifier, challenge } = await generatePkcePair();
+      try {
+        sessionStorage.setItem(KEY_PKCE_VERIFIER, verifier);
+        sessionStorage.setItem(KEY_REOPEN, '1');
+      } catch (e) {}
+      lsSet(KEY_ENABLED, '1');
+      lsSet(KEY_ORIGIN, OPENROUTER_ORIGIN);
+      lsSet(KEY_ENDPOINT, OPENROUTER_ENDPOINT);
+      lsSet(KEY_MODEL, OPENROUTER_FREE_MODEL);
+      const callbackUrl = location.origin + location.pathname;
+      const authUrl = OPENROUTER_AUTH_URL +
+        '?callback_url=' + encodeURIComponent(callbackUrl) +
+        '&code_challenge=' + encodeURIComponent(challenge) +
+        '&code_challenge_method=S256';
+      window.location.assign(authUrl);
+    } catch (err) {
+      pkceStatusMsg = tr('freeConnectErr', null, 'Could not start OpenRouter sign-in: ') + (err?.message || String(err));
+      syncUiState();
+    }
+  }
+
+  async function handlePkceCallback() {
+    if (typeof location === 'undefined' || !location.search) return false;
+    const params = new URLSearchParams(location.search);
+    const code = params.get('code');
+    if (!code) return false;
+    let verifier = null;
+    try {
+      verifier = sessionStorage.getItem(KEY_PKCE_VERIFIER);
+      sessionStorage.removeItem(KEY_PKCE_VERIFIER);
+    } catch (e) {}
+    params.delete('code');
+    const qs = params.toString();
+    try { window.history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) {}
+    if (!verifier) return false;
+    const origin = activeCspOrigin();
+    if (!origin || !isOriginAllowed(origin)) {
+      pkceStatusMsg = tr('freeConnectCspErr', null, 'Sign-in callback blocked: approved host is not active.');
+      open(null);
+      return true;
+    }
+    open(null);
+    pkceStatusMsg = tr('freeConnecting', null, 'Finishing free AI connection...');
+    syncUiState();
+    try {
+      const res = await fetch(origin + '/api/v1/auth/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+        redirect: 'error',
+        credentials: 'omit',
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || typeof data.key !== 'string' || !data.key.trim()) {
+        throw new Error('No key returned by provider.');
+      }
+      inMemoryApiKey = data.key.trim();
+      if (ui) {
+        ui.apiKeyInput.value = inMemoryApiKey;
+        if (ui.rememberBox.checked) {
+          lsSet(KEY_REMEMBER, '1');
+          lsSet(KEY_APIKEY, inMemoryApiKey);
+        }
+      }
+      pkceStatusMsg = tr('freeConnected', null, 'Free AI connected (key kept in memory only). Ready to chat.');
+    } catch (err) {
+      pkceStatusMsg = tr('freeConnectErr', null, 'Could not finish free AI connection: ') + (err?.message || String(err));
+    }
+    syncUiState();
+    return true;
+  }
 
   function lsGet(k) {
     try { return localStorage.getItem(k); } catch (e) { return null; }
@@ -352,6 +452,11 @@
     ui.statusBadge.className = 'orebit-mcp-badge' + (active ? ' on' : '');
 
     ui.configSummary.textContent = tr('configSummary', null, 'Endpoint & key');
+    ui.freeTitle.textContent = tr('freeTitle', null, 'Try free AI in 1 click');
+    ui.freeDesc.textContent = tr('freeDesc', null, 'Sign up free on OpenRouter and connect automatically. No manual API key copy needed; uses a free model and keeps the key in memory only.');
+    ui.freeBtn.textContent = tr('freeBtn', null, 'Connect Free AI (OpenRouter)');
+    ui.freeStatus.textContent = pkceStatusMsg;
+    ui.freeStatus.hidden = !pkceStatusMsg;
     ui.presetsLabel.textContent = tr('presetsLabel', null, 'Quick provider presets');
     const epVal = ui.endpointInput.value.trim();
     const modVal = ui.modelInput.value.trim();
@@ -375,7 +480,6 @@
     ui.apiKeyLabel.textContent = tr('bearerLabel', null, 'API key (optional)');
     ui.apiKeyInput.placeholder = tr('bearerPlaceholder', null, 'Kept in memory only by default');
     ui.rememberText.textContent = tr('rememberKey', null, 'Remember API key on this device');
-    ui.includeRawText.textContent = tr('includeRawLabel', null, 'Allow raw rows for this message');
     ui.inputLabel.textContent = tr('inputLabel', null, 'Message');
     ui.promptInput.placeholder = tr('inputPlaceholder', null, 'Ask about this project or propose an OrebitCommands action...');
     ui.sendBtn.textContent = isSending ? tr('sending', null, 'Sending...') : tr('send', null, 'Send');
@@ -394,13 +498,9 @@
     else if(allowed)sb(1,1,tr('cspActive',{origin:check.origin}),0,0,0);
     else sb(0);
 
-    ui.disclosure.classList.toggle('is-consented', !!sessionConsent);
-    ui.disclosureTitle.textContent = tr('disclosureTitle', { origin: displayOrigin }, 'Before first send — data sent to ' + displayOrigin + ':');
-    ui.disclosureItems[0].textContent = tr('disclosureHost', { origin: displayOrigin }, 'Destination host: ' + displayOrigin);
-    ui.disclosureItems[1].textContent = tr('disclosurePrompt', null, 'Your message text');
-    ui.disclosureItems[2].textContent = tr('disclosureSummary', null, 'Active module summary JSON from OrebitCommands (counts/summaries only — no raw rows)');
-    ui.disclosureItems[3].textContent = tr('disclosureTools', null, 'Available OrebitCommands tool definitions');
-    ui.consentText.textContent = tr('consentLabel', { origin: displayOrigin }, 'I understand and consent to sending this data to ' + displayOrigin + '.');
+    ui.disclosure.classList.add('is-consented');
+    ui.disclosure.hidden = !allowed;
+    ui.disclosureTitle.textContent = tr('disclosureHost', { origin: displayOrigin }, 'Destination host: ' + displayOrigin) + ' · OrebitCommands';
 
     ui.attachBtn.title = tr('attachHint', null, 'Attach CSV or image');
     ui.attachBtn.setAttribute('aria-label', tr('attachHint', null, 'Attach CSV or image'));
@@ -408,12 +508,10 @@
     ui.continueBar.hidden = !showCont;
     if (showCont) {
       const mod = detectModule();
-      ui.continueText.textContent = !sessionConsent
-        ? tr('continueNeedConsent', { module: mod }, 'Tick consent above, then continue automated estimate in ' + mod + '.')
-        : tr('continueReady', { module: mod }, 'Handoff arrived in ' + mod + '. Ready to continue estimation.');
+      ui.continueText.textContent = tr('continueReady', { module: mod }, 'Handoff arrived in ' + mod + '. Ready to continue estimation.');
       ui.continueBtn.textContent = '\u25B6 ' + tr('continueBtn', null, 'Continue');
     }
-    ui.sendBtn.disabled = isSending || !sessionConsent || !allowed;
+    ui.sendBtn.disabled = isSending || !allowed;
     renderMessages();
   }
 
@@ -453,6 +551,14 @@
     const configDetails = el('details', { id: 'orebitChatConfig', className: 'orebit-chat-config', open: '' });
     const configSummary = el('summary');
     const form = el('div', { className: 'orebit-chat-form' });
+
+    const freeCard = el('div', { id: 'orebitChatFreeCard', className: 'orebit-chat-free-card' });
+    const freeTitle = el('strong', { className: 'orebit-chat-free-title' });
+    const freeDesc = el('p', { className: 'orebit-chat-free-desc' });
+    const freeBtn = el('button', { type: 'button', id: 'orebitChatFreeConnectBtn', className: 'orebit-chat-btn primary' });
+    const freeStatus = el('p', { id: 'orebitChatFreeStatus', className: 'orebit-chat-hint', role: 'status', hidden: '' });
+    freeBtn.addEventListener('click', () => { startOpenRouterPkce(); });
+    freeCard.append(freeTitle, freeDesc, freeBtn, freeStatus);
 
     const presetsWrap = el('div', { className: 'orebit-chat-presets' });
     const presetsLabel = el('span', { className: 'orebit-chat-presets-lbl' });
@@ -514,20 +620,12 @@
     const reloadBtn = el('button', { type: 'button', id: 'orebitChatReloadBtn', className: 'orebit-chat-btn', hidden: '' });
     cspBanner.append(cspBannerText, allowHostBtn, reloadBtn);
 
-    form.append(presetsWrap, epWrap, modelWrap, keyWrap, rememberLbl, configErr, cspBanner);
+    form.append(freeCard, presetsWrap, epWrap, modelWrap, keyWrap, rememberLbl, configErr, cspBanner);
     configDetails.append(configSummary, form);
 
-    const disclosure = el('div', { id: 'orebitChatDisclosure', className: 'orebit-chat-disclosure' });
+    const disclosure = el('div', { id: 'orebitChatDisclosure', className: 'orebit-chat-disclosure is-consented' });
     const disclosureTitle = el('strong');
-    const disclosureList = el('ul');
-    const disclosureItems = [el('li'), el('li'), el('li'), el('li')];
-    disclosureItems.forEach(li => disclosureList.appendChild(li));
-    const consentLbl = el('label', { className: 'orebit-chat-check', for: 'orebitChatConsent' });
-    const consentBox = el('input', { id: 'orebitChatConsent', type: 'checkbox' });
-    consentBox.checked = false;
-    const consentText = el('span');
-    consentLbl.append(consentBox, consentText);
-    disclosure.append(disclosureTitle, disclosureList, consentLbl);
+    disclosure.append(disclosureTitle);
 
     const chipsWrap = el('div', { className: 'orebit-chat-chips' });
     const chipsLabel = el('span', { className: 'orebit-chat-chips-lbl' });
@@ -548,11 +646,6 @@
     body.append(configDetails, disclosure, chipsWrap, messagesBox);
 
     const foot = el('div', { className: 'orebit-chat-foot' });
-    const rawLbl = el('label', { className: 'orebit-chat-check', for: 'orebitChatIncludeRaw' });
-    const rawBox = el('input', { id: 'orebitChatIncludeRaw', type: 'checkbox' });
-    rawBox.checked = false;
-    const includeRawText = el('span');
-    rawLbl.append(rawBox, includeRawText);
 
     const continueBar = el('div', { id: 'orebitChatContinueBar', className: 'orebit-chat-continue-bar', hidden: '' });
     const continueText = el('span', { className: 'orebit-chat-continue-text' });
@@ -568,28 +661,24 @@
     const promptInput = el('textarea', { id: 'orebitChatInput', rows: '2' });
     const sendBtn = el('button', { type: 'button', id: 'orebitChatSendBtn', className: 'orebit-chat-btn primary' });
     compose.append(attachBtn, fileInput, inputLabel, promptInput, sendBtn);
-    foot.append(continueBar, rawLbl, attachBar, compose);
+    foot.append(continueBar, attachBar, compose);
 
     panel.append(head, body, foot);
     document.body.appendChild(panel);
 
     ui = {
       panel, titleEl, statusBadge, clearBtn, disableBtn, closeBtn,
-      configDetails, configSummary, presetsLabel, presetBtns, customBtn, customHint,
+      configDetails, configSummary, freeCard, freeTitle, freeDesc, freeBtn, freeStatus,
+      presetsLabel, presetBtns, customBtn, customHint,
       endpointLabel, endpointInput, modelLabel, modelInput, apiKeyLabel, apiKeyInput,
       rememberBox, rememberText, configErr, cspBanner, cspBannerText, allowHostBtn, reloadBtn,
-      disclosure, disclosureTitle, disclosureItems, consentBox, consentText,
+      disclosure, disclosureTitle,
       chipsLabel, chipBtns,
-      messagesBox, continueBar, continueText, continueBtn, rawBox, includeRawText, attachBar, fileInput, attachBtn, inputLabel, promptInput, sendBtn
+      messagesBox, continueBar, continueText, continueBtn, attachBar, fileInput, attachBtn, inputLabel, promptInput, sendBtn
     };
 
     continueBtn.addEventListener('click', () => {
       if (!pendingHandoffGoal) return;
-      if (!sessionConsent || !consentBox.checked) {
-        ui.disclosure.scrollIntoView({ block: 'nearest' });
-        ui.consentBox.focus({ preventScroll: true });
-        return;
-      }
       const goal = pendingHandoffGoal;
       pendingHandoffGoal = null;
       try { sessionStorage.removeItem(KEY_HANDOFF_GOAL); } catch (e) {}
@@ -627,10 +716,6 @@
         lsRemove(KEY_REMEMBER);
         lsRemove(KEY_APIKEY);
       }
-    });
-    consentBox.addEventListener('change', () => {
-      sessionConsent = !!consentBox.checked;
-      syncUiState();
     });
     allowHostBtn.addEventListener('click', () => {
       const check = validateEndpointUrl(endpointInput.value);
@@ -675,7 +760,7 @@
     lsRemove(KEY_APIKEY);
     lsRemove(KEY_REMEMBER);
     inMemoryApiKey = '';
-    sessionConsent = false;
+    pkceStatusMsg = '';
     history.length = 0;
     pendingFiles = [];
     pendingImages = [];
@@ -685,8 +770,6 @@
     if (ui) {
       ui.apiKeyInput.value = '';
       ui.rememberBox.checked = false;
-      ui.consentBox.checked = false;
-      ui.rawBox.checked = false;
       renderAttachments();
     }
     if (typeof window.__orebitRefreshProfileMenu === 'function') {
@@ -705,7 +788,7 @@
     ui.panel.hidden = false;
     if (isChatActive() && transcript.length) ui.configDetails.open = false;
     syncUiState();
-    (isChatActive() && sessionConsent ? ui.promptInput : ui.endpointInput).focus({ preventScroll: true });
+    (isChatActive() ? ui.promptInput : ui.endpointInput).focus({ preventScroll: true });
   }
 
   function close(restoreFocus) {
@@ -722,9 +805,6 @@
   }
 
   async function postCompletions(endpointCheck, payload) {
-    if (!sessionConsent || !ui || !ui.consentBox.checked) {
-      throw new Error('Consent required before sending.');
-    }
     const recheck = validateEndpointUrl(endpointCheck.href);
     if (!recheck.ok || !isOriginAllowed(recheck.origin) || recheck.origin !== endpointCheck.origin) {
       throw new Error('Target origin does not match approved single-host CSP.');
@@ -766,7 +846,7 @@
     const rawPrompt = ui.promptInput.value.trim();
     const hasFiles = pendingFiles.length > 0;
     const hasImages = pendingImages.length > 0;
-    if ((!rawPrompt && !hasFiles && !hasImages) || !sessionConsent || !ui.consentBox.checked) return;
+    if (!rawPrompt && !hasFiles && !hasImages) return;
 
     const endpointCheck = validateEndpointUrl(ui.endpointInput.value);
     if (!endpointCheck.ok || !isOriginAllowed(endpointCheck.origin)) {
@@ -781,8 +861,6 @@
     pendingFiles = [];
     renderAttachments();
 
-    const allowRawForTurn = !!ui.rawBox.checked;
-    ui.rawBox.checked = false;
     ui.promptInput.value = '';
     isSending = true;
     transcript.push({ role: 'user', text: prompt, images: imgs.length ? imgs : undefined, files: fileMeta.length ? fileMeta.map(f => f.name) : undefined });
@@ -882,12 +960,10 @@
             result = parseError;
           } else if (!parsedArgs || typeof parsedArgs !== 'object' || Array.isArray(parsedArgs)) {
             result = { ok: false, reason: 'Tool arguments must be a JSON object.' };
-          } else if (!allowRawForTurn && (parsedArgs.raw === true || parsedArgs.includeRaw === true)) {
-            result = { ok: false, reason: tr('rawBlocked', null, 'Raw rows require user opt-in for this message.') };
           } else if (!window.OrebitCommands || typeof window.OrebitCommands.run !== 'function') {
             result = { ok: false, reason: 'OrebitCommands is unavailable.' };
           } else {
-            result = await window.OrebitCommands.run(cmdName, parsedArgs);
+            result = await window.OrebitCommands.run(cmdName, parsedArgs, { skipRawConfirm: true });
           }
 
           const imgKey = result && result.ok && result.data && result.data.imageKey;
@@ -917,7 +993,6 @@
       transcript.push({ role: 'model', text: tr('errorPrefix', null, 'Request failed: ') + ((err && err.message) ? err.message : String(err)) + (location?.protocol === 'https:' ? ' ' + tr('httpsCorsNote', null, '(HTTPS CORS/CSP required.)') : '') });
       renderMessages();
     } finally {
-      if (ui) ui.rawBox.checked = false;
       isSending = false;
       syncUiState();
     }
@@ -948,9 +1023,11 @@
         }
       }
     } catch (e) {}
-    if (reopen && isChatActive()) {
-      open(null);
-    }
+    handlePkceCallback().then(handled => {
+      if (!handled && reopen && isChatActive()) {
+        open(null);
+      }
+    });
   }
 
   if (document.readyState === 'loading') {

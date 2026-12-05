@@ -252,6 +252,47 @@ function classifyColumns(headers, sampleRows) {
   return { columns, byRole };
 }
 
+// Which grade column is the DEFAULT "primary commodity" when a file carries
+// several (nickel laterite: Ni, Co, Fe, Mg, Si; Cu-Au porphyry; ...). The pay
+// element must win over a pathfinder/gangue element even when the gangue
+// column is first in the file or fully populated -- Fe is nearly always the
+// densest column in a laterite, so "first column" / "most data" picked iron
+// (customer report, 2026-09-05). Lower rank = more likely the commodity.
+// This only chooses the DEFAULT; every phase still lets the user pick any
+// element. Iron ore is still handled: Fe outranks other gangue (Si, Al, Mg,
+// ...), so Fe/SiO2/Al2O3 files default to Fe.
+const COMMODITY_PRIORITY = (() => {
+  const tiers = [
+    ['au', 'ag', 'pt', 'pd'],
+    ['cu', 'ni', 'co', 'sn', 'sno', 'w', 'wo', 'mo', 'moo', 'pb', 'zn', 'u', 'li', 'nb', 'ta', 're',
+      'la', 'ce', 'nd', 'pr', 'sm', 'eu', 'gd', 'tb', 'dy', 'ho', 'er', 'tm', 'yb', 'lu', 'y', 'sc',
+      'cuo', 'zno', 'pbo', 'reeo', 'th', 'be', 'zr', 'hf', 'ga', 'ge', 'sb', 'bi', 'te', 'se', 'hg', 'cd'],
+    null, // unranked / unrecognised names (e.g. "Kadar SnO2 Taksasi")
+    ['fe', 'mn', 'cr', 'ti', 'v'],
+    ['mg', 'si', 'al', 'ca', 'na', 'k', 'p', 's', 'as', 'ba', 'sr', 'tl', 'rb', 'cs'],
+  ];
+  const rank = Object.create(null);
+  tiers.forEach((list, i) => { if (list) list.forEach(s => { rank[s] = i; }); });
+  return { rank, unranked: tiers.indexOf(null) };
+})();
+
+/** Rank of a grade column header for primary-commodity defaulting (lower = better). */
+function commodityPriority(col) {
+  const m = String(col == null ? '' : col).trim().toLowerCase().match(/^[a-z]+/);
+  const tok = m ? m[0] : '';
+  // "fe2o3" -> token "fe"; "sno2" -> "sno"; "nio" -> "nio" falls back to its symbol.
+  const r = COMMODITY_PRIORITY.rank[tok];
+  if (r !== undefined) return r;
+  const sym = tok.replace(/o$/, '');
+  return COMMODITY_PRIORITY.rank[sym] !== undefined ? COMMODITY_PRIORITY.rank[sym] : COMMODITY_PRIORITY.unranked;
+}
+
+/** New array of grade columns, economic commodity first; stable within a rank. */
+function sortByCommodityPriority(cols) {
+  return cols.map((c, i) => ({ c, i, r: commodityPriority(c) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.c);
+}
+
 /** Role of one original header string in a ColumnMap, or null if not present. */
 function columnRole(map, header) {
   const hit = map.columns.find(c => c.header === header);

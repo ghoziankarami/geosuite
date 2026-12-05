@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from journey_test_helpers import open_project_menu, start_header_tour
 
 from playwright.sync_api import sync_playwright
 
@@ -105,11 +106,12 @@ def ready(browser, base, language, width, height):
     page.goto(base + "/Core.html")
     page.wait_for_function("()=>window.__i18nBooted===true")
     if not page.locator(".lang-picker-overlay").is_visible():
+        open_project_menu(page)
         page.locator("#lang-switch").click()
     page.locator(f'.lang-picker-overlay [data-pick="{language}"]').click()
     if not page.locator(".tour-skip").is_visible():
         if width < 1080:
-            page.locator('#mobileTourBtn').click()
+            start_header_tour(page)
         else:
             page.locator('button.orebit-help-bubble').click()
             page.locator('.orebit-help-menu [data-action="tour"]').click()

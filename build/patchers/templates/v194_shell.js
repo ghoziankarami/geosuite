@@ -263,7 +263,10 @@
   const PICKER_SHOWN_KEY = 'orebit.lang.picker.shown';
 
   function detectDefault() {{
-    const saved = localStorage.getItem(STORAGE_KEY);
+    // Runs while this script is evaluated, so an unguarded read aborted the whole shell
+    // module under a blocked store; the page then never hid its loader.
+    let saved = null;
+    try {{ saved = localStorage.getItem(STORAGE_KEY); }} catch (e) {{}}
     if (saved && STRINGS[saved]) return saved;
     const nav = (navigator.language || 'en').toLowerCase();
     return nav.startsWith('id') ? 'id' : 'en';
@@ -389,8 +392,13 @@
   }}
 
   function maybeShowPickerOnFirstVisit(onDone) {{
-    const shown = localStorage.getItem(PICKER_SHOWN_KEY);
-    const hasSaved = localStorage.getItem(STORAGE_KEY);
+    // Storage can be blocked (privacy mode, partitioned context). An unguarded read here threw
+    // out of init() before the page loader was hidden, leaving the whole app under the spinner.
+    let shown = null, hasSaved = null;
+    try {{
+      shown = localStorage.getItem(PICKER_SHOWN_KEY);
+      hasSaved = localStorage.getItem(STORAGE_KEY);
+    }} catch (e) {{ return false; }}
     if (!shown && !hasSaved) {{
       setTimeout(() => showLangPicker(onDone), 700);
       return true;  // picker will show
@@ -1539,6 +1547,7 @@
       var active=Array.from(document.querySelectorAll('nav.tabs .tab')).findIndex(tb=>tb.classList.contains('active'))+1;
       groups.forEach(function(g){{var button=nav.querySelector('[data-group="'+g.key+'"]');if(!button)return;
         button.querySelector('span').textContent=g.label;
+        button.setAttribute('aria-label',g.label);
         var current=g.tabs.some(tb=>tb.idx===active);button.classList.toggle('active',current);
         if(current)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
       }});

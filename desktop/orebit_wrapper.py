@@ -389,6 +389,58 @@ MCP_BRIDGE_LIST_TIMEOUT = 10.0
 MCP_PROTOCOL_VERSION = "2024-11-05"
 MCP_SERVER_NAME = "orebit-geosuite-desktop"
 MCP_SERVER_VERSION = "1.0.0"
+
+# stdio <-> HTTP bridge written next to the connection file on enable. Agents register this
+# one static command, so the per-launch port and token never have to be pasted again.
+MCP_BRIDGE_FILENAME = "geosuite-mcp-bridge.py"
+MCP_CONNECTION_FILENAME = "geosuite-mcp.json"
+MCP_BRIDGE_SOURCE = r'''#!/usr/bin/env python3
+"""Orebit GeoSuite MCP stdio bridge. Reads port and token from geosuite-mcp.json beside it."""
+import json, os, sys, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONN = os.environ.get("GS_MCP_JSON") or os.path.join(HERE, "geosuite-mcp.json")
+OFF = ("GeoSuite Desktop is not reachable. Ask the user to open GeoSuite Desktop, open a project, "
+       "then profile menu > Local MCP server > Enable. Then retry.")
+
+
+def forward(msg):
+    with open(CONN) as f:
+        cfg = json.load(f)
+    req = urllib.request.Request(cfg["url"], data=json.dumps(msg).encode(), method="POST", headers={
+        "Authorization": "Bearer " + cfg["token"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        return json.loads(r.read())
+
+
+def reply(msg):
+    mid, method = msg["id"], msg.get("method")
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": (msg.get("params") or {}).get("protocolVersion", "2024-11-05"),
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "orebit-geosuite", "version": "1.0.0"}}}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": mid, "result": {}}
+    try:
+        return forward(msg)
+    except Exception as e:
+        if method == "tools/call":
+            return {"jsonrpc": "2.0", "id": mid, "result": {
+                "content": [{"type": "text", "text": f"{OFF} ({e})"}], "isError": True}}
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": f"{OFF} ({e})"}}
+
+
+for line in sys.stdin:
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        continue
+    if "id" not in msg:
+        continue
+    sys.stdout.write(json.dumps(reply(msg)) + "\n")
+    sys.stdout.flush()
+'''
 _MCP_BRIDGE_MAX_BODY = 1024 * 1024
 
 
@@ -776,7 +828,11 @@ class MCPController:
         list_timeout=MCP_BRIDGE_LIST_TIMEOUT,
         call_timeout=MCP_BRIDGE_CALL_TIMEOUT,
         poll_timeout=MCP_BRIDGE_POLL_TIMEOUT,
+        connect_dir=None,
     ):
+        self.connect_dir = connect_dir or os.path.join(
+            os.path.expanduser("~"), ".orebit"
+        )
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self.enabled = False
@@ -793,6 +849,37 @@ class MCPController:
         self._clients = {}
         self._active_client_id = None
         self._pending = {}
+
+    def _publish_connection(self):
+        """Write url+token (0600) and the stdio bridge so agents keep one static config."""
+        try:
+            os.makedirs(self.connect_dir, exist_ok=True)
+            for name, text in (
+                (MCP_BRIDGE_FILENAME, MCP_BRIDGE_SOURCE),
+                (
+                    MCP_CONNECTION_FILENAME,
+                    json.dumps(
+                        {
+                            "url": f"http://127.0.0.1:{self._port}/mcp",
+                            "token": self._token,
+                        }
+                    ),
+                ),
+            ):
+                path = os.path.join(self.connect_dir, name)
+                tmp = path + ".tmp"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                os.replace(tmp, path)
+        except OSError:
+            pass  # the in-app copy buttons still work
+
+    def _withdraw_connection(self):
+        try:
+            os.remove(os.path.join(self.connect_dir, MCP_CONNECTION_FILENAME))
+        except OSError:
+            pass
 
     def get_token(self):
         with self._lock:
@@ -832,6 +919,7 @@ class MCPController:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             self._thread = thread
             thread.start()
+            self._publish_connection()
             return {
                 "enabled": True,
                 "url": f"http://127.0.0.1:{self._port}/mcp",
@@ -849,6 +937,7 @@ class MCPController:
                     "error": "MCP server is off",
                 }
             self._token = secrets.token_urlsafe(32)
+            self._publish_connection()
             return {
                 "enabled": True,
                 "url": f"http://127.0.0.1:{self._port}/mcp",
@@ -864,6 +953,7 @@ class MCPController:
             self._port = None
             self._token = None
             self.enabled = False
+            self._withdraw_connection()
             for client in self._clients.values():
                 client["queue"].clear()
             for job in self._pending.values():
@@ -978,7 +1068,11 @@ class MCPController:
             if not self.enabled:
                 return False, None, "MCP server is off"
             if cid is None:
-                return False, None, "No active GeoSuite module page connected"
+                return (
+                    False,
+                    None,
+                    "No GeoSuite project page is open. Open a project in GeoSuite Desktop (any module), keep that window open, then retry.",
+                )
             self._pending[job_id] = {
                 "event": event,
                 "done": False,

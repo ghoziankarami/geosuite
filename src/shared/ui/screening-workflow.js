@@ -866,8 +866,28 @@
       // Sampling edits already update the guide through input/sync; rebuilding
       // its native actions on blur would interrupt sequential keyboard focus.
       if(resource()&&current===4&&/^var(Dir|Lag|N|Tol|MaxH)$/.test(ev.target.id)){sync();return;}
+      // A press on the guide card blurs the edited field and fires this change
+      // between mousedown and mouseup; rebuilding the card now would replace the
+      // pressed node and swallow the click. Rebuild once the press ends.
+      if(cardPress){refreshAfterPress=true;return;}
       setTimeout(()=>refresh(current),0);
     });
+    let cardPress=false,refreshAfterPress=false;
+    const endPress=()=>{
+      if(!cardPress)return;cardPress=false;
+      // Defer past the click that follows pointerup so it lands on the same node.
+      if(refreshAfterPress){refreshAfterPress=false;setTimeout(()=>refresh(current),0);}
+    };
+    // A press whose pointerup never arrived (context menu, focus loss) is closed
+    // by the next press: a deferred rebuild carries over to a new card press, or
+    // runs now when the new press is elsewhere, so it is never dropped.
+    document.addEventListener('pointerdown',ev=>{
+      const onCard=ev.button===0&&!!ev.target.closest?.('.assay-workflow-card');
+      if(!onCard)endPress();
+      cardPress=onCard;
+    },true);
+    document.addEventListener('pointerup',endPress,true);
+    document.addEventListener('pointercancel',endPress,true);
     // Only update view state: no calculations, parameter changes or approval marks.
     setInterval(sync,1000);
     if(new URLSearchParams(window.location.search).get('workflow')==='domain')window.showTab(14);

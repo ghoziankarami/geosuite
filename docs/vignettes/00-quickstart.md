@@ -1,6 +1,6 @@
-# Mulai cepat: GeoSuite v3.3.0 dalam 5 menit
+# Mulai cepat: GeoSuite v3.3.2 dalam 5 menit
 
-Panduan ini untuk **GeoSuite v3.3.0**. Semua perhitungan berjalan lokal di browser atau aplikasi desktop Anda tanpa mengunggah data ke server.
+Panduan ini untuk **GeoSuite v3.3.2**. Semua perhitungan berjalan lokal di browser atau aplikasi desktop Anda tanpa mengunggah data ke server.
 
 Saat pertama dibuka, GeoSuite langsung siap pakai di **Mode Quick** dengan proyek contoh laterit nikel sintetis (CC BY 4.0, dari [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). Contoh ini dipakai untuk latihan, bukan data lapangan.
 

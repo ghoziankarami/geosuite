@@ -913,7 +913,7 @@
 
           var connectWrap = document.createElement('div');
           connectWrap.className = 'orebit-mcp-connect-acts';
-          var cliCmd = 'claude mcp add --transport http orebit-geosuite ' + mcpState.url + ' --header "Authorization: Bearer ' + mcpState.token + '"';
+          var cliCmd = 'claude mcp remove --scope user orebit-geosuite\nclaude mcp add --scope user --transport http orebit-geosuite ' + mcpState.url + ' --header "Authorization: Bearer ' + mcpState.token + '"';
           var jsonCfg = JSON.stringify({{ mcpServers: {{ 'orebit-geosuite': {{ url: mcpState.url, headers: {{ Authorization: 'Bearer ' + mcpState.token }} }} }} }});
           var mkCopyAction = function(id, tag, key, enLabel, idLabel, val) {{
             var btn = document.createElement('button');
@@ -925,7 +925,7 @@
             return btn;
           }};
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeCode', 'claude-code', 'copyClaudeCode', 'Copy Claude Code CLI', 'Salin CLI Claude Code', cliCmd));
-          connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeJson', 'claude-json', 'copyClaudeJson', 'Copy Claude Desktop JSON', 'Salin JSON Claude Desktop', jsonCfg));
+          connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeJson', 'claude-json', 'copyClaudeJson', 'Copy Cursor JSON', 'Salin JSON Cursor', jsonCfg));
           sec.appendChild(connectWrap);
         }}
       }}

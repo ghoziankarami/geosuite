@@ -1798,7 +1798,7 @@
   "cmd.confirmSetBlockSize": "Change block size to {next} m (from {current})?\n\nExisting block grid and estimation results will be cleared.",
   "mcp.toolsReady": "{count} GeoSuite tools ready · 1. Copy command/JSON 2. Paste in Claude 3. Ask Claude",
   "mcp.copyClaudeCode": "Copy Claude Code CLI",
-  "mcp.copyClaudeJson": "Copy Claude Desktop JSON",
+  "mcp.copyClaudeJson": "Copy Cursor JSON",
   "mcp.openChat": "Open AI Chat",
   "chat.presetsLabel": "Quick provider presets",
   "chat.chipsLabel": "Suggested prompts",

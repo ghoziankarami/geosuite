@@ -279,7 +279,7 @@ Open Variography, compute Downhole first, then Compute and Auto-fit. The downhol
 | Block size (m) | 25 ×25 ×10 |
 | Generated screening cells | 20,967 |
 
-![Variogram](img/thalanga-10-resource-variogram.png)
+![Variogram](../img/thalanga-10-resource-variogram.png)
 
 Cells are not the entire bounding box. Support and sample-domain assignment restrict the population. Default density 2.8 t/m³ is ASSUMED, not measured.
 
@@ -297,7 +297,7 @@ A2: 20,129 in-range cells excluded by the categorical boundary.
 
 B keeps major100 m, semi50 m, minor25 m, azimuth98°, dip0°, minimum4/maximum12 composites. These choices restrict unsupported influence; the lens orientation remains unresolved from these holes alone.
 
-![Estimate](img/thalanga-11-resource-estimate.png)
+![Estimate](../img/thalanga-11-resource-estimate.png)
 
 | Method | Mean Zn (%) |
 |---|---:|
@@ -317,7 +317,7 @@ Leave-one-out: 92 pairs.
 | IDW | 0.97 | 0.75 | 0.24 | 4.62 |
 | NN | 0.89 | 0.73 | -0.12 | 4.84 |
 
-![Cross-validation](img/thalanga-12-resource-crossval.png)
+![Cross-validation](../img/thalanga-12-resource-crossval.png)
 
 Slope is the regression of actual on estimate: below 1 the estimates exaggerate contrast (high grades too high, low grades too low), above 1 they are too smooth. Small mean bias does not establish accurate individual blocks; inspect errors by grade and position before block decisions.
 
@@ -325,7 +325,7 @@ Slope is the regression of actual on estimate: below 1 the estimates exaggerate 
 
 High: 48; medium: 86; low: 87. This is computational screening, not Measured/Indicated/Inferred classification or CP approval.
 
-![Confidence](img/thalanga-12b-resource-confidence.png)
+![Confidence](../img/thalanga-12b-resource-confidence.png)
 
 The table is independently calculated from the OK block CSV. Rounding at0.001 Mt can differ between Python and the app; tests retain the existing rounding tolerance and method.
 
@@ -338,7 +338,7 @@ The table is independently calculated from the OK block CSV. Rounding at0.001 Mt
 | 5 | 2.205 | 11.64 | 256.7 | 1.365 @ 11.43 |
 | 8 | 1.837 | 12.69 | 233.2 | 1.155 @ 12.30 |
 
-![Grade-tonnage](img/thalanga-13-resource-grade-tonnage.png)
+![Grade-tonnage](../img/thalanga-13-resource-grade-tonnage.png)
 
 ## 11. Density and geometry
 

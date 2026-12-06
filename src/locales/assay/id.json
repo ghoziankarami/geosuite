@@ -1395,7 +1395,7 @@
   "cmd.confirmSetBlockSize": "Ubah ukuran blok ke {next} m (dari {current})?\n\nGrid blok dan hasil estimasi yang ada akan dibersihkan.",
   "mcp.toolsReady": "{count} alat GeoSuite siap · 1. Salin perintah/JSON 2. Tempel di Claude 3. Tanya Claude",
   "mcp.copyClaudeCode": "Salin CLI Claude Code",
-  "mcp.copyClaudeJson": "Salin JSON Claude Desktop",
+  "mcp.copyClaudeJson": "Salin JSON Cursor",
   "mcp.openChat": "Buka Obrolan AI",
   "chat.presetsLabel": "Preset penyedia cepat",
   "chat.chipsLabel": "Saran prompt",

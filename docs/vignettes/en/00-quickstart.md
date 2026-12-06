@@ -1,6 +1,6 @@
-# Quickstart: GeoSuite v3.3.0 in 5 minutes
+# Quickstart: GeoSuite v3.3.2 in 5 minutes
 
-This guide is for **GeoSuite v3.3.0**. All calculations run locally in your browser or desktop app without uploading your data to any server.
+This guide is for **GeoSuite v3.3.2**. All calculations run locally in your browser or desktop app without uploading your data to any server.
 
 When you first open GeoSuite, it starts in **Quick Mode** with a built-in synthetic nickel laterite project (CC BY 4.0, from [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). The sample is for practice, not field data.
 

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const hc=s=>s+' stays a human click (PRD §4.2).';
+  const hc=s=>s+' needs a human click in GeoSuite: approvals, reviews, top-cut, repair, delete and file exports are manual on purpose.';
   const FORBIDDEN_REASONS = Object.freeze({
     'solid.approve': hc('Approving a geological solid'),
     'domain.approve': hc('Approving a geological domain or solid'),
@@ -46,6 +46,29 @@
     /\bdelete\b/i,
     /\bexport\b/i
   ];
+
+  // Human-only actions stay rejected above; the remedy tells the assistant
+  // which stage to open so the user only has to click the final button.
+  const HUMAN_STAGES = Object.freeze({
+    topcut: { Assay: { stage: 9, title: 'Top-Cut', button: 'Apply' } },
+    export: {
+      Core: { stage: 13, title: 'Export', button: 'the export button' },
+      Assay: { stage: 13, title: 'Report', button: 'Download Assay QA/QC & EDA PDF' },
+      Resource: { stage: 12, title: 'Handoff Report', button: 'Generate Handoff PDF Report' }
+    }
+  });
+  function humanRemedy(key) {
+    const mod = detectModule();
+    const family = /top-?cut/i.test(key) ? 'topcut' : (/export/i.test(key) ? 'export' : '');
+    const hit = family ? HUMAN_STAGES[family][mod] : null;
+    if (hit) {
+      return `Open the ${hit.title} stage with stage.open {"stage":${hit.stage}}, then tell the user to click ${hit.button} there.`;
+    }
+    if (family === 'topcut') {
+      return 'Top-cut is set in Assay (Top-Cut, stage 9). Tell the user to open Assay, enter the value there and click Apply.';
+    }
+    return 'Open the stage where this button lives (call ui.stages to find it) with stage.open, then tell the user which button to click.';
+  }
 
   function tr(key, vars, fallback) {
     let text = null;
@@ -1851,11 +1874,11 @@
       }
       const key = name.trim();
       if (Object.prototype.hasOwnProperty.call(FORBIDDEN_REASONS, key)) {
-        return fail(FORBIDDEN_REASONS[key], 'Perform this decision directly in the UI.');
+        return fail(FORBIDDEN_REASONS[key], humanRemedy(key));
       }
       if (!Object.prototype.hasOwnProperty.call(REGISTRY, key)) {
         if (FORBIDDEN_PATTERNS.some(rx => rx.test(key))) {
-          return fail(`Command "${key}" is not permitted (PRD §4.2 human-click actions stay manual).`, 'Perform this action directly in the UI.');
+          return fail(`Command "${key}" needs a human click in GeoSuite: approvals, reviews, top-cut, repair, delete and file exports are manual on purpose.`, humanRemedy(key));
         }
         return fail(`Unknown command "${key}".`, 'Call OrebitCommands.list() to see available commands.');
       }

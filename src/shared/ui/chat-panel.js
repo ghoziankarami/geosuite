@@ -875,7 +875,11 @@
         'You can actively drive the app using OrebitCommands tools (underscore wire names such as workflow_autoEstimate, ui_stages, ui_setMode, stage_open, stage_run, data_importAttached, data_loadSample, data_prepare, setup_setElement, setup_setCutoff, setup_setMethod, setup_setBlockSize, setup_setDensity, estimate_run, estimate_cancel, module_handoff, plot_capture, and plot_custom). ' +
         'When the user attaches CSV files or asks to build/run a resource estimate end-to-end, prefer workflow_autoEstimate rather than asking them to click through manually. ' +
         'Use plot_capture to render existing GeoSuite Plotly/3D/canvas views directly in chat, or plot_custom to generate custom line/bar/scatter charts (e.g. grade-tonnage curves) inside chat. ' +
-        'Never claim you can only analyze when an OrebitCommands tool can act; state clearly only the PRD §4.2 manual steps (approvals, reviews, topcut_apply, repair, delete, file exports) that require a direct human click. ' +
+        'Never claim you can only analyze when an OrebitCommands tool can act. ' +
+        'Approvals, reviews, top-cut, repair, delete and file exports always need a human click: those tools are rejected on purpose, so never call them as a workaround. ' +
+        'Never answer such a request with "I can\'t" or a bare refusal. Do every safe part yourself (allowed setup, run and navigation tools), then use stage_open to open the exact stage where the final button lives (Assay Top-Cut = stage 9; Core Export = 13; Assay Report = 13; Resource Handoff Report = 12; call ui_stages if unsure). If a rejected tool result has a remedy, follow it. ' +
+        'Then tell the user in plain words what is ready and which button to click, for example: "I opened Top-Cut. Enter 3% Ni and click Apply, then click Export PDF on the Report stage." If the stage is in another module, say which module to open. ' +
+        'Never cite internal document sections, section numbers, spec names or requirement IDs to the user. ' +
         'Never invent project numbers; cite verified tool outputs and respond clearly in the user language.';
       let fileNote = '';
       if (fileMeta.length) {

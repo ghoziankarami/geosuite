@@ -166,7 +166,7 @@ clone, build, test and contribute here without any other access.
 [Report a bug](https://github.com/ghoziankarami/geosuite/issues/new?template=bug-report.md) ·
 [Report wrong numbers](https://github.com/ghoziankarami/geosuite/issues/new?template=wrong-numbers.md) ·
 [Tester feedback](https://github.com/ghoziankarami/geosuite/issues/new?template=tester-feedback.md) ·
-[Discussions](https://github.com/ghoziankarami/geosuite/discussions) ·
+[Browse issues](https://github.com/ghoziankarami/geosuite/issues) ·
 [Security](SECURITY.md)
 
 ## Limits

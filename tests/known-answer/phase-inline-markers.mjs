@@ -31,8 +31,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
-import { stripComments } from '../../../build/strip-comments.mjs';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -48,6 +47,7 @@ function findRepoRoot(start) {
 }
 
 const REPO_ROOT = findRepoRoot(__dirname);
+const { stripComments } = await import(pathToFileURL(path.join(REPO_ROOT, 'build', 'strip-comments.mjs')).href);
 // orebit-ops keeps the phases under exe-wrapper/; the public GeoSuite tree
 // (ops/opensource/export-public.py) keeps them at phases/.
 const PHASES_DIR = [path.join(REPO_ROOT, 'phases'), path.join(REPO_ROOT, 'exe-wrapper', 'pywebview', 'phases')]

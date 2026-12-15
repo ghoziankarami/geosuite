@@ -292,7 +292,10 @@
   function activateFrame(engine) {
     ENGINES.forEach(function (name) {
       var frame = state.frames[name];
-      if (frame) frame.classList.toggle("active", name === engine);
+      if (frame) {
+        frame.classList.toggle("active", name === engine);
+        if (state.ready[name]) postTo(name, "shell:frameActive", { active: name === engine });
+      }
     });
     renderStageState(engine);
   }

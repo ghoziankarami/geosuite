@@ -964,6 +964,21 @@
       if (profileView === 'mcp') renderMcp();
       else if (profileView === 'menu') render();
     }};
+    window.__orebitSyncMcp = function() {{
+      if (isDesktopRuntime() && _mcpBridge && _mcpBridge.bridgeId) {{
+        mcpCall('status').then(function(d) {{ syncMcpState(d); }}).catch(function() {{}});
+      }}
+    }};
+    window.__orebitStopMcp = function() {{ stopMcpBridge(); }};
+    window.__orebitToggleDesktopAi = function() {{
+      if (!isDesktopRuntime()) return;
+      if (menu.classList.contains('open') && profileView === 'mcp') {{ close(true); return; }}
+      menuOpener = aiBtn;
+      renderMcp();
+      menu.classList.add('open'); backdrop.classList.add('open'); av.setAttribute('aria-expanded', 'true');
+      positionProfileMenu(aiBtn);
+      mcpCall('status').then(function(d) {{ syncMcpState(d); if (profileView === 'mcp') renderMcp(); }}).catch(function() {{}});
+    }};
     if (isDesktopRuntime() && _mcpBridge && _mcpBridge.bridgeId) {{
       mcpCall('status').then(function(d) {{ syncMcpState(d); }}).catch(function() {{}});
     }}
@@ -1000,8 +1015,14 @@
       }});
     }}
     function positionProfileMenu(anchor) {{
-      var r = anchor.getBoundingClientRect();
+      var r = (anchor && anchor.getBoundingClientRect) ? anchor.getBoundingClientRect() : {{ bottom: 0, right: 0, width: 0, height: 0 }};
       var mw = menu.offsetWidth || Math.min(300, innerWidth - 24);
+      if (!r.width && !r.height) {{
+        menu.style.top = '10px';
+        menu.style.right = '12px';
+        menu.style.maxHeight = Math.max(180, innerHeight - 24) + 'px';
+        return;
+      }}
       menu.style.top = Math.min(r.bottom + 6, Math.max(8, innerHeight - 140)) + 'px';
       menu.style.right = Math.max(8, Math.min(innerWidth - r.right, innerWidth - mw - 8)) + 'px';
       menu.style.maxHeight = Math.max(140, innerHeight - r.bottom - 16) + 'px';

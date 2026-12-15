@@ -306,8 +306,17 @@
         cancelRun();
         break;
       case 'shell:toggleAi':
-        if (window.OrebitChat && typeof window.OrebitChat.toggle === 'function') {
+        if ((window.__OREBIT_RT__ || window.__OREBIT_DESKTOP__) && typeof window.__orebitToggleDesktopAi === 'function') {
+          try { window.__orebitToggleDesktopAi(); } catch (e) { console.warn('[orebit shell mcp]', e); }
+        } else if (window.OrebitChat && typeof window.OrebitChat.toggle === 'function') {
           try { window.OrebitChat.toggle(); } catch (e) { console.warn('[orebit shell ai]', e); }
+        }
+        break;
+      case 'shell:frameActive':
+        if (payload && payload.active) {
+          if (typeof window.__orebitSyncMcp === 'function') window.__orebitSyncMcp();
+        } else if (typeof window.__orebitStopMcp === 'function') {
+          window.__orebitStopMcp();
         }
         break;
       default:

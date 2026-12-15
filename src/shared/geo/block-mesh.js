@@ -20,5 +20,5 @@ function _blockMeshTrace(xs, ys, zs, cs, bx, by, bz, colorOpts, surface=false, h
   [[x-hx,y-hy,z-hz],[x+hx,y-hy,z-hz],[x+hx,y+hy,z-hz],[x-hx,y+hy,z-hz],[x-hx,y-hy,z+hz],[x+hx,y-hy,z+hz],[x+hx,y+hy,z+hz],[x-hx,y+hy,z+hz]].forEach(p => { vx.push(p[0]); vy.push(p[1]); vz.push(p[2]); intensity.push(cs[n]);text.push(hoverTexts?.[n]||''); });
   for (let j=0;j<faces.length;j++) {if(!exposed[Math.floor(j/2)])continue;const f=faces[j]; ii.push(o+f[0]); jj.push(o+f[1]); kk.push(o+f[2]); }
  }
- return {type:'mesh3d',x:vx,y:vy,z:vz,i:ii,j:jj,k:kk,intensity,colorscale:colorOpts.colorscale,cmin:colorOpts.cmin,cmax:colorOpts.cmax,showscale:true,flatshading:true,opacity:1,colorbar:colorOpts.colorbar,text,hoverinfo:hoverTexts?'text':'skip',lighting:{ambient:0.65,diffuse:0.75,roughness:0.8,specular:0.05}};
+ return {type:'mesh3d',x:vx,y:vy,z:vz,i:ii,j:jj,k:kk,intensity,colorscale:colorOpts.colorscale,cmin:colorOpts.cmin,cmax:colorOpts.cmax,showscale:true,flatshading:true,opacity:1,colorbar:colorOpts.colorbar,text,hoverinfo:hoverTexts?'text':'skip',lighting:{ambient:0.56,diffuse:0.78,roughness:0.65,specular:0.14},lightposition:{x:120,y:220,z:450}};
 }

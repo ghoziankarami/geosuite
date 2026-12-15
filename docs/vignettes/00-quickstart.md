@@ -1,60 +1,82 @@
-# Mulai cepat: GeoSuite v3.3.2 dalam 5 menit
+# Mulai cepat: GeoSuite v3.4.0 dalam 60 detik
 
-Panduan ini untuk **GeoSuite v3.3.2**. Semua perhitungan berjalan lokal di browser atau aplikasi desktop Anda tanpa mengunggah data ke server.
+Panduan ini untuk **GeoSuite v3.4.0**, rilis Unified Workspace & 3D Studio. Semua perhitungan berjalan lokal di browser atau aplikasi desktop Anda, tidak ada data yang diunggah ke server.
 
-Saat pertama dibuka, GeoSuite langsung siap pakai di **Mode Quick** dengan proyek contoh laterit nikel sintetis (CC BY 4.0, dari [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). Contoh ini dipakai untuk latihan, bukan data lapangan.
+Pintu utama sekarang **`GeoSuite.html`**: satu jendela dengan Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate satu klik, dan 3D Studio lima lapis. Halaman `Core.html`, `Assay.html` dan `Resource.html` tetap ada bila Anda ingin membuka satu tahap saja.
 
-## 1. Jalur cepat: sampel ke estimasi awal (kurang dari 5 menit)
+Saat pertama dibuka, proyek contoh laterit nikel sintetis sudah termuat (CC BY 4.0, dari [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). Data ini untuk latihan, bukan data lapangan.
 
-Mode Quick merangkum alur menjadi 4 langkah: **Tambah data → Periksa → Estimasi → Tinjau**.
+## 1. Jalur cepat: satu klik ke estimasi pertama (sekitar 60 detik)
 
-1. [Buka Orebit Core](https://geosuite.orebit.id/Core.html?mode=quick).
-2. Di layar awal, klik **Estimasi dengan contoh** untuk langsung memakai contoh laterit nikel bawaan yang sudah lulus cek kualitas.
-3. GeoSuite memproses komposit 1 m secara otomatis lalu membuka layar **Tinjau pengaturan** di Orebit Resource. Periksa 6 parameter inti: sumber data, unsur (`ni_pct`), satuan (`%`), densitas, panjang komposit, dan cut-off.
-4. Klik **Estimasi dengan pengaturan ini**. Dalam beberapa detik Anda mendapat ringkasan tonase, kadar rata-rata, logam terkandung, tabel grade-tonnage, verdict cross-validation, serta tombol **Ekspor PDF** dan **Simpan proyek (.orebit)**.
+1. [Buka GeoSuite](https://geosuite.orebit.id/GeoSuite.html), atau jalankan aplikasi desktop.
+2. Klik **Quick Estimate** di Project Dashboard. Di ponsel tombolnya bernama **Quick**.
+3. GeoSuite menjalankan 12 langkah utama Core → Assay → Resource berurutan: komposit 1 m, validasi, variogram, block model, estimasi, cross-validation. Bilah progres kecil menampilkan `Quick Estimate · Langkah X/12 · [tahap]` dengan tombol **Stop Quick**; tanpa tab baru dan tanpa layar putih penuh.
+4. Project Dashboard terisi dengan tonase, kadar rata-rata, logam terkandung, tabel grade-tonnage, verdict cross-validation, serta tombol **Ekspor PDF** dan **Simpan proyek (.orebit)**.
 
-Hasil dari Mode Quick adalah **estimasi skrining awal**, bukan pelaporan Sumber Daya Mineral (JORC/KCMI/NI 43-101).
+Quick Estimate memakai default yang wajar dan tetap sama setiap kali. Hasilnya untuk melihat awal, bukan pernyataan Sumber Daya.
 
-## 2. Coba 4 paket latihan dari orebit-datasets (1 klik)
+## 2. Lihat proyek dalam 3D (offline, tanpa plugin)
 
-Di Core, buka **Impor** lalu pilih salah satu paket latihan CC BY 4.0 di bagian **Dataset latihan (orebit-datasets)**:
+Buka **3D Studio** dari sidebar. Satu penampil dengan lima lapis, masing-masing bisa dimatikan dan diurutkan ulang:
 
-- **Laterit Nikel (Ni/Co):** 350 lubang, horison limonit dan saprolit (`02-nikel-laterit`).
-- **Emas Epitermal (Au/Ag):** urat emas dengan kadar dalam `g/t` (`01-emas-epitermal`).
-- **Timah Placer (Sn kg/m3):** endapan aluvial berbasis volume (`03-timah-placer`).
+1. **Lubang bor**: jejak bor, disc collar, tutup akhir lubang, dan bar assay.
+2. **Topografi dan permukaan kontak** dari Core.
+3. **Solid domain 3D** dari Core.
+4. **Block model** dari Resource, diwarnai menurut kadar, varians, atau kelas.
+5. **Variogram dan ellipsoid pencarian**, dengan pemeriksaan neighbourhood pada blok yang dipilih.
+
+Lapis 1 sampai 3 langsung tampil setelah impor Core, bahkan sebelum ada estimasi. Lapis 4 menampilkan "Belum diestimasi" sampai Anda menjalankan Quick Estimate atau Resource. Eksagerasi vertikal 1x sampai 5x tidak meregangkan disc collar atau ellipsoid. Three.js ikut di dalam aplikasi, jadi studio tetap jalan tanpa internet.
+
+Menu lama **14 Tampilan Blok 3D** di pohon Resource membuka panel yang sama dengan block model sebagai fokus.
+
+## 3. Coba dataset latihan publik (sekitar satu menit masing-masing)
+
+Dari **Impor**, pilih paket latihan CC BY 4.0 di bagian **Dataset latihan (orebit-datasets)**:
+
+- **Laterit Nikel (Ni/Co):** 350 lubang pada horison limonit dan saprolit (`02-nikel-laterit`).
+- **Emas Epitermal (Au/Ag):** urat emas dengan kadar `g/t` (`01-emas-epitermal`).
+- **Timah Placer (Sn kg/m3):** endapan aluvial berbasis volume, berbeda dari kadar batuan keras dalam `%`. Cocok untuk memeriksa satuan dan densitas (`03-timah-placer`).
 - **Benchmark Known-Answer:** dataset verifikasi analitik dengan jawaban pasti (`known-answer`).
 
-Anda juga bisa mengunduh CSV mentahnya kapan saja dari [github.com/ghoziankarami/orebit-datasets](https://github.com/ghoziankarami/orebit-datasets).
+Thalanga VMS (Zn/Pb/Cu), data bor publik Queensland, tidak ada di daftar tombol itu; datanya dipakai oleh [Tutorial Thalanga VMS](01-thalanga-vms.md) untuk alur lengkap dari kompilasi mentah sampai rekonsiliasi grade-tonnage dengan produksi tambang 1989–1998.
 
-## 3. Data bor Anda sendiri
+CSV mentah selalu tersedia di [github.com/ghoziankarami/orebit-datasets](https://github.com/ghoziankarami/orebit-datasets).
 
-1. Di Core, klik **Impor data Anda** lalu masukkan 4 file CSV (`Collar`, `Survey`, `Assay`, `Geology`/`Litho`).
-2. Kolom seperti `Au (g/t)`, `Cu (%)`, atau kode lab seperti `-0.005` (di bawah batas deteksi) dan `-999` (kosong) dikenali otomatis.
-3. Periksa ringkasan **Validasi**. Bila ada temuan yang menghambat (collar hilang, overlap, atau ID tidak cocok), perbaiki pada sumber CSV Anda lalu muat ulang sebelum lanjut ke estimasi.
-4. Simpan pekerjaan lewat menu **Proyek** di kanan atas sebagai file `.orebit` agar aman di luar penyimpanan browser.
+## 4. Data bor Anda sendiri
 
-## 4. Mode Rinci (Detailed) untuk kontrol penuh
+1. Di Core, klik **Impor data Anda** lalu pilih 4 file CSV (`Collar`, `Survey`, `Assay`, `Geology`/`Litho`).
+2. Kolom seperti `Au (g/t)` atau `Cu (%)` dan kode lab seperti `-0.005` (di bawah batas deteksi) atau `-999` (kosong) dikenali otomatis.
+3. Periksa ringkasan **Validasi**. Bila ada temuan yang menghambat (collar hilang, overlap, atau ID tidak cocok), perbaiki pada sumber CSV lalu muat ulang sebelum lanjut.
+4. Simpan pekerjaan lewat menu **Proyek** sebagai file `.orebit` agar aman di luar penyimpanan browser.
 
-Gunakan tombol **Quick | Rinci** di header kapan saja bila Anda ingin memeriksa atau mengatur tahap detail satu per satu:
+Lanjutkan tahap rinci di pohon yang sama: Desurvey, Gabung, Domain, statistik dan komposit Assay, Variografi, Block Model, Estimasi, dan laporan PDF.
 
-- **Core:** tabel mentah, Strip Log, Penampang, Desurvey, Gabung, dan **Domain 3D** (kontak permukaan atau cincin penampang, ekspor DXF/OBJ). Lihat [panduan Domain → Assay → Resource](https://geosuite.orebit.id/docs/#/ref/domain-workflow).
-- **Assay:** statistik unsur, deteksi & penerapan **Top-Cut**, **Statistik Domain**, QA/QC, dan panjang **Komposit** khusus.
-- **Resource:** eksperimen & fitting **Variogram** (termasuk arah 3D), ukuran sel **Block Model**, estimasi **IDW + OK + NN**, **Cross-Val**, **Swath**, **Penampil 3D**, dan **Laporan Handoff**.
+## 5. Skala dataset di browser
 
-## 5. Asisten AI opsional (gratis 1 klik atau lokal Ollama)
+- Rangkaian tes mengimpor dan mengomposit **150.000 baris dari 5.000 lubang**, membangun grid block model, dan membatalkan estimasi yang sedang berjalan di browser desktop biasa. Estimasi yang selesai pada skala itu tidak termasuk dalam tes; itu skala yang teruji, bukan batas keras.
+- Semua data berada di memori browser, jadi proyek yang sangat besar melambat saat dibuka dan diestimasi ulang sebelum benar-benar gagal. Untuk dataset sangat besar, pakai aplikasi desktop.
+- Variogram Map, directional scan, dan sensitivity otomatis mengambil subsampel pada komposit besar dan menyebutkannya di baris status, sehingga impor besar tidak membekukan tab.
+
+## 6. Asisten AI opsional (gratis 1 klik atau lokal Ollama)
 
 Asisten AI **mati secara default** dan tidak pernah mengirim permintaan jaringan saat aplikasi dibuka. Bila ingin memakainya:
 
-- **Gratis 1 klik (OpenRouter):** klik **Asisten AI** di header lalu klik **Hubungkan AI Gratis (OpenRouter)**. Daftar akun gratis, klik sekali, dan kunci aktif otomatis di memori browser dengan model gratis tanpa perlu menyalin API key manual.
+- **Gratis 1 klik (OpenRouter):** klik **Asisten AI** di header lalu **Hubungkan AI Gratis (OpenRouter)**, dengan kunci hanya di memori.
 - **Lokal atau API sendiri:** pilih preset **Ollama**, **LM Studio**, atau **OpenAI** di panel yang sama.
-- Sebelum pesan pertama dikirim, GeoSuite selalu meminta persetujuan eksplisit dan hanya mengizinkan satu host tujuan (tanpa mengirim baris CSV mentah kecuali Anda mencentang opsi per pesan).
+- Sebelum pesan pertama, GeoSuite meminta persetujuan eksplisit, hanya mengizinkan satu host tujuan, dan tidak mengirim baris CSV mentah kecuali Anda mencentang opsi per pesan.
 
-## 6. Aplikasi Desktop dan pemakaian offline
+## 7. Aplikasi Desktop dan pemakaian offline
 
-- **Web / PWA:** buka `Core`, `Assay`, dan `Resource` sekali saat online, lalu pilih **Install app** di Chrome/Edge atau **File → Add to Dock** di Safari macOS 14+.
-- **Desktop (1 aplikasi tunggal):** unduh `Orebit-GeoSuite.exe` (Windows) atau `Orebit-GeoSuite-macos.dmg` (macOS) beserta daftar checksum `SHA256SUMS.txt` dari [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
+- **Web / PWA:** buka GeoSuite sekali saat online, lalu pilih **Install app** di Chrome/Edge atau **File → Add to Dock** di Safari macOS 14+. Jalan offline setelah shell dan modulnya dibuka sekali.
+- **Desktop (1 aplikasi tunggal):** unduh `Orebit-GeoSuite.exe` (Windows) atau `Orebit-GeoSuite-macos.dmg` (macOS) beserta `SHA256SUMS.txt` dari [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
+
+## 8. Angka ini apa, dan apa bukan
+
+- Keluaran GeoSuite adalah **estimasi skrining**. Ini **bukan Sumber Daya Mineral atau Cadangan Mineral** menurut KCMI, JORC (2012), atau NI 43-101.
+- GeoSuite tidak menyediakan **Competent Person** atau Qualified Person. Sumber Daya atau Cadangan yang dilaporkan memerlukan Competent Person yang bertanggung jawab meninjau geologi, QA/QC, densitas, metalurgi, ekonomi, dan status hukum, lalu menandatangani pernyataan publiknya.
+- Solid domain adalah interpretasi, dan densitas pada contoh adalah asumsi. Periksa keduanya terhadap log dan penampang sebelum memakai tonase apa pun.
 
 ## Langkah selanjutnya
 
-- **Studi kasus produksi nyata (lanjutan):** baca [Tutorial Thalanga VMS](01-thalanga-vms.md) yang memandu dataset publik Queensland dari kompilasi mentah sampai rekonsiliasi grade-tonnage terhadap produksi tambang 1989–1998.
 - **Referensi lengkap:** buka [Manual GeoSuite](https://geosuite.orebit.id/docs/) untuk rincian setiap layar, parameter, dan verifikasi numerik.
+- **English:** [Quickstart](en/00-quickstart.md).

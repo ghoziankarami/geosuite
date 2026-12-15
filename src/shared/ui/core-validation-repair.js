@@ -113,7 +113,9 @@
     }
     if(!items.length&&!missing.size&&checks.some(c=>c.severity==='fail'))items.push({id:'missing-input',code:'missing-input',table:'collar',severity:'fail',records:[]});
     const result=[...missing.values(),...items];result.forEach(issue=>{issue.sourceRevision=revision;issue.operationGates={continue:issue.severity!=='fail'};});
-    return result.sort((a,b)=>(a.severity==='fail'?0:1)-(b.severity==='fail'?0:1));
+    const sorted=result.sort((a,b)=>(a.severity==='fail'?0:1)-(b.severity==='fail'?0:1));
+    if(window.OrebitDiagnostics)for(const issue of sorted)issue.diagnosticCode=window.OrebitDiagnostics.diagnosticCodeFor(issue);
+    return sorted;
   }
   function issueTitle(issue){
     if(issue.code==='missing-table'&&Array.isArray(issue.holes)){const title=tr('group.missing-table').replace('{table}',window.__t('core.table.'+issue.table));return issue.hole_id?title+' · '+String(issue.hole_id):title;}
@@ -135,6 +137,35 @@
       automaticChanges:(STATE.CHANGE_LOG||[]).filter(item=>item.automatic).length};
   }
   function reason(issue){return tr('reason.'+issue.code).replace('{table}',window.__t('core.table.'+issue.table)).replace('{hole}',String(issue.hole_id||''));}
+  // WP-95: counts-only export. Raw rows, IDs, coordinates, grades and file
+  // paths never reach the text; the catalog whitelists every emitted code.
+  function showDiagnosticFallback(text){
+    document.getElementById('coreDiagnosticFallback')?.remove();
+    const host=document.getElementById('btnCopyDiagnosticSummary')?.parentElement||document.body;
+    const area=el('textarea',undefined,'core-diagnostic-fallback');
+    area.id='coreDiagnosticFallback';area.readOnly=true;area.value=text;
+    area.rows=Math.min(20,text.split('\n').length+1);area.style.width='100%';area.style.boxSizing='border-box';
+    area.setAttribute('aria-label',tr('diagnosticCopy'));
+    host.append(area);area.focus({preventScroll:true});area.select();
+  }
+  async function copyDiagnosticSummary(){
+    const profile=Object.freeze({version:window.OREBIT_VERSION,module:'Core',stage:'07-validation',
+      rowCounts:{collar:STATE.collar.length,survey:STATE.survey.length,assay:STATE.assay.length,geology:STATE.geology.length},
+      delimiter:window._coreDelimiterOverride||window._userDelim||'auto',decimal:window._coreDetectedDecimal||'.'});
+    const text=window.OrebitDiagnostics?.formatDiagnosticSummary?.(profile,findings(),document.documentElement.lang==='id'?'id':'en');
+    if(!text){toast(tr('diagnosticFailed'),'bad');return;}
+    try{
+      let copied=false;
+      if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);copied=true;}
+      else{
+        const area=el('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';
+        document.body.append(area);area.select();copied=document.execCommand('copy');area.remove();
+      }
+      if(!copied)throw new Error('clipboard unavailable');
+      document.getElementById('coreDiagnosticFallback')?.remove();
+      toast(tr('diagnosticCopied'),'good');
+    }catch(e){toast(tr('diagnosticFailed'),'bad');showDiagnosticFallback(text);}
+  }
   function currentContext(){
     if(!context||!sameSource(context.source)||(context.groupId&&context.groupRevision!==sourceRevision()))return null;
     return context;
@@ -302,6 +333,13 @@
       }
       results.append(section);
     }
+    const summaryTools=el('section',undefined,'core-diagnostic-tools');
+    summaryTools.append(el('h3',tr('diagnosticCopy')));
+    const copySummary=button(tr('diagnosticCopy'),copyDiagnosticSummary);
+    copySummary.id='btnCopyDiagnosticSummary';
+    copySummary.dataset.actionRole='inspect';
+    summaryTools.append(copySummary);
+    results.append(summaryTools);
     host.hidden=!items.length&&!undo;
     if(!host.hidden){host.append(el('h3',tr('title')),el('p',tr('scope')));
       if(candidate()){

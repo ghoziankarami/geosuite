@@ -4,11 +4,12 @@
   "short_name": "GeoSuite",
   "description": "Drillhole data to a first resource estimate — offline, on your laptop. Orebit Core, Assay and Resource.",
   "lang": "en",
-  "start_url": "./Core.html?source=app",
+  "start_url": "./GeoSuite.html?source=app",
   "scope": "./",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#ffffff",
-  "theme_color": "#0d9488",
+  "theme_color": "#08665a",
   "categories": ["education", "productivity", "utilities"],
   "icons": [
     { "src": "./pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -16,6 +17,7 @@
     { "src": "./pwa/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "GeoSuite Unified", "short_name": "GeoSuite", "description": "Unified Core, Assay and Resource workspace", "url": "./GeoSuite.html?source=app", "icons": [{ "src": "./pwa/icon-192.png", "sizes": "192x192" }] },
     { "name": "Orebit Core", "short_name": "Core", "description": "Import, validate and desurvey drillhole data", "url": "./Core.html?source=app", "icons": [{ "src": "./pwa/icon-192.png", "sizes": "192x192" }] },
     { "name": "Orebit Assay", "short_name": "Assay", "description": "Statistics, top-cut, domaining, compositing, variography", "url": "./Assay.html?source=app", "icons": [{ "src": "./pwa/icon-192.png", "sizes": "192x192" }] },
     { "name": "Orebit Resource", "short_name": "Resource", "description": "Block model, kriging, grade–tonnage, report", "url": "./Resource.html?source=app", "icons": [{ "src": "./pwa/icon-192.png", "sizes": "192x192" }] }

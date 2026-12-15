@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#08665a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GeoSuite">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="pwa/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
+<title>Orebit GeoSuite — Unified Workspace</title>
+<style>/* @orebit-inline: ui/shell/shell.css */</style>
+</head>
+<body>
+<div class="shell" id="shell">
+  <header class="hdr">
+    <div class="hdr-left">
+      <button type="button" class="icon-btn" id="btnSidebar" aria-label="Toggle project tree" aria-expanded="true" title="Toggle project tree">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="var(--accent)" stroke-width="2" fill="var(--accent-soft)"/>
+          <polyline points="3,7 12,12 21,7" stroke="var(--accent)" stroke-width="1.8"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="var(--accent)" stroke-width="1.8"/>
+        </svg>
+        <span class="brand-text">Orebit GeoSuite</span>
+        <span class="brand-badge">UNIFIED</span>
+      </div>
+      <div class="chip" id="datasetChip">
+        <span class="chip-dot"></span>
+        <span id="datasetChipText">Workspace · Ready</span>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" id="btnLangEn" aria-pressed="true">EN</button>
+        <button type="button" id="btnLangId" aria-pressed="false">ID</button>
+      </div>
+      <button type="button" class="icon-btn" id="btnTheme" aria-label="Toggle dark theme" title="Toggle Light / Dark">◐</button>
+      <button type="button" class="btn-sm" id="btnAiChat" aria-label="Open AI Chat" title="AI Chat">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="hdr-ai-label">AI</span>
+      </button>
+      <button type="button" class="btn-sm" id="btnHelp" aria-expanded="false" aria-controls="helpPopover">
+        <span aria-hidden="true">?</span><span class="hdr-help-label" data-i18n="help">Help</span>
+      </button>
+      <button type="button" class="btn-sm" id="btnProfile" aria-expanded="false" aria-controls="profilePopover" aria-label="Profile & Project">
+        <span class="prof-pill" id="profileBadge" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+        <span class="hdr-prof-label" id="profileLabel">Project</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <div class="backdrop" id="backdrop"></div>
+
+    <aside class="sidebar" id="sidebar" aria-label="Project Workflow Tree">
+      <div class="sidebar-top">
+        <button type="button" class="btn-primary quick-cta" id="btnQuickRun" title="Run the 12 primary steps in order">
+          <span id="qrIcon" aria-hidden="true">▶</span>
+          <span id="qrLabel">Quick Estimate</span>
+        </button>
+        <button type="button" class="overview-btn" id="btnOverview" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span id="overviewBtnLabel">Project Dashboard</span>
+        </button>
+        <button type="button" class="overview-btn studio-btn" id="navStudio3d" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/></svg>
+          <span id="navStudio3dLabel">3D Studio</span>
+          <span class="studio-layer-badge" id="layerCountBadge">5 layers</span>
+        </button>
+        <div class="filter-wrap">
+          <span class="filter-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </span>
+          <input type="text" class="filter-input" id="treeFilter" placeholder="Filter 39 tools… (swath, export)" aria-label="Filter workflow tools">
+          <button type="button" class="filter-clear" id="btnClearFilter" aria-label="Clear filter">×</button>
+        </div>
+      </div>
+
+      <nav class="tree-scroll" id="treeNav" aria-label="GeoSuite Steps"></nav>
+
+      <div class="sidebar-foot">
+        <span id="footLegend">✓ Ready · ↻ Stale · ⚠ Input</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="quick-banner" id="quickBanner" role="status" aria-live="polite" data-quick-mode="idle">
+        <div class="qb-info">
+          <div class="qb-title" id="qbTitle"></div>
+          <div class="qb-sub" id="qbSub"></div>
+          <div class="qb-track"><div class="qb-fill" id="qbFill"></div></div>
+        </div>
+        <div class="qb-actions" id="qbActions"></div>
+      </div>
+
+      <div class="engine-stage" id="engineStage">
+        <div class="stage-placeholder" id="stagePlaceholder">
+          <div>
+            <strong id="stageTitle">Unified workspace</strong>
+            <span id="stageBody">Select a step in the project tree to open its engine tab.</span>
+          </div>
+        </div>
+        <section class="overview-panel" id="overviewPanel" hidden aria-label="Project Summary Dashboard"></section>
+        <section class="studio3d-panel" id="studio3dPanel" hidden aria-label="3D Block Studio"></section>
+      </div>
+
+      <footer class="bottom-bar">
+        <button type="button" id="btnBack" disabled>← Back</button>
+        <button type="button" class="btn-primary" id="btnMobileQuick" aria-label="Run Quick Estimate">
+          <span aria-hidden="true">▶</span><span>Quick</span>
+        </button>
+        <div class="bb-center" id="bbStatus">Ready</div>
+        <button type="button" class="btn-primary" id="btnNext">Continue →</button>
+      </footer>
+      <button type="button" class="btn-sm fs-exit-btn" id="btnExitFullscreen" hidden>✕ Exit Fullscreen (Esc)</button>
+    </main>
+  </div>
+
+  <div class="popover menu-pop" id="helpPopover" role="menu" aria-label="Help & Documentation"></div>
+  <div class="popover menu-pop" id="profilePopover" role="menu" aria-label="Profile & Project"></div>
+</div>
+<script>/* @orebit-inline: ui/shell/shell.js */</script>
+<script>/* @orebit-inline: ui/shell/quick-runner.js */</script>
+<script>/* @orebit-inline: ui/shell/viewer3d.js */</script>
+<script>if (!window.__OREBIT_RT__ && "serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("./service-worker.js").catch(function () {}); }); }</script>
+</body>
+</html>

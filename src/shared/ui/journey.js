@@ -167,6 +167,51 @@
     switcher.setAttribute('aria-description', switcher.title);
     if (focusedMode) switcher.querySelector('[data-journey-mode="'+focusedMode+'"]').focus({preventScroll:true});
   }
+  function renderModuleSwitch() {
+    var brand = document.querySelector('header.orebit-header .brand');
+    if (!brand) return;
+    var nav = document.getElementById('orebitModuleSwitch');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.id = 'orebitModuleSwitch';
+      nav.className = 'orebit-module-switch';
+    }
+    nav.setAttribute('aria-label', tr('journey.label'));
+    var titleBlock = brand.querySelector('.title-block');
+    if (nav.parentElement !== brand) {
+      if (titleBlock) titleBlock.after(nav);
+      else brand.append(nav);
+    }
+    var focusedMod = nav.contains(document.activeElement) && document.activeElement.dataset.moduleTarget;
+    var singleWindow = !(window.__OREBIT_RT__ && !window.__OREBIT_RT__.single);
+    nav.replaceChildren();
+    ['Core', 'Assay', 'Resource'].forEach(function (mod) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'orebit-module-btn';
+      btn.dataset.moduleTarget = mod;
+      btn.textContent = mod;
+      if (mod === here) {
+        btn.classList.add('is-current');
+        btn.setAttribute('aria-current', 'page');
+      } else if (singleWindow) {
+        var ready = remoteReady(mod);
+        btn.title = tr(ready ? 'journey.otherModule' : 'journey.stageUnavailable').replace('{module}', mod);
+        if (!ready) btn.setAttribute('aria-disabled', 'true');
+        btn.addEventListener('click', function () {
+          if (!remoteReady(mod)) { explainUnavailable(); return; }
+          Promise.resolve(openRemoteStage(mod, mod === 'Core' ? 2 : 3)).then(function (ok) {
+            if (!ok && typeof toast === 'function') toast(tr('journey.stageFailed'), 'warn');
+          }).catch(function (error) { console.warn('[module switch handoff]', error); if (typeof toast === 'function') toast(tr('journey.stageFailed'), 'warn'); });
+        });
+      } else {
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = tr('journey.otherModule').replace('{module}', mod);
+      }
+      nav.append(btn);
+    });
+    if (focusedMod) nav.querySelector('[data-module-target="'+focusedMod+'"]')?.focus({preventScroll:true});
+  }
   function syncMore(o){if(here==='Core'){var s=document.getElementById('coreQuickMoreStats'),b=document.getElementById('coreQuickMoreBtn');s&&(s.hidden=!o);b&&b.setAttribute('aria-expanded',String(!!o));}}
   function renderOrientation(panelHost, sidebarHost, bar) {
     var oldPanel = document.getElementById('orebitOrientPanel');
@@ -262,12 +307,19 @@
       var r = document.getElementById('orebitOrientReopen');
       if (r) r.focus();
     });
-    box.replaceChildren(ey, h2, strip, p, nextP, closeBtn);
+    var head = document.createElement('div');
+    head.className = 'orebit-orient-head';
+    var titleWrap = document.createElement('div');
+    titleWrap.className = 'orebit-orient-title';
+    titleWrap.append(ey, h2);
+    head.append(titleWrap, closeBtn);
+    box.replaceChildren(head, strip, p, nextP);
     place(box);
     return box;
   }
   function render() {
     renderMode();
+    renderModuleSwitch();
     if (mode === 'detailed') syncMore(true);
     // The strip lives at the top of the active stage panel: panels already sit in the
     // content column on desktop and in the single column on a phone.

@@ -36,7 +36,7 @@
       ttEl.id='orebitQuickLoadingTitle';et.id='orebitQuickLoadingElapsed';et.className='orebit-compute-elapsed';et.textContent='0.0s';
       c.type='button';c.id='orebitQuickLoadingCancel';c.className='btn secondary';c.textContent=id?'Batalkan':'Cancel';c.onclick=clear;
       stepsUl.id='orebitQuickLoadingSteps';stepsUl.className='result-summary-steps';
-      hd.append(sp,ttEl,et,c);el.append(hd,stepsUl);document.body.appendChild(el);loadStart=performance.now();
+      hd.append(sp,ttEl,et,c);var sub=document.createElement('p');sub.id='orebitQuickLoadingSub';sub.style.cssText='margin:6px 0 4px;font-size:12px;color:var(--fg-mute,#526078)';sub.textContent=id?'Mode Cepat · Core → Assay → Resource — berpindah modul otomatis, mohon jangan tutup tab ini.':'Quick Mode · Core → Assay → Resource — switching modules automatically, please keep this tab open.';el.append(hd,sub,stepsUl);document.body.appendChild(el);loadStart=performance.now();
       loadTimer=setInterval(()=>{var t=g('orebitQuickLoadingElapsed');t&&(t.textContent=((performance.now()-loadStart)/1000).toFixed(1)+'s');},100);
     }
     var tt=g('orebitQuickLoadingTitle'),ul=g('orebitQuickLoadingSteps');tt&&(tt.textContent=L[idx]+'…');

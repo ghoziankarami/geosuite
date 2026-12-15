@@ -111,7 +111,7 @@ def main():
                                   const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
                                   const controls=[...panel.querySelectorAll('input:not([type=hidden]),select,textarea,button')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('.workflow-step-links'));
                                   return {overflow:document.documentElement.scrollWidth-innerWidth,view:box(view),bar:box(bar),outside:controls.filter(e=>{const r=e.getBoundingClientRect();return r.left< -1||r.right>innerWidth+1}).map(e=>e.id||e.textContent.trim())};}""")
-                                if task=='book' and theme=='light':
+                                if task=='book' and theme=='light' and page.locator('#tab14 .workflow-step-links').is_visible():
                                     links=page.locator('#tab14 .workflow-step-links button');links.first.focus()
                                     for index in range(links.count()):
                                         if index:page.keyboard.press('Tab')

@@ -153,6 +153,14 @@ export function stripWholeLineComments(js) {
   return { text: out, removed: ranges.length };
 }
 
+// The public-docs/licence gate reads a script through this name and requires
+// that any `/*! ... */` OSS banner come out untouched. `/*!` (and `//!`, SPDX,
+// copyright, @preserve) are already in `removable`'s keep list; this entry point
+// makes that contract explicit and testable instead of implied.
+export function stripComments(js) {
+  return stripWholeLineComments(js).text;
+}
+
 const SAFE_NO_SPACE = new Set([
   "{", "}", "(", ")", "[", "]", ",", ";", ":", "?",
   "===", "!==", "==", "!=", "<=", ">=", "=>", "&&", "||", "??", "=",

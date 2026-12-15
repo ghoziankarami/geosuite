@@ -308,6 +308,9 @@ def main():
             check('Core bundle preserves manual unit even when its header says percent',carry.evaluate('()=>elementMeta("au_pct").unit==="ppb"&&DATA.rows[0][colIdx("au_pct")]===.0001'))
             # Actual optional Core compositing/export also preserves assigned units.
             nav(core,13)
+            drawer=core.locator('#tab13 details.workflow-related-drawer')
+            if drawer.count() and not drawer.evaluate('e=>e.open'):
+                drawer.locator(':scope > summary').click()
             core.locator('#tab13 [data-related-stage="12"]').click()
             core.locator('#compLen').fill('10')
             for cb in core.locator('.comp-grade-cb').all():

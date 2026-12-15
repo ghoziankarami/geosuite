@@ -24,6 +24,7 @@ REQUIRED = [
     "vendor/jspdf.umd.min.js",
     "vendor/html2canvas.min.js",
     "vendor/jszip.min.js",
+    "vendor/three.min.js",
 ]
 
 

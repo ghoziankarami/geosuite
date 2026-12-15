@@ -2185,7 +2185,12 @@ def main():
             ],
         }
 
-    url = f"http://127.0.0.1:{port}/index.html"
+    start_page = (
+        "GeoSuite.html"
+        if os.path.isfile(os.path.join(base_dir, "GeoSuite.html"))
+        else "index.html"
+    )
+    url = f"http://127.0.0.1:{port}/{start_page}"
 
     # WebView2 on Windows — auto-install if missing so the native window works.
     # WebView2 on Windows — auto-install if missing so the native window works.

@@ -159,6 +159,9 @@ def resource_view(page):
     page.wait_for_function('()=>document.getElementById("tab10").classList.contains("active")', timeout=60000)
     page.locator("#tab10 .workflow-stage-bar-next").click()
     page.wait_for_function('()=>document.getElementById("tab12").classList.contains("active")')
+    drawer = page.locator("#tab12 details.workflow-related-drawer")
+    if drawer.count() and not drawer.evaluate("e=>e.open"):
+        drawer.locator(":scope > summary").click()
     page.locator("#tab12 [data-related-stage='11']").click()
     page.wait_for_selector("#d3PlotExportPngBtn")
     page.locator("#d3Scale").select_option("linear")
@@ -266,6 +269,9 @@ def main():
                     check(page.evaluate("()=>({rev:window.__resourceResultSnapshot?.revision??null,gtRev:window._gtCurveSnapshot?.resultRevision??null,raw:JSON.stringify(DATA.rows)})") == gt_before, "GT native PNG export retains exact accepted snapshot revision and raw rows")
                     page.locator("#tab10 .workflow-stage-bar-next").click()
                     page.wait_for_function("()=>document.getElementById('tab12').classList.contains('active')")
+                    drawer = page.locator("#tab12 details.workflow-related-drawer")
+                    if drawer.count() and not drawer.evaluate("e=>e.open"):
+                        drawer.locator(":scope > summary").click()
                     page.locator("#tab12 [data-related-stage='11']").click()
                     page.wait_for_function("()=>d3Plot.data?.some(t=>t.type==='mesh3d')&&blockSectionPlot._fullLayout")
                     before = page.evaluate(SNAPSHOT, "blockSectionPlot")

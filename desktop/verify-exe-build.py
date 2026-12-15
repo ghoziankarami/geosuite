@@ -116,6 +116,7 @@ def verify(exe_path: Path, expected_version: str) -> dict:
         "vendor/jszip.min.js",
         "vendor/jspdf.umd.min.js",
         "vendor/html2canvas.min.js",
+        "vendor/three.min.js",
     ]
     missing_vendor = [v for v in required_vendor if v not in exe_files]
     result["checks"]["vendor_bundled"] = {

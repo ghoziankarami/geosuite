@@ -13,6 +13,10 @@ you do not need to write code.
   version and the steps.
 - **A file that will not import:** attach it (or its first 20 lines, anonymised). Every
   such file becomes a test case.
+- **Faster triage:** in Core Validation (stage 07) click
+  **Copy Diagnostic Summary** and paste it into the issue. It carries the app version,
+  module, row counts, parser settings and diagnostic codes only. It never includes
+  coordinates, grades, hole IDs or file paths, so it is safe to paste as-is.
 
 ## How public contributions reach releases
 
@@ -63,4 +67,18 @@ See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 Use the identity of the person responsible for reviewing and submitting the
 change. Do not add development-tool authors, assistant signatures, or automatic
 tool co-author trailers. Preserve credit for human contributors and licensed
-third-party work. Pull requests check newly introduced commit metadata.
+third-party work.
+
+Every pull request runs **Contribution checks → Check new commit authorship**. It
+walks the commits the pull request adds and fails if any commit:
+
+- has an author name that is only a tool name (`Claude`, `ChatGPT`, `Codex`,
+  `GitHub Copilot`, `Gemini`), or a vendor `noreply` e-mail address from that
+  tool; or
+- carries a `Co-authored-by:` or `Signed-off-by:` line crediting one of those tools.
+
+A human must be accountable for the commit. If a tool wrote part of the patch, say so
+in the pull request text, not in the commit trailers. Rewriting the metadata is enough:
+`git commit --amend --reset-author` for the last commit, or an interactive rebase with
+`--reset-author` for older ones. The check only looks at commits introduced by the pull
+request; history before the base is not touched.

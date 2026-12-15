@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Orebit GeoSuite documentation; task-based guides, parameter reference and troubleshooting for drillhole preparation, exploratory analysis and mineral resource estimation. Offline-capable single file.">
-<title>Orebit GeoSuite Docs · v3.3.2</title>
+<title>Orebit GeoSuite Docs · v3.4.0</title>
 <link rel="canonical" href="https://geosuite.orebit.id/docs/">
-<meta name="theme-color" content="#0d9488">
+<meta name="theme-color" content="#f9faf6">
 <!-- version-sync-guard consumer: keep this meta as the single version anchor for this page -->
-<meta name="docs-version" content="v3.3.2">
+<meta name="docs-version" content="v3.4.0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Orebit">
 <meta property="og:url" content="https://geosuite.orebit.id/docs/">
@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://geosuite.orebit.id/images/geosuite/og-share.png">
 
 <!-- Industry design system (shared with orebit.id / geosuite.orebit.id landing pages) -->
-<link rel="stylesheet" href="../_shared/industry.css">
+<link rel="stylesheet" href="../_shared/industry.css?v=20261214-field">
 
 <style>
 :root{
@@ -40,7 +40,7 @@
   --nav:color-mix(in srgb, var(--color-bg) 88%, transparent);
   --shadow:var(--shadow-sm);
   --good:#16a34a; --warn:#d97706; --bad:#dc2626; --verify:#7c3aed;
-  --sidebar-w:274px; --topbar-h:61px;
+  --sidebar-w:274px; --topbar-h:64px;
 }
 *{box-sizing:border-box;}
 html{scroll-behavior:smooth; scroll-padding-top:calc(var(--topbar-h) + 16px);}
@@ -81,6 +81,7 @@ kbd{background:var(--bg-2); border:1px solid var(--border); border-bottom-width:
 .iconbtn:hover{border-color:var(--teal); color:var(--teal);}
 .iconbtn[aria-pressed="true"]{background:var(--teal); color:#fff; border-color:var(--teal);}
 .menubtn{display:none;}
+.docs-mbar{display:none;border-bottom:1px solid var(--border);background:var(--bg);padding:8px 14px;}
 
 /* ============================ layout ============================ */
 .shell{display:flex; align-items:flex-start; max-width:1440px; margin:0 auto;}
@@ -234,7 +235,13 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
 .foot-bot{max-width:1440px; margin:22px auto 0; padding:15px 24px 0; border-top:1px solid var(--border); color:var(--muted); font-size:12px;}
 
 /* ============================ responsive ============================ */
+@media (max-width:1080px){
+  :root{--topbar-h:56px;}
+  .ver-pill,.searchbtn .k{display:none;}
+  .ob-controls .searchbtn{flex:1 1 100%;max-width:none;min-width:0;justify-content:flex-start;}
+}
 @media (max-width:1000px){
+  .docs-mbar{display:flex;align-items:center;gap:8px;}
   .menubtn{display:inline-flex;}
   .sidebar{
     position:fixed; left:0; top:var(--topbar-h); z-index:55; background:var(--bg);
@@ -243,16 +250,10 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
   .sidebar.open{transform:translateX(0);}
   .main{padding:24px 20px 70px;}
 }
-@media (max-width:900px){
-  .ver-pill,.searchbtn .k{display:none;}
-}
 @media (max-width:620px){
-  .searchbtn{flex:0 1 34px; min-width:34px; padding-inline:8px;}
   .main h1{font-size:25px;} .lede{font-size:15.5px;}
-  .searchbtn span.lbl,.searchbtn .k{display:none;}
   .pager{flex-direction:column;} .pager a{max-width:100%;}
 }
-@media (max-width:760px){:root{--topbar-h:98px;}}
 @media print{
   .ob-top,.sidebar,.sdim,.pager{display:none!important;}
   .main{max-width:100%; padding:0;}
@@ -262,30 +263,64 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
 <style>
 /* Orebit shared chrome: brand lockup, header, footer.
    Source of truth: sites/_shared/chrome/. sync.py inlines this file into every page;
-   never edit an inlined copy. Colours follow whichever token set the page defines. */
-.ob-header,.ob-footer{--ob-bg:var(--color-bg,var(--bg,#f2f2f3));--ob-ink:var(--color-text,var(--text,var(--ink,#1d1f20)));--ob-line:var(--color-divider,var(--line,#cfd0d1));--ob-accent:var(--color-accent-ink,var(--accent,var(--color-accent,#5980a6)));--ob-muted:color-mix(in srgb,var(--ob-ink) 64%,transparent);font-family:Barlow,var(--font-body,system-ui),sans-serif;color:var(--ob-ink)}
+   never edit an inlined copy. Palette & typography match orebit.id + Orebit Explain. */
+.ob-header,.ob-footer{--ob-bg:var(--color-bg,var(--bg,#f9faf6));--ob-ink:var(--color-text,var(--text,var(--ink,#102f37)));--ob-line:var(--color-divider,var(--line,#d2dfda));--ob-accent:var(--color-accent-ink,var(--accent-ink,var(--accent,var(--color-accent,#076459))));--ob-cta-bg:#12675e;--ob-muted:color-mix(in srgb,var(--ob-ink) 64%,transparent);font-family:Barlow,var(--font-body,system-ui),-apple-system,sans-serif;color:var(--ob-ink);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#157a6e}
 .ob-wrap{width:min(1180px,100% - 40px);margin-inline:auto}
-.ob-brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:inherit;line-height:1}
-.ob-brand img{width:30px;height:30px;object-fit:contain;flex:none}
-.ob-wordmark{font-weight:700;font-size:21px;letter-spacing:-.01em;text-transform:none}
-.ob-product{font-weight:500;font-size:15px;color:var(--ob-muted);padding-left:10px;border-left:1px solid var(--ob-line)}
-.ob-top{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--ob-bg) 90%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--ob-line)}
-.ob-bar{max-width:1240px;margin-inline:auto;height:60px;padding:0 clamp(12px,3vw,24px);display:flex;align-items:center;gap:clamp(8px,2vw,22px)}
-.ob-top .ob-brand{white-space:nowrap;color:var(--ob-ink)}
-.ob-top a,.ob-top button{min-width:0;min-height:0;box-sizing:border-box}
-.ob-nav{display:flex;align-self:stretch;align-items:center;gap:clamp(14px,2vw,24px);margin-left:clamp(4px,2vw,20px);margin-right:auto}
-.ob-nav a,.ob-cta{text-decoration:none;font-weight:500;font-size:15px;white-space:nowrap}
-.ob-nav a{flex:none}
-.ob-nav a{display:inline-flex;align-items:center;min-height:40px;color:var(--ob-ink);border-bottom:2px solid transparent}
+.ob-brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:var(--ob-ink)!important;line-height:1;white-space:nowrap;flex:none}
+.ob-brand img{width:28px;height:28px;object-fit:contain;flex:none;display:block;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.ob-wordmark{font:700 20px/1 Barlow,system-ui,-apple-system,sans-serif;letter-spacing:-.02em;text-transform:none;color:var(--ob-ink)}
+.ob-product{font:600 14.5px/1 Barlow,system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none;color:var(--ob-accent);padding-left:9px;border-left:1px solid var(--ob-line)}
+.ob-top{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--ob-bg) 94%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--ob-line);box-shadow:0 1px 0 color-mix(in srgb,var(--ob-ink) 4%,transparent),0 6px 20px -14px rgba(11,34,41,.16)}
+.ob-bar{position:relative;max-width:1240px;margin-inline:auto;height:64px;padding:0 clamp(14px,3vw,24px);display:flex;align-items:center;flex-wrap:nowrap;gap:clamp(10px,1.8vw,20px)}
+.ob-top a,.ob-top button,.ob-top label{min-width:0;min-height:0;box-sizing:border-box}
+.ob-toggle{position:absolute;opacity:0;pointer-events:none;width:0;height:0;margin:0}
+.ob-burger{display:none}
+.ob-drawer{display:contents}
+.ob-nav{display:flex;align-self:stretch;align-items:center;gap:clamp(12px,1.8vw,22px);margin-left:clamp(4px,1.5vw,18px);margin-right:auto}
+.ob-nav a{flex:none;display:inline-flex;align-items:center;min-height:40px;text-decoration:none;font:600 15px/1 Barlow,system-ui,-apple-system,sans-serif;white-space:nowrap;color:var(--ob-ink);border-bottom:2px solid transparent;transition:color .15s,background-color .15s,border-color .15s}
 .ob-nav a:hover,.ob-nav a[aria-current]{color:var(--ob-accent);border-bottom-color:currentColor}
-.ob-controls{display:flex;align-items:center;gap:8px}
-.ob-controls button,.ob-controls>a{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;min-width:36px;padding:0 10px;background:none;border:1px solid var(--ob-line);border-radius:0;color:var(--ob-ink);font:600 12px/1 Barlow,var(--font-body,system-ui),sans-serif;letter-spacing:.04em;text-decoration:none;cursor:pointer}
-.ob-controls button:hover,.ob-controls>a:hover{border-color:var(--ob-accent);color:var(--ob-accent)}
-.ob-cta{display:inline-flex;align-items:center;height:36px;padding:0 16px;background:var(--color-accent,#5980a6);color:#fff!important;font-weight:600}
-.ob-cta:hover{filter:brightness(1.1)}
+.ob-controls{display:flex;align-items:center;gap:6px;flex:none}
+.ob-controls:empty{display:none}
+.ob-controls button,.ob-controls>a{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;min-width:36px;padding:0 10px;background:color-mix(in srgb,var(--ob-ink) 4%,transparent);border:1px solid var(--ob-line);border-radius:8px;color:var(--ob-ink);font:700 12.5px/1 Barlow,system-ui,-apple-system,sans-serif;letter-spacing:.02em;text-decoration:none;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
+.ob-controls button:hover,.ob-controls>a:hover{border-color:var(--ob-accent);color:var(--ob-accent);background:color-mix(in srgb,var(--ob-accent) 10%,transparent)}
+.ob-cta{display:inline-flex;align-items:center;justify-content:center;flex:none;height:38px;padding:0 16px;border-radius:8px;background:var(--ob-cta-bg);color:#fff!important;font:700 14.5px/1 Barlow,system-ui,-apple-system,sans-serif;letter-spacing:.005em;text-decoration:none;white-space:nowrap;box-shadow:0 1px 2px rgba(11,34,41,.16);transition:filter .15s}
+.ob-cta:hover{filter:brightness(1.09)}
 .ob-top a:hover{text-decoration:none}
 .ob-top a:focus-visible,.ob-top button:focus-visible{outline:3px solid var(--ob-accent);outline-offset:2px}
-@media(max-width:1080px){.ob-bar{height:auto;flex-wrap:wrap;column-gap:8px;row-gap:0}.ob-bar::before{content:"";order:8;flex-basis:100%;border-top:1px solid var(--ob-line)}.ob-bar>.ob-brand,.ob-bar>.ob-controls{height:56px}.ob-bar>.ob-brand{margin-right:auto}.ob-nav{order:9;flex:1;height:40px;margin:0;overflow-x:auto}.ob-cta{order:10;height:30px;padding:0 12px;font-size:13px}}
+@media(max-width:1080px){
+  .ob-bar{height:56px;padding:0 14px;gap:8px}
+  .ob-bar>.ob-brand{margin-right:auto}
+  .ob-brand{gap:7px}
+  .ob-brand img{width:25px;height:25px}
+  .ob-wordmark{font-size:18.5px}
+  .ob-product{font-size:13.5px;padding-left:7px}
+  .ob-cta{height:34px;padding:0 12px;font-size:13px}
+  .ob-burger{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border-radius:8px;border:1px solid var(--ob-line);background:color-mix(in srgb,var(--ob-ink) 4%,transparent);color:var(--ob-ink);cursor:pointer;user-select:none;transition:border-color .15s,color .15s,background-color .15s}
+  .ob-burger:hover{border-color:var(--ob-accent);color:var(--ob-accent)}
+  .ob-burger .ob-ico-close{display:none}
+  .ob-toggle:checked~.ob-burger{border-color:var(--ob-accent);color:var(--ob-accent);background:color-mix(in srgb,var(--ob-accent) 12%,transparent)}
+  .ob-toggle:checked~.ob-burger .ob-ico-open{display:none}
+  .ob-toggle:checked~.ob-burger .ob-ico-close{display:block}
+  .ob-toggle:focus-visible~.ob-burger{outline:3px solid var(--ob-accent);outline-offset:2px}
+  .ob-drawer{display:none;position:absolute;top:100%;left:0;right:0;z-index:59;background:var(--ob-bg);border-bottom:1px solid var(--ob-line);box-shadow:0 16px 36px -12px rgba(11,34,41,.25);padding:12px 14px 16px;flex-direction:column;gap:12px}
+  .ob-toggle:checked~.ob-drawer{display:flex}
+  .ob-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;align-self:auto}
+  .ob-nav a{min-height:42px;padding:0 12px;font-size:15px;font-weight:600;border-radius:8px;border:1px solid color-mix(in srgb,var(--ob-line) 75%,transparent);background:color-mix(in srgb,var(--ob-ink) 3%,transparent)}
+  .ob-nav a:last-child:nth-child(odd){grid-column:1/-1}
+  .ob-nav a:hover,.ob-nav a[aria-current]{background:color-mix(in srgb,var(--ob-accent) 13%,transparent);border-color:color-mix(in srgb,var(--ob-accent) 36%,transparent);color:var(--ob-accent);font-weight:700}
+  .ob-controls{padding-top:10px;border-top:1px solid var(--ob-line);justify-content:flex-start;flex-wrap:wrap;gap:8px}
+  .ob-controls button,.ob-controls>a{height:38px;min-width:42px;padding:0 12px;font-size:13px}
+}
+@media(max-width:360px){
+  .ob-bar{padding:0 10px;gap:6px}
+  .ob-brand{gap:6px}
+  .ob-brand img{width:23px;height:23px}
+  .ob-wordmark{font-size:17.5px}
+  .ob-product{display:none}
+  .ob-cta{height:32px;padding:0 10px;font-size:12.5px}
+  .ob-burger{width:34px;height:34px}
+}
 [data-ob-l]{display:none}
 html:not([lang|=id]) [data-ob-l=en],html[lang|=id] [data-ob-l=id]{display:inline}
 .ob-footer{border-top:1px solid var(--ob-line);padding:56px 0 28px;font-size:14px;background:var(--ob-bg)}
@@ -293,28 +328,27 @@ html:not([lang|=id]) [data-ob-l=en],html[lang|=id] [data-ob-l=id]{display:inline
 .ob-footer a:hover{color:var(--ob-accent)}
 .ob-footer-grid{display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:40px}
 .ob-footer-brand p{margin:14px 0 0;color:var(--ob-muted);max-width:300px;line-height:1.6}
-.ob-support{display:inline-flex;align-items:center;gap:8px;margin-top:20px;padding:10px 16px;border:1px solid var(--ob-accent);color:var(--ob-accent)!important;font-weight:600}
+.ob-support{display:inline-flex;align-items:center;gap:8px;margin-top:20px;padding:10px 16px;border-radius:8px;border:1px solid var(--ob-accent);color:var(--ob-accent)!important;font-weight:700;transition:background-color .15s,color .15s}
 .ob-support:hover{background:var(--ob-accent);color:var(--ob-bg)!important}
 .ob-footer-brand .ob-note{margin-top:8px;font-size:12px}
-.ob-col p{margin:0 0 12px;font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ob-muted)}
+.ob-col p{margin:0 0 12px;font:700 11.5px/1.4 Barlow,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--ob-muted)}
 .ob-col a{display:block;padding:5px 0}
 .ob-footer-bottom{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-top:44px;padding-top:20px;border-top:1px solid var(--ob-line);color:var(--ob-muted);font-size:12px}
 .ob-social{display:flex;gap:8px}
-.ob-social a{display:inline-flex;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid var(--ob-line)}
-.ob-social a:hover{border-color:var(--ob-accent)}
+.ob-social a{display:inline-flex;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid var(--ob-line);border-radius:8px}
+.ob-social a:hover{border-color:var(--ob-accent);color:var(--ob-accent)}
 .ob-social svg{width:17px;height:17px}
 .ob-footer a:focus-visible{outline:3px solid var(--ob-accent);outline-offset:3px}
 @media(max-width:820px){.ob-footer-grid{grid-template-columns:1fr 1fr}.ob-footer-brand{grid-column:1/-1}}
-@media(max-width:600px){.ob-top .ob-cta{display:none}.ob-nav{flex-wrap:wrap;justify-content:space-between;gap:0 10px;height:auto;overflow:visible}.ob-nav a{font-size:13.5px}}
-@media(max-width:420px){.ob-product{display:none}}
-/* One type scale for landing and learning pages: add class="ob-type" to <body>. */
+/* One type scale matching orebit.id landing (home.css): add class="ob-type" to <body>. */
 body.ob-type{font-family:Barlow,system-ui,sans-serif;font-size:16px;line-height:1.6}
-body.ob-type :is(h1,h2,h3){font-family:"Barlow Condensed",system-ui,sans-serif;font-weight:600;line-height:1.12;letter-spacing:.005em;text-transform:none}
+body.ob-type :is(h1,h2,h3){font-family:Barlow,system-ui,sans-serif;font-weight:700;line-height:1.08;letter-spacing:-.035em;text-transform:none}
 body.ob-type :is(h1,h2){text-transform:none;text-wrap:balance}
-body.ob-type h1{font-size:clamp(34px,4.4vw,54px)}
-body.ob-type h2{font-size:clamp(26px,2.8vw,34px)}
-body.ob-type h3{font-size:22px;text-transform:none}
-body.ob-type .ob-lead{font-size:clamp(16px,1.4vw,18px);line-height:1.55}
+body.ob-type h1{font-size:clamp(38px,4.25vw,60px);line-height:1.03;letter-spacing:-.048em}
+body.ob-type h2{font-size:clamp(30px,3.2vw,44px)}
+body.ob-type h3{font-size:clamp(23px,2.1vw,29px);line-height:1.12;letter-spacing:-.03em;text-transform:none}
+body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
+@media(max-width:740px){body.ob-type h1{font-size:clamp(30px,9vw,50px)}}
 </style>
 <!-- /ob:chrome-css -->
 </head>
@@ -322,21 +356,20 @@ body.ob-type .ob-lead{font-size:clamp(16px,1.4vw,18px);line-height:1.55}
 
 <!-- ob:header -->
 <header class="ob-header ob-top"><div class="ob-bar">
-<!-- ob:slot-lead -->
-  <button class="iconbtn menubtn" id="menuBtn" aria-label="Menu" aria-expanded="false">☰</button>
-<!-- /ob:slot-lead -->
-<a class="ob-brand" href="/" aria-label="Orebit GeoSuite"><img src="/assets/orebit-logo-new.png" width="30" height="30" alt=""><span class="ob-wordmark">Orebit</span><span class="ob-product">GeoSuite</span></a>
+<input type="checkbox" id="ob-nav-toggle" class="ob-toggle" aria-label="Toggle navigation menu">
+<!-- ob:slot-lead --><!-- /ob:slot-lead -->
+<a class="ob-brand" href="/" aria-label="Orebit GeoSuite"><img src="/assets/orebit-logo-new.png" width="28" height="28" alt=""><span class="ob-wordmark">Orebit</span><span class="ob-product">GeoSuite</span></a>
+<div class="ob-drawer">
 <nav class="ob-nav" aria-label="Orebit">
 <a href="https://atlas.orebit.id/">GeoAtlas</a>
 <a href="https://geosuite.orebit.id/">GeoSuite</a>
 <a href="https://pitopt.orebit.id/">PitOpt</a>
+<a href="https://orebit.id/explain/">Explain</a>
 <a href="https://orebit.id/mcp.html">MCP</a>
-<a href="/tutorials/">Tutorial</a>
-<a href="/docs/" aria-current="page">Docs</a>
-<a href="https://blog.orebit.id/">Blog</a>
+<a href="/docs/" aria-current="page"><span data-ob-l="en">Docs</span><span data-ob-l="id">Panduan</span></a>
 </nav>
 <div class="ob-controls"><!-- ob:slot-controls -->
-  <span class="ver-pill" id="verPill">v3.3.2</span>
+  <span class="ver-pill" id="verPill">v3.4.0</span>
   <button class="searchbtn" id="searchBtn">
     <span aria-hidden="true">⌕</span>
     <span class="lbl l-en">Search the docs…</span>
@@ -346,10 +379,15 @@ body.ob-type .ob-lead{font-size:clamp(16px,1.4vw,18px);line-height:1.55}
   <button class="iconbtn" id="langBtn" title="Bahasa / Language">EN</button>
   <button class="iconbtn" id="themeBtn" aria-label="Theme">◐</button>
 <!-- /ob:slot-controls --></div>
-<a class="ob-cta" href="/Core.html"><span data-ob-l="en">Open GeoSuite</span><span data-ob-l="id">Buka GeoSuite</span></a>
+</div>
+<a class="ob-cta" href="/GeoSuite.html"><span data-ob-l="en">Open GeoSuite</span><span data-ob-l="id">Buka GeoSuite</span></a>
+<label for="ob-nav-toggle" class="ob-burger" aria-label="Menu" title="Menu"><svg class="ob-ico-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg><svg class="ob-ico-close" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></label>
 </div></header>
 <!-- /ob:header -->
 
+<div class="docs-mbar">
+  <button class="iconbtn menubtn" id="menuBtn" aria-label="Contents" aria-expanded="false">☰ <span class="l-en">Contents</span><span class="l-id">Daftar isi</span></button>
+</div>
 <div class="shell">
   <nav class="sidebar" id="sidebar" aria-label="Documentation navigation"></nav>
   <main class="main" id="main"></main>
@@ -396,7 +434,7 @@ body.ob-type .ob-lead{font-size:clamp(16px,1.4vw,18px);line-height:1.55}
   </div>
   <div class="foot-bot">
     © Orebit.id 2026 · <span class="l-en">GPL-3.0 · Source available</span><span class="l-id">GPL-3.0 · Kode sumber tersedia</span> ·
-    <span style="color:var(--teal); font-weight:600;">v3.3.2</span>
+    <span style="color:var(--teal); font-weight:600;">v3.4.0</span>
   </div>
 </footer>
 
@@ -423,7 +461,7 @@ body.ob-type .ob-lead{font-size:clamp(16px,1.4vw,18px);line-height:1.55}
    A cell/label written as a plain string is language-neutral
    (parameter names, units, numbers) and is rendered as-is.
 ================================================================== */
-var VERSION = 'v3.3.2';
+var VERSION = 'v3.4.0';
 
 var DOCS = [
 /* ================================================================
@@ -554,8 +592,8 @@ var DOCS = [
 
       {t:'h', en:'Practice datasets & real-mine case study', id:'Dataset latihan & studi kasus tambang nyata'},
       {t:'p',
-        en:'For a fast 5-minute start, load any of the four CC BY 4.0 synthetic packs in Core Import (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, or <code>known-answer</code>) from <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>. When you are ready for an advanced production benchmark, work through the <a href="https://geosuite.orebit.id/tutorials/">bilingual quickstart and Thalanga VMS case study</a>, where every figure is checked against 1989-1998 Queensland mine production.',
-        id:'Untuk mulai cepat dalam 5 menit, muat salah satu dari empat paket sintetis CC BY 4.0 langsung di menu Impor Core (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, atau <code>known-answer</code>) dari <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>. Bila siap mendalami studi kasus produksi lanjutan, ikuti <a href="https://geosuite.orebit.id/tutorials/">tutorial quickstart dan studi kasus Thalanga VMS</a> yang mencocokkan seluruh angka dengan produksi tambang Queensland 1989-1998.'},
+        en:'For a fast 5-minute start, load any of the four CC BY 4.0 synthetic packs in Core Import (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, or <code>known-answer</code>) from <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, or follow the <a href="https://geosuite.orebit.id/tutorials/">bilingual 5-minute quickstart</a>. Public verification benchmarks, including the Thalanga VMS case study, live at <a href="https://orebit.id/verification.html">orebit.id/verification</a>.',
+        id:'Untuk mulai cepat dalam 5 menit, muat salah satu dari empat paket sintetis CC BY 4.0 langsung di menu Impor Core (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, atau <code>known-answer</code>) dari <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, atau ikuti <a href="https://geosuite.orebit.id/tutorials/">panduan cepat 5 menit bilingual</a>. Benchmark verifikasi publik, termasuk studi kasus VMS Thalanga, tersedia di <a href="https://orebit.id/verification.html">orebit.id/verification</a>.'},
 
       {t:'h', en:'Where to go next', id:'Selanjutnya ke mana'},
       {t:'cards', items:[
@@ -607,8 +645,8 @@ var DOCS = [
         id:'Di Desktop Edition Windows dan macOS, Anda bisa mengaktifkan server MCP lokal yang hanya mendengarkan di <code>127.0.0.1</code> dengan token sesi acak, sehingga aplikasi lokal seperti Claude Desktop atau Cursor dapat memeriksa proyek aktif tanpa membuka akses ke jaringan luar.'},
       {t:'h', en:'Spot a bug or have feedback?', id:'Menemukan bug atau punya masukan?'},
       {t:'p',
-        en:'Tell the author directly (no account needed, zero drillhole data uploaded) via <a href="https://orebit.id/?feedback=1&amp;from=geosuite-docs&amp;v=3.3.2#feedback">the 30-second feedback form at orebit.id</a>.',
-        id:'Sampaikan langsung ke pembuatnya (tanpa akun, tanpa unggah data bor) lewat <a href="https://orebit.id/?feedback=1&amp;from=geosuite-docs&amp;v=3.3.2#feedback">form masukan 30 detik di orebit.id</a>.'}
+        en:'Tell the author directly (no account needed, zero drillhole data uploaded) via <a href="https://orebit.id/?feedback=1&amp;from=geosuite-docs&amp;v=3.4.0#feedback">the 30-second feedback form at orebit.id</a>.',
+        id:'Sampaikan langsung ke pembuatnya (tanpa akun, tanpa unggah data bor) lewat <a href="https://orebit.id/?feedback=1&amp;from=geosuite-docs&amp;v=3.4.0#feedback">form masukan 30 detik di orebit.id</a>.'}
     ]
   },
 
@@ -2801,10 +2839,35 @@ var DOCS = [
   var LANG = 'en';
 
   /* ---------- language + theme persistence ---------- */
-  try { LANG = localStorage.getItem('orebit-docs-lang') || 'en'; } catch(e){}
   try {
-    var th = localStorage.getItem('orebit-docs-theme');
+    var qp = new URLSearchParams(location.search).get('lang');
+    if (qp === 'id' || qp === 'en') {
+      LANG = qp;
+      localStorage.setItem('orebit-lang', qp);
+      localStorage.setItem('orebit-docs-lang', qp);
+    } else {
+      var saved = localStorage.getItem('orebit-docs-lang') || localStorage.getItem('orebit-lang');
+      if (saved === 'id' || saved === 'en') {
+        LANG = saved;
+      } else {
+        var ref = '';
+        try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch(e){}
+        var utm = new URLSearchParams(location.search).get('utm_source') || '';
+        var isIg = /(^|\.)instagram\.com$/i.test(ref) || /Instagram/i.test(navigator.userAgent || '') || /^(instagram|ig)$/i.test(utm);
+        var navId = /^id(-|$)/i.test(navigator.language || '');
+        var onOrebit = /(^|\.)orebit\.id$/i.test(location.hostname || '');
+        var idTz = false;
+        if (onOrebit) {
+          try { idTz = /^Asia\/(Jakarta|Pontianak|Makassar|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch(e){}
+        }
+        if (isIg || navId || idTz) LANG = 'id';
+      }
+    }
+  } catch(e){}
+  try {
+    var th = localStorage.getItem('orebit-theme') || localStorage.getItem('orebit-docs-theme');
     if (th) root.setAttribute('data-theme', th);
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) root.setAttribute('data-theme', 'dark');
   } catch(e){}
   root.setAttribute('data-doclang', LANG);
   root.setAttribute('lang', LANG);
@@ -3067,7 +3130,7 @@ var DOCS = [
   function paintLang(){ langBtn.textContent = (LANG === 'en' ? 'EN' : 'ID'); }
   langBtn.addEventListener('click', function(){
     LANG = (LANG === 'en' ? 'id' : 'en');
-    try { localStorage.setItem('orebit-docs-lang', LANG); } catch(e){}
+    try { localStorage.setItem('orebit-docs-lang', LANG); localStorage.setItem('orebit-lang', LANG); } catch(e){}
     root.setAttribute('data-doclang', LANG);
     root.setAttribute('lang', LANG);
     paintLang(); buildIndex(); go();
@@ -3076,7 +3139,7 @@ var DOCS = [
   document.getElementById('themeBtn').addEventListener('click', function(){
     var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
-    try { localStorage.setItem('orebit-docs-theme', next); } catch(e){}
+    try { localStorage.setItem('orebit-docs-theme', next); localStorage.setItem('orebit-theme', next); } catch(e){}
   });
 
   var sidebar = document.getElementById('sidebar');

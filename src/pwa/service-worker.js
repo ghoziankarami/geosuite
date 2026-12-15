@@ -18,10 +18,11 @@
 // Bump CACHE_VERSION only to force every client to re-download the shell.
 
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
-const CACHE_VERSION = 'geosuite-app-v5:' + SCOPE_PATH;
+const CACHE_VERSION = 'geosuite-app-v6:' + SCOPE_PATH;
 const inScope = url => url.pathname.startsWith(SCOPE_PATH);
 const shellURL = rel => new URL(rel, self.registration.scope).href;
 const APP_SHELL = [
+  './GeoSuite.html',
   './Core.html',
   './Assay.html',
   './Resource.html',
@@ -29,6 +30,7 @@ const APP_SHELL = [
   './vendor/jspdf.umd.min.js',
   './vendor/html2canvas.min.js',
   './vendor/jszip.min.js',
+  './vendor/three.min.js',
   './manifest.webmanifest',
   './pwa/icon-192.png',
   './pwa/icon-512.png',
@@ -61,7 +63,7 @@ self.addEventListener('activate', event => {
 });
 
 function isModulePage(url) {
-  return /\/(Core|Assay|Resource)\.html$/.test(url.pathname);
+  return /\/(GeoSuite|Core|Assay|Resource)\.html$/.test(url.pathname);
 }
 
 function isStaticAsset(url) {
@@ -76,7 +78,12 @@ async function cacheable(request, res) {
   const url=new URL(typeof request==='string'?request:request.url);
   if(res.url && new URL(res.url).origin!==url.origin)return false;
   const type=(res.headers.get('content-type')||'').toLowerCase();
-  if(isModulePage(url))return type.includes('text/html') && /window\.OREBIT_BUILD_ID=/.test((await res.clone().text()).slice(0,6000));
+  if(isModulePage(url)){
+    // The unified shell carries the postMessage protocol, not an engine build id.
+    if(url.pathname.endsWith('/GeoSuite.html'))
+      return type.includes('text/html') && (await res.clone().text()).includes('orebit-shell-v1');
+    return type.includes('text/html') && /window\.OREBIT_BUILD_ID=/.test((await res.clone().text()).slice(0,6000));
+  }
   if(url.pathname.endsWith('.webmanifest')){
     if(type.includes('text/html'))return false;
     try{

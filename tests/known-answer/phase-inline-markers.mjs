@@ -31,7 +31,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +47,7 @@ function findRepoRoot(start) {
 }
 
 const REPO_ROOT = findRepoRoot(__dirname);
+const { stripComments } = await import(pathToFileURL(path.join(REPO_ROOT, 'build', 'strip-comments.mjs')).href);
 // orebit-ops keeps the phases under exe-wrapper/; the public GeoSuite tree
 // (ops/opensource/export-public.py) keeps them at phases/.
 const PHASES_DIR = [path.join(REPO_ROOT, 'phases'), path.join(REPO_ROOT, 'exe-wrapper', 'pywebview', 'phases')]
@@ -145,6 +146,25 @@ for (const [phase, required] of Object.entries(BASELINE)) {
       fail++;
       console.log(`  ✗ ${phase}.html: marker "${r}" points at a file that does not exist (${mod})`);
     }
+  }
+}
+
+// License / copyright banners are the one comment the build may never drop.
+// The banner text deliberately avoids every KEEP keyword, so only the `/*!`
+// prefix can save it; block and line notes next to it must still go.
+// 2026-12-11 WP-96: the guard was implicit (KEEP regex); this pins it.
+{
+  const source = '/*! vendor-lib v1.2.3 */\n/* internal note */\n// internal note\nconst x = 1;';
+  const out = stripComments(source);
+  const keepBanner = out.includes('/*! vendor-lib v1.2.3 */');
+  const dropNotes = !out.includes('internal note');
+  if (!keepBanner || !dropNotes) {
+    fail++;
+    console.log(`  ✗ strip-comments.mjs: /*! banner guard -- banner kept: ${keepBanner}, notes dropped: ${dropNotes}`);
+    console.log(`      got: ${JSON.stringify(out)}`);
+  } else {
+    pass++;
+    console.log('  ✓ strip-comments.mjs: /*! banner survives without KEEP keywords, notes removed');
   }
 }
 

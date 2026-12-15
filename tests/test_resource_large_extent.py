@@ -169,8 +169,10 @@ def main():
                 page.wait_for_function("()=>Number(document.querySelector('#varMaxH').value)===2250", timeout=60000)
                 check(not page.audit_errors and page.evaluate('DATA.rows.length') == N,
                       'Custom variogram calculates automatic distance for the full uploaded population without changing it')
-                page.locator('#variogramAdvanced > summary').click()
-                page.locator('#variogramMapTool > summary').click()
+                if not page.locator('#variogramAdvanced').evaluate('(e)=>e.open'):
+                    page.locator('#variogramAdvanced > summary').click()
+                if not page.locator('#variogramMapTool').evaluate('(e)=>e.open'):
+                    page.locator('#variogramMapTool > summary').click()
                 page.locator('#vmapMaxH').fill('')
                 page.locator('button[onclick="computeVariogramMap()"]:visible').click()
                 page.wait_for_function('()=>variogramState.variogramMap!==null', timeout=60000)

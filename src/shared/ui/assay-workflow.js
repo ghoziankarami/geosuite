@@ -298,14 +298,14 @@
     const title=node('h3',text('estimation.title')),explanation=node('p',text('estimation.explanation'));
     host.replaceChildren(title,explanation);
     const context=await estimationContext();if(!host.isConnected)return;
-    if(!context?.geologicalRevision){host.append(node('p',text('estimation.blockedGeology'),'hint warn'));return;}
+    if(!context?.geologicalRevision){host.append(node('p',text('estimation.blockedGeology'),'hint'));return;}
     if(!context.membershipRevision){host.append(node('p',text('estimation.blockedMembership'),'hint warn'));return;}
     const currentStatus=await estimationSpecReadiness();
     if(estimationSpec){host.append(button(text('estimation.edaInspect'),async()=>{try{await inspectReviewedEDA();}catch(error){toast(error.message||'ESTIMATION_SPEC_NOT_CURRENT','warn');}},true,'inspect'));host.append(node('p',text('estimation.approved',{status:currentStatus.status,elements:estimationSpec.elements.length,parents:estimationSpec.sourceObservationIds.length}),'hint '+(currentStatus.status==='approved'?'good':'warn')));
       const undoReason=node('input');undoReason.type='text';undoReason.maxLength=500;undoReason.placeholder=text('estimation.undoReason');undoReason.setAttribute('aria-label',text('estimation.undoReason'));
       const undo=button(text('estimation.undo'),async()=>{try{await undoEstimationSpec(undoReason.value);renderEstimationReview(host);}catch(error){toast(error.message||'ESTIMATION_SPEC_UNDO_FAILED','warn');}},true,'custom');undo.disabled=!undoReason.value.trim();undoReason.addEventListener('input',()=>{undo.disabled=!undoReason.value.trim();});host.append(undoReason,undo);
     }
-    const codebook=context.geologicalDomainIds||[];if(!codebook.length){host.append(node('p',text('estimation.blockedGeology'),'hint warn'));return;}
+    const codebook=context.geologicalDomainIds||[];if(!codebook.length){host.append(node('p',text('estimation.blockedGeology'),'hint'));return;}
     if(pendingDomainChange)host.append(node('p',text('scopeChanged',{removed:pendingDomainChange.removed.join(', ')||'—',added:pendingDomainChange.added.join(', ')||'—'}),'hint warn'));
     const applied=!!estimationSpec&&currentStatus.status==='approved',form=applied?node('details',null,'workflow-estimation-change'):host;
     if(applied){form.append(node('summary',text('estimation.change')));host.append(form);}
@@ -416,9 +416,10 @@
     OrebitScreeningWorkflow.stageBar();
     if(n===1){const loaded=!!data()?.rows?.length,first=!loaded?2:lastMainStage>1?lastMainStage:3;OrebitScreeningWorkflow.dashboard(panel,insight(1),text('purpose1'),first,loaded&&lastMainStage>1);return;}
     if(card)card.remove();card=node('section',null,'assay-workflow-card');card.setAttribute('aria-label',text('guide'));
-    const step=MAIN.indexOf(n),stage=window.OrebitJourney?.stageOf(n),guided=step>=0||!!stage;card.classList.toggle('workflow-optional',!guided);card.append(node('p',guided?'ASSAY · '+text('step',{n:stage||step+1,total:stage?7:MAIN.length}):text('optional'),'workflow-eyebrow'));
+    const step=MAIN.indexOf(n),guided=step>=0;card.classList.toggle('workflow-optional',!guided);card.append(node('p',guided?'ASSAY · '+text('step',{n:step+1,total:MAIN.length}):text('optional'),'workflow-eyebrow'));
     const p=node('p',text('purpose'+n),'workflow-purpose'),sh=OrebitScreeningWorkflow.screenHelp?.('assay',n);
     card.append(node('h2',label(n)),p);
+    if(n===11&&typeof OrebitScreeningWorkflow.domainLoop==='function')card.append(OrebitScreeningWorkflow.domainLoop('stats'));
     card.append(OrebitScreeningWorkflow.links(MAIN,n));
     if(sh)card.append(sh);
     if(data()&&[3,7,8,9,10,11,13].includes(n)&&availableElements().length){

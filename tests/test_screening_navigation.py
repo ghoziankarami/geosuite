@@ -66,13 +66,13 @@ try:
             check(resume.inner_text().startswith('Resume '), name+' dashboard offers Resume after leaving a main task')
             resume.click()
             page.wait_for_function(f'() => (typeof currentTab!=="undefined"?currentTab:7)==={resume_stage}')
-            check(page.locator('.panel.active .assay-workflow-card .workflow-step-links').is_visible(), name+' Resume returns to the last task in the active dataset')
-            check(target.locator('.workflow-step-links').is_visible(), name+' stage actions stay at the top')
+            check(page.locator('.panel.active .assay-workflow-card').is_visible() and rail.locator('.tab[aria-current="page"]').is_visible(), name+' Resume returns to the last task in the active dataset')
+            check(page.locator('.panel.active .workflow-step-links').is_hidden(), name+' desktop hides duplicate stage links already shown in the sidebar')
             check(rail.locator('.tab[aria-current="page"]').evaluate('e=>e.classList.contains("active")'), name+' primary action updates the current-page navigation state')
             if name=='Resource':
                 check(page.locator('#tab3 button[data-action-role="next"]:visible').count()==1 and page.locator('#tab3 .workflow-stage-bar-next').is_visible(), 'Setup presents exactly one visible continuation in the shared action bar')
                 page.evaluate('showTab(4)')
-                check(not page.locator('#variogramAdvanced').evaluate('(e)=>e.open'), 'Continuity diagnostics are optional and initially collapsed')
+                check(page.locator('#variogramAdvanced').evaluate('(e)=>e.open') and page.locator('#variogramMapTool').evaluate('(e)=>e.open') and not page.locator('#variogramScanTool').evaluate('(e)=>e.open'), 'Continuity Step 1 opens auto-first Variogram Map while directional scan stays collapsed')
                 check(not page.locator('#variogramSampling').evaluate('(e)=>e.open'), 'Sampling controls do not compete with the main action')
                 page.locator('#variogramSampling>summary').click()
                 page.locator('#varLag').fill('75')
@@ -89,7 +89,8 @@ try:
                 check(page.evaluate('document.activeElement.id')=='varPlot', 'Inspect results focuses the actual fitted chart')
                 check(page.evaluate('JSON.stringify(variogramState.model)')==model_before_inspect, 'Inspect results never changes model parameters')
                 check(page.locator('#varPlot').is_visible(), 'One experimental/fitted chart is immediately visible')
-                page.locator('#variogramAdvanced>summary').click()
+                if not page.locator('#variogramAdvanced').evaluate('(e)=>e.open'):
+                    page.locator('#variogramAdvanced>summary').click()
                 check(page.locator('#varStep1 #variogramMapTool').count()==1 and page.locator('#varStep1 #variogramScanTool').count()==1, 'Map and directional scan live in Continuity Step 1')
                 check(page.locator('#varStep3 #dhPlot').count()==1 and not page.locator('#variogramDownholeTool').evaluate('e=>e.open'), 'Downhole nugget lives collapsed in Step 3')
                 check(page.locator('#varStep4 #nmStruct2Box').count()==1 and page.locator('#varStep4 #variogramModelCustom').count()==1 and not page.locator('#variogramNestedTool').evaluate('e=>e.open'), 'Fit model & nested model live collapsed in Step 4')
@@ -123,7 +124,8 @@ try:
             if name == 'Resource':
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.evaluate("showTab(4)")
-                page.locator('#variogramAdvanced>summary').click()
+                if not page.locator('#variogramAdvanced').evaluate('(e)=>e.open'):
+                    page.locator('#variogramAdvanced>summary').click()
                 page.locator('#variogramScanTool>summary').click()
                 page.locator('#dsStep').fill('10')
                 page.locator('#dsLag').fill('100')

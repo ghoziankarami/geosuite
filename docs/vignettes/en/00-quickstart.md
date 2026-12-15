@@ -1,6 +1,6 @@
 # Quickstart: GeoSuite v3.4.0 in 60 seconds
 
-This guide is for **GeoSuite v3.4.0**, the Unified Workspace & 3D Studio release. Everything runs locally in your browser or desktop app, nothing is uploaded to a server.
+This guide is for **GeoSuite v3.4.0**, the Unified Workspace & 3D Studio release. Estimates run locally. If you use cloud AI, review the context sent to your provider.
 
 The main door is now **`GeoSuite.html`**: one window with a Project Dashboard, a searchable project tree, one-click Quick Estimate, and the 5-layer 3D Studio. The standalone `Core.html`, `Assay.html` and `Resource.html` pages still exist for a single stage at a time.
 
@@ -36,7 +36,8 @@ From **Import**, pick a CC BY 4.0 practice pack under **Practice datasets (orebi
 - **Nickel Laterite (Ni/Co):** 350 holes across limonite and saprolite horizons (`02-nikel-laterit`).
 - **Epithermal Gold (Au/Ag):** gold veins reported in `g/t` (`01-emas-epitermal`).
 - **Tin Placer (Sn kg/m3):** an alluvial, volume-based deposit that behaves differently from a hard-rock grade in `%`. Good for checking units and density (`03-timah-placer`).
-- **Known-Answer Benchmark:** small analytical verification dataset (`known-answer`).
+
+**Known-Answer Benchmark:** small analytical verification dataset (`known-answer`). This check is built into GeoSuite. The public repository has three drillhole packs and two open-pit packs. [Use the open-pit examples](https://github.com/ghoziankarami/orebit-datasets/blob/main/docs/USE_WITH_OREBIT_APPS.md).
 
 Thalanga VMS (Zn/Pb/Cu), public Queensland drillhole data, is not one of those one-click packs; the [Thalanga VMS tutorial](01-thalanga-vms.md) uses its data for the full path from raw compilation to grade-tonnage reconciliation with 1989–1998 mine production.
 
@@ -68,7 +69,7 @@ AI Assistant is **off by default** and makes zero network requests on boot. When
 ## 7. Desktop App and offline use
 
 - **Web / PWA:** open GeoSuite once while online, then choose **Install app** in Chrome/Edge or **File → Add to Dock** in Safari on macOS 14+. Runs offline after the shell and its modules are opened once.
-- **Desktop (1 unified app):** download `Orebit-GeoSuite.exe` (Windows) or `Orebit-GeoSuite-macos.dmg` (macOS) together with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
+- **Desktop (1 unified app):** download `Orebit-GeoSuite.exe` (Windows) or `Orebit-GeoSuite-macos.dmg` (macOS) from [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest). Compare the SHA-256 digest with the one shown beside your file under **Assets**.
 
 ## 8. What the numbers are, and are not
 

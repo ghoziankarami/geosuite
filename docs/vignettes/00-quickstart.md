@@ -1,6 +1,6 @@
 # Mulai cepat: GeoSuite v3.4.0 dalam 60 detik
 
-Panduan ini untuk **GeoSuite v3.4.0**, rilis Unified Workspace & 3D Studio. Semua perhitungan berjalan lokal di browser atau aplikasi desktop Anda, tidak ada data yang diunggah ke server.
+Panduan ini untuk **GeoSuite v3.4.0**, rilis Unified Workspace & 3D Studio. Estimasi berjalan di perangkat Anda. Jika memakai AI cloud, periksa konteks yang dikirim ke penyedia AI.
 
 Pintu utama sekarang **`GeoSuite.html`**: satu jendela dengan Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate satu klik, dan 3D Studio lima lapis. Halaman `Core.html`, `Assay.html` dan `Resource.html` tetap ada bila Anda ingin membuka satu tahap saja.
 
@@ -36,7 +36,8 @@ Dari **Impor**, pilih paket latihan CC BY 4.0 di bagian **Dataset latihan (orebi
 - **Laterit Nikel (Ni/Co):** 350 lubang pada horison limonit dan saprolit (`02-nikel-laterit`).
 - **Emas Epitermal (Au/Ag):** urat emas dengan kadar `g/t` (`01-emas-epitermal`).
 - **Timah Placer (Sn kg/m3):** endapan aluvial berbasis volume, berbeda dari kadar batuan keras dalam `%`. Cocok untuk memeriksa satuan dan densitas (`03-timah-placer`).
-- **Benchmark Known-Answer:** dataset verifikasi analitik dengan jawaban pasti (`known-answer`).
+
+**Benchmark Known-Answer:** dataset verifikasi analitik dengan jawaban pasti (`known-answer`). Benchmark ini tersedia di GeoSuite. Repositori publik berisi tiga paket data bor dan dua paket tambang terbuka. [Coba contoh open pit](https://github.com/ghoziankarami/orebit-datasets/blob/main/docs/USE_WITH_OREBIT_APPS.md).
 
 Thalanga VMS (Zn/Pb/Cu), data bor publik Queensland, tidak ada di daftar tombol itu; datanya dipakai oleh [Tutorial Thalanga VMS](01-thalanga-vms.md) untuk alur lengkap dari kompilasi mentah sampai rekonsiliasi grade-tonnage dengan produksi tambang 1989–1998.
 
@@ -68,7 +69,7 @@ Asisten AI **mati secara default** dan tidak pernah mengirim permintaan jaringan
 ## 7. Aplikasi Desktop dan pemakaian offline
 
 - **Web / PWA:** buka GeoSuite sekali saat online, lalu pilih **Install app** di Chrome/Edge atau **File → Add to Dock** di Safari macOS 14+. Jalan offline setelah shell dan modulnya dibuka sekali.
-- **Desktop (1 aplikasi tunggal):** unduh `Orebit-GeoSuite.exe` (Windows) atau `Orebit-GeoSuite-macos.dmg` (macOS) beserta `SHA256SUMS.txt` dari [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
+- **Desktop (1 aplikasi tunggal):** unduh `Orebit-GeoSuite.exe` (Windows) atau `Orebit-GeoSuite-macos.dmg` (macOS) dari [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest). Cocokkan SHA-256 berkas unduhan dengan nilai di samping nama berkas pada bagian **Assets**.
 
 ## 8. Angka ini apa, dan apa bukan
 

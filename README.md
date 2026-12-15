@@ -39,7 +39,9 @@ satu klik, dan 3D Studio lima lapis. Gratis, tanpa akun, bisa offline.
 | **Installed web app — macOS, Linux, ChromeOS** | Open GeoSuite in Chrome/Edge and choose **Install app**; in Safari use **File → Add to Dock**. Runs offline after the shell and its modules are opened once. |
 | **From source** | Node.js 18+ and Python 3.9+, then [run from source](#run-from-source). |
 
-Desktop builds are unsigned; the macOS app is not notarised. Compare downloaded assets with `SHA256SUMS.txt` from the same release.
+Desktop builds are unsigned; the macOS app is not notarised. Compare each file with its SHA-256 digest under **Assets** on the same GitHub release. See [installation instructions](docs/INSTALLATION.md).
+
+[GeoSuite manual](https://geosuite.orebit.id/docs/) · [Quick Estimate tutorial](https://geosuite.orebit.id/tutorials/en/00-quickstart.html) · [Panduan Bahasa Indonesia](https://geosuite.orebit.id/tutorials/id/00-quickstart.html) · [Practice datasets](https://github.com/ghoziankarami/orebit-datasets) · [FAQ](https://orebit.id/docs.html#faq) · [Orebit Explain](https://orebit.id/explain/) · [Wiki](https://blog.orebit.id/)
 **Code → Download ZIP** is the source code, not the executables.
 
 ## 60-second geologist quickstart
@@ -47,7 +49,7 @@ Desktop builds are unsigned; the macOS app is not notarised. Compare downloaded 
 Nothing to install, nothing to configure:
 
 1. Open **`GeoSuite.html`** (or the desktop app). The built-in synthetic nickel laterite
-   sample (349 collars, CC BY 4.0) is already loaded and valid.
+   sample (350 collars, CC BY 4.0) is already loaded and valid.
 2. Click **Quick Estimate** once. It runs the 12 primary Core → Assay → Resource steps in
    order with a small inline progress bar and a **Stop Quick** button, no new tabs.
 3. Read the Project Dashboard: tonnage, average grade, contained metal, grade-tonnage
@@ -164,7 +166,7 @@ clone, build, test and contribute here without any other access.
 [Report a bug](https://github.com/ghoziankarami/geosuite/issues/new?template=bug-report.md) ·
 [Report wrong numbers](https://github.com/ghoziankarami/geosuite/issues/new?template=wrong-numbers.md) ·
 [Tester feedback](https://github.com/ghoziankarami/geosuite/issues/new?template=tester-feedback.md) ·
-[Discussions](https://github.com/ghoziankarami/geosuite/discussions) ·
+[Browse issues](https://github.com/ghoziankarami/geosuite/issues) ·
 [Security](SECURITY.md)
 
 ## Limits

@@ -171,6 +171,13 @@
   "res.vg.cellLag": "Cell lag (m):",
   "res.vg.mapInvalidLag": "Enter a finite cell lag of at least 2 m.",
   "res.vg.mapInvalidMaxH": "Enter a positive finite maximum distance, or leave it blank to select it automatically.",
+  "res.vg.mapAutoRunning": "Calculating the variogram map for this composite dataset. You can leave this view to cancel.",
+  "res.vg.mapAutoTitle": "Detected major continuity",
+  "res.vg.mapAutoDetail": "lowest-γ azimuth {az}° · anisotropy ratio {ratio}",
+  "res.vg.mapAutoInspect": "Inspect Ellipsoid in 3D Studio ↗",
+  "res.vg.mapNeedMin": "Insufficient data ({n} samples). Need at least 30 samples for a variogram map.",
+  "res.vg.mapAutoFailed": "Could not render the variogram map.",
+  "res.vg.mapRetry": "Retry",
   "res.vg.scanStep": "Scan step (°):",
   "res.vg.majorAzimuth": "Major azimuth (°):",
   "res.vg.pressComputeMap": "Press \"Compute Variogram Map\" to start. Subsampled to a maximum of 5,000 points for speed.",
@@ -1701,5 +1708,12 @@
   "chat.freeConnected": "Free AI connected (key kept in memory only). Ready to chat.",
   "chat.freeConnectErr": "Could not finish free AI connection: ",
   "chat.freeConnectCspErr": "Sign-in callback blocked: approved host is not active.",
-  "chat.freeConnectHttpOnly": "1-click OpenRouter sign-in requires opening GeoSuite via https:// or localhost."
+  "chat.freeConnectHttpOnly": "1-click OpenRouter sign-in requires opening GeoSuite via https:// or localhost.",
+  "flow.bar.quick": "Quick",
+  "flow.bar.detailed": "Detailed",
+  "flow.bar.domain3d": "3D Domain",
+  "flow.domainLoop.label": "Domain workflow",
+  "flow.domainLoop.stats": "1. Assay · Domain Stats (populations)",
+  "flow.domainLoop.geom": "2. Core · 3D Domain (geometry solid)",
+  "flow.domainLoop.use": "3. Composite & Resource (3D block clip)"
 }

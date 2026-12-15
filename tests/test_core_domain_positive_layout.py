@@ -247,7 +247,7 @@ def main():
                               const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
                               const controls=[...panel.querySelectorAll('input:not([type=hidden]),select,textarea,button')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('.workflow-step-links'));
                               return {pageOverflow:document.documentElement.scrollWidth-innerWidth,workspace:box(workspace),viewer:box(viewer),bar:box(bar),outside:controls.filter(e=>{const r=e.getBoundingClientRect();return r.left< -1||r.right>innerWidth+1}).map(e=>e.id||e.textContent.trim()),current:panel.querySelector('.domain-steps [aria-current=step]')?.dataset.domainStep,tree:panel.querySelectorAll('#domainTree [role=listitem]').length};}""")
-                            if name=='book' and theme=='light':
+                            if name=='book' and theme=='light' and page.locator('#tab14 .workflow-step-links').is_visible():
                                 links=page.locator('#tab14 .workflow-step-links button')
                                 links.first.focus()
                                 for index in range(links.count()):

@@ -1,60 +1,82 @@
-# Quickstart: GeoSuite v3.3.2 in 5 minutes
+# Quickstart: GeoSuite v3.4.0 in 60 seconds
 
-This guide is for **GeoSuite v3.3.2**. All calculations run locally in your browser or desktop app without uploading your data to any server.
+This guide is for **GeoSuite v3.4.0**, the Unified Workspace & 3D Studio release. Everything runs locally in your browser or desktop app, nothing is uploaded to a server.
 
-When you first open GeoSuite, it starts in **Quick Mode** with a built-in synthetic nickel laterite project (CC BY 4.0, from [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). The sample is for practice, not field data.
+The main door is now **`GeoSuite.html`**: one window with a Project Dashboard, a searchable project tree, one-click Quick Estimate, and the 5-layer 3D Studio. The standalone `Core.html`, `Assay.html` and `Resource.html` pages still exist for a single stage at a time.
 
-## 1. Fast path: sample to first estimate (under 5 minutes)
+When you first open GeoSuite, the built-in synthetic nickel laterite project is already loaded (CC BY 4.0, from [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets)). It is practice data, not field data.
 
-Quick Mode keeps the workflow to 4 clear steps: **Add data → Check → Estimate → Review**.
+## 1. Fast path: one click to a first estimate (about 60 seconds)
 
-1. [Open Orebit Core](https://geosuite.orebit.id/Core.html?mode=quick).
-2. On the start screen, click **Estimate with the sample** to use the ready-to-estimate synthetic nickel laterite dataset.
-3. GeoSuite prepares 1 m composites automatically and opens the **Review settings** screen in Orebit Resource. Check the 6 core settings: data source, element (`ni_pct`), unit (`%`), density, composite length, and cut-off.
-4. Click **Estimate with these settings**. In a few seconds you get tonnage, average grade, contained metal, a grade-tonnage table, cross-validation verdict, plus **Export PDF** and **Save project (.orebit)**.
+1. [Open GeoSuite](https://geosuite.orebit.id/GeoSuite.html), or start the desktop app.
+2. Click **Quick Estimate** on the Project Dashboard. The same button exists on mobile as **Quick**.
+3. GeoSuite runs the 12 primary Core → Assay → Resource steps in order: 1 m composites, validation, variogram, block model, estimation, cross-validation. A compact progress bar shows `Quick Estimate · Step X/12 · [stage]` and a **Stop Quick** button; no new tabs, no full-screen whiteout.
+4. The Project Dashboard fills in with tonnage, average grade, contained metal, a grade-tonnage table, the cross-validation verdict, plus **Export PDF** and **Save project (.orebit)**.
 
-Quick Mode produces a **screening estimate**, not a reportable Mineral Resource (JORC/KCMI/NI 43-101).
+Quick Estimate uses fixed, sensible defaults. It is a first look, not a Resource statement.
 
-## 2. Try 4 practice packs from orebit-datasets (1 click)
+## 2. Look at the project in 3D (offline, no plugin)
 
-In Core, open **Import** and pick any CC BY 4.0 practice pack under **Practice datasets (orebit-datasets)**:
+Open **3D Studio** from the sidebar. It is one viewer with five layers, each one toggleable and reorderable:
+
+1. **Drillholes**: traces, collar discs, end-of-hole caps and assay bars.
+2. **Topography and contact surfaces** from Core.
+3. **3D domain solids** from Core.
+4. **Block model** from Resource, coloured by grade, variance or class.
+5. **Variogram and search ellipsoid**, with a neighbourhood check on a picked block.
+
+Layers 1 to 3 appear straight after a Core import, even before any estimate exists. Layer 4 says "Not estimated yet" until you run Quick Estimate or Resource. Vertical exaggeration from 1x to 5x does not stretch collar discs or ellipsoids. Three.js ships inside the app, so the studio needs no internet connection.
+
+The old **14 3D Block View** in the Resource tree opens this exact same panel with the block model focused.
+
+## 3. Try the public practice packs (about a minute each)
+
+From **Import**, pick a CC BY 4.0 practice pack under **Practice datasets (orebit-datasets)**:
 
 - **Nickel Laterite (Ni/Co):** 350 holes across limonite and saprolite horizons (`02-nikel-laterit`).
 - **Epithermal Gold (Au/Ag):** gold veins reported in `g/t` (`01-emas-epitermal`).
-- **Tin Placer (Sn kg/m3):** alluvial volume-based deposit (`03-timah-placer`).
+- **Tin Placer (Sn kg/m3):** an alluvial, volume-based deposit that behaves differently from a hard-rock grade in `%`. Good for checking units and density (`03-timah-placer`).
 - **Known-Answer Benchmark:** small analytical verification dataset (`known-answer`).
 
-You can also download the raw CSV files anytime from [github.com/ghoziankarami/orebit-datasets](https://github.com/ghoziankarami/orebit-datasets).
+Thalanga VMS (Zn/Pb/Cu), public Queensland drillhole data, is not one of those one-click packs; the [Thalanga VMS tutorial](01-thalanga-vms.md) uses its data for the full path from raw compilation to grade-tonnage reconciliation with 1989–1998 mine production.
 
-## 3. Your own drillhole data
+Raw CSVs are always available at [github.com/ghoziankarami/orebit-datasets](https://github.com/ghoziankarami/orebit-datasets).
+
+## 4. Your own drillhole data
 
 1. In Core, click **Import your data** and select your 4 CSV files (`Collar`, `Survey`, `Assay`, `Geology`/`Litho`).
 2. Column headers like `Au (g/t)` or `Cu (%)` and lab codes like `-0.005` (below detection) or `-999` (missing) are detected automatically.
-3. Review the **Validation** summary. If any blocking findings appear (missing collars, overlaps, or mismatched hole IDs), fix them in your source CSVs and reload before continuing.
-4. Save your work from the **Project** menu at the top right as a `.orebit` file so your project stays safe outside browser storage.
+3. Review the **Validation** summary. If blocking findings appear (missing collars, overlaps, or mismatched hole IDs), fix them in your source CSVs and reload before continuing.
+4. Save your work from the **Project** menu as a `.orebit` file so it survives clearing browser storage.
 
-## 4. Detailed Mode for full geological control
+Then step through the detailed stages in the same tree: Desurvey, Merge, Domain, Assay statistics and composites, Variography, Block Model, Estimate, and the PDF report.
 
-Use the **Quick | Detailed** switch in the header whenever you want to inspect or tune individual stages:
+## 5. Dataset size to expect in a browser
 
-- **Core:** raw tables, Strip Log, Section view, Desurvey, Merge, and **3D Domains** (contact surfaces or digitized section rings, DXF/OBJ export). See the [Domain → Assay → Resource guide](https://geosuite.orebit.id/docs/#/ref/domain-workflow).
-- **Assay:** element statistics, **Top-Cut** inspection, **Domain Statistics**, QA/QC, and custom **Composite** length.
-- **Resource:** experimental & fitted **Variography** (including 3D direction), **Block Model** cell size, **IDW + OK + NN** estimation, **Cross-Val**, **Swath**, **3D View**, and **Handoff Report**.
+- The test suite imports and composites **150,000 rows over 5,000 holes**, builds the block-model grid and cancels an estimate in progress in a normal desktop browser. A finished estimate at that size is not part of the suite; that is the tested scale, not a hard limit.
+- Everything lives in browser memory, so very large projects get slower to open and re-estimate before anything fails. For very large datasets use the packaged desktop build.
+- Variogram Map, directional scan and sensitivity runs subsample big composite sets and state it in the status line, so a large import does not freeze the tab.
 
-## 5. Optional AI Assistant (1-click free or local Ollama)
+## 6. Optional AI Assistant (1-click free or local Ollama)
 
-AI Assistant is **off by default** and makes zero network requests on boot. When you want to use it:
+AI Assistant is **off by default** and makes zero network requests on boot. When you want it:
 
-- **1-click free (OpenRouter):** open **AI assistant** in the header and click **Connect Free AI (OpenRouter)**. Create a free account, click once, and GeoSuite connects a free model automatically with the key kept in memory only (no manual API key copy needed).
+- **1-click free (OpenRouter):** open **AI assistant** in the header and click **Connect Free AI (OpenRouter)**, with the key kept in memory only.
 - **Local or bring your own key:** choose **Ollama**, **LM Studio**, or **OpenAI** in the same drawer.
-- Before sending your first message, GeoSuite requires explicit consent, locks network access to that single host, and never sends raw CSV rows unless you tick the per-message opt-in.
+- Before the first message GeoSuite requires explicit consent, locks network access to that single host, and never sends raw CSV rows unless you tick the per-message opt-in.
 
-## 6. Desktop App and offline use
+## 7. Desktop App and offline use
 
-- **Web / PWA:** open `Core`, `Assay`, and `Resource` once while online, then choose **Install app** in Chrome/Edge or **File → Add to Dock** in Safari on macOS 14+.
+- **Web / PWA:** open GeoSuite once while online, then choose **Install app** in Chrome/Edge or **File → Add to Dock** in Safari on macOS 14+. Runs offline after the shell and its modules are opened once.
 - **Desktop (1 unified app):** download `Orebit-GeoSuite.exe` (Windows) or `Orebit-GeoSuite-macos.dmg` (macOS) together with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/ghoziankarami/geosuite/releases/latest).
+
+## 8. What the numbers are, and are not
+
+- GeoSuite output is a **screening estimate**. It is **not a Mineral Resource or Mineral Reserve** under KCMI, JORC (2012) or NI 43-101.
+- GeoSuite does not provide a **Competent Person** or Qualified Person. A reportable Resource or Reserve needs a responsible Competent Person to review geology, QA/QC, density, metallurgy, economics and legal title, and to sign the public statement.
+- A domain solid is an interpretation, and the sample density is an assumption. Check both against logs and sections before relying on any tonnage.
 
 ## Next steps
 
-- **Advanced real-production case study:** work through the [Thalanga VMS tutorial](01-thalanga-vms.md), which uses a public Queensland dataset from raw compilation through grade-tonnage reconciliation against 1989–1998 mine production.
 - **Full reference:** open the [GeoSuite Manual](https://geosuite.orebit.id/docs/) for every screen, parameter, and numerical verification check.
+- **Bahasa Indonesia:** [Mulai cepat](https://geosuite.orebit.id/docs/) and the [quickstart repo copy](../00-quickstart.md).

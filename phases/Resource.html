@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Resource — GeoSuite v3.3.2
+Orebit Resource — GeoSuite v3.4.0
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: resource-v3.3.2-source
+Build: resource-v3.4.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="resource-v3.3.2-source";</script>
+<script>window.OREBIT_BUILD_ID="resource-v3.4.0-source";</script>
 
 
 
@@ -30,7 +30,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.3.2"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.4.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Resource">
 <meta name="product-stage" content="Resource">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -1970,6 +1970,11 @@ function resetResourceVariography(preserveControls = false) {
  // inherit an old suggested nugget, anisotropy direction or diagnostic grid.
  variogramState = next;
  _directionalScanSequence++;
+ if (typeof window !== 'undefined') {
+  window.__vmapJobId = (window.__vmapJobId || 0) + 1;
+  window.__vmapInFlightKey = null;
+  window.__vmapInFlightEl = null;
+ }
 }
 
 function currentVariogramDirectionDescriptor(maxDistance = null) {
@@ -2357,6 +2362,7 @@ function restoreResourceControlDraft(owner) {
   e.value=field.value;e.checked=field.checked;}
  for(const item of draft.disclosures){const e=document.getElementById(item.id);if(e&&panel.contains(e))e.open=item.open;}
  if(owner.stage===5){window._resourceDensityDraftSet=draft.densityDraft;if(typeof updateBlockPreview==='function')updateBlockPreview();}
+ if(owner.stage===4&&typeof scheduleAutoVariogramMap==='function')scheduleAutoVariogramMap();
 }
 function renderDraftedResourceStage(stage,render) {
  if(![3,4,5,6,7,10,12].includes(stage))return render();
@@ -2937,9 +2943,10 @@ function finalizeUploadLoad(parsed, fileName, elFound, report, manualUnit=null) 
  // Same data and the same settings as the last accepted estimate: recalculate it now with the existing quick
  // orchestrator (the result is recomputed, never restored from storage), and say so on the result card's progress.
  if (recovered && !recovered.valuesChanged && recovered.journey) {
+  const skipAutoCompute = /[?&]noAutoCompute=1(?:&|$)/.test(location.search) || !!window.__resourceNoAutoCompute;
   let last = null; try { last = JSON.parse(localStorage.getItem(RESOURCE_LASTRUN_KEY) || 'null'); } catch (e) { last = null; }
   const currentSig = resourceCalculationSignature({ restoredGrid: Array.isArray(recovered.blockSize) });
-  if (last && last.dataset === _resourceDatasetFingerprint() && _resourceCanonicalJSON(last.signature) === _resourceCanonicalJSON(currentSig) && !window.OrebitQuickRun?.pending?.()) {
+  if (!skipAutoCompute && last && last.dataset === _resourceDatasetFingerprint() && _resourceCanonicalJSON(last.signature) === _resourceCanonicalJSON(currentSig) && !window.OrebitQuickRun?.pending?.()) {
    setTimeout(() => { showTab(1); toast(t('res.noteSessionRecovered.recalculating'), 'info'); startComputePipeline({mode:'quick'}); }, 0);
   }
  }
@@ -3922,11 +3929,11 @@ async function renderVariography() {
  div.innerHTML = `
  <div class="card var-step-card" id="varStep1">
  <div class="var-step-head"><span class="var-step-num">1</span><h3>${t('res.vg.step1Title')}</h3></div>
- <details class="resource-disclosure workflow-inspection" id="variogramAdvanced">
+ <details class="resource-disclosure workflow-inspection" id="variogramAdvanced" open>
  <summary>${t('res.flow.advancedContinuity')}</summary>
  <p class="hint">${t('res.flow.advancedHelp')}</p>
  <div class="card" style="margin-top:10px;">
- <details id="variogramMapTool" class="workflow-inspection">
+ <details id="variogramMapTool" class="workflow-inspection" open>
  <summary>${t('res.flow.mapTitle')}</summary>
  <div style="margin-top:10px;">
  <p style="font-size:13px;color:var(--fg-mute);margin-top:-4px;">
@@ -3936,8 +3943,10 @@ async function renderVariography() {
  <label>${t('res.vg.cellLag')} <input type="number" id="vmapLag" value="50" min="2" step="5" style="width:90px;"></label>
  <label>${t('res.vg.help.maxHLabel')} <input type="number" id="vmapMaxH" value="" placeholder="auto" style="width:90px;"></label>
  <button data-action-role="inspect" class="btn" onclick="computeVariogramMap()" data-i18n="res.computeVarMap"> Compute Variogram Map</button>
+ <button type="button" class="btn secondary" id="varInspect3dBtn" style="display:none;" onclick="openVariogramEllipsoidInStudio3d()">${t('res.vg.mapAutoInspect')}</button>
  </div>
   <div id="vmapStatus" style="font-size:13px;color:var(--fg-mute);margin-top:6px;">${t('res.vg.pressComputeMap')}</div>
+  <div id="vmapAutoSummary" class="hint" style="margin-top:6px;display:none;"></div>
  <div id="vmapPlot" class="plot-container" style="min-height:420px;"></div>
  </div>
  </details>
@@ -3972,11 +3981,7 @@ async function renderVariography() {
  <div class="var-step-head"><span class="var-step-num">2</span><h3>${t('res.vg.step2Title')}</h3></div>
  <p class="hint">${t('res.flow.varHelp')}</p>
  <button id="varComputeBtn" data-action-role="apply" class="btn" onclick="computeVariogram()">${t('res.flow.computeFit')}</button>
- <details class="resource-disclosure" id="variogramSampling" data-workflow-options><summary>${t('flow.options')} · ${t('res.flow.customSampling')}</summary>
-<p class="hint" data-i18n="res.vg.customSamplingHelp">The bin width groups sample pairs by distance. A common starting point is half the minimum sample spacing. Choose the bin count and angular tolerance to suit the study; leave Max h blank to choose an automatic distance from sample spacing, XY extent, lag width and bin count. The chosen distance is shown after Compute.</p>
- <div class="row-controls">
-<label>${t('res.renderDeclusterResult.element')}: <strong>${escapeHtml(plotLabel(elementLabelFor(setupState.element)))}</strong></label>
-<label>Domain: <strong>${setupState.domain === 'all'? (t('res.renderDeclusterResult.all')) : 'D' + escapeHtml(String(setupState.domain))}</strong></label>
+ <div class="row-controls" id="varDirectionControls" style="margin-top:8px;">
  <label>${t('res.renderDeclusterResult.direction')}:
  <select id="varDir" onchange="renderCustomVariogramDirection()" title="${t('res.renderDeclusterResult.directionFilterOmniAllPairs')}">
  <option value="omni" ${variogramState.direction === 'omni'? 'selected' : ''}>${t('res.vg.direction.omni')}</option>
@@ -3996,6 +4001,12 @@ async function renderVariography() {
  <button type="button" class="btn secondary" id="varFit3Axis" style="display:none;" onclick="fitPrincipal3Axis()">${t('res.vg.fit3Axis')}</button>
  <span class="hint">${t('res.vg.customHelp')}</span>
  </div>
+ </div>
+ <details class="resource-disclosure" id="variogramSampling" data-workflow-options><summary>${t('flow.options')} · ${t('res.flow.customSampling')}</summary>
+<p class="hint" data-i18n="res.vg.customSamplingHelp">The bin width groups sample pairs by distance. A common starting point is half the minimum sample spacing. Choose the bin count and angular tolerance to suit the study; leave Max h blank to choose an automatic distance from sample spacing, XY extent, lag width and bin count. The chosen distance is shown after Compute.</p>
+ <div class="row-controls">
+<label>${t('res.renderDeclusterResult.element')}: <strong>${escapeHtml(plotLabel(elementLabelFor(setupState.element)))}</strong></label>
+<label>Domain: <strong>${setupState.domain === 'all'? (t('res.renderDeclusterResult.all')) : 'D' + escapeHtml(String(setupState.domain))}</strong></label>
  <label>${abbr('Lag', 'lag')} (m): <input type="number" id="varLag" value="50" min="2" step="5" style="width:90px;" title="${t('res.vg.help.lag')}"></label>
  <label>${t('res.vg.nLags')} <input type="number" id="varN" value="15" min="3" max="40" style="width:70px;" title="${t('res.vg.help.nLags')}"></label>
  <label title="${t('res.vg.help.tolerance')}">${t('res.vg.tolAngle')} <input type="number" id="varTol" value="22.5" min="5" max="90" style="width:80px;" title="${t('res.vg.help.tolerance')}"></label>
@@ -4127,6 +4138,12 @@ async function renderVariography() {
   syncNestedInputsFromModel();
   renderCustomVariogramDirection();
   if (variogramState.principal) { renderPrincipal3Axis(); plotPrincipal3Axis(); }
+  // WP-94: the Variogram Map is Step 1 now, so the first visit fills it instead
+  // of asking for two nested disclosures and a manual Compute. The 3D Studio
+  // link only makes sense inside the shell iframe (?embed=1).
+  const varInspectBtn = document.getElementById('varInspect3dBtn');
+  if (varInspectBtn) varInspectBtn.style.display = resourceEmbeddedInShell() ? '' : 'none';
+  scheduleAutoVariogramMap();
 }
 
 
@@ -4593,9 +4610,11 @@ async function computeVariogram() {
  const applyDirection=document.getElementById('varApplyOrientation');
  if(applyDirection)applyDirection.style.display=variogramDirectionNeedsApply()?'inline-block':'none';
 
- // Auto-suggest model
+ // Auto-suggest model (always render plot + persist session after auto-fit too)
  if(dir!=='custom')await autoFitVariogram(false, opToken);
- else { saveResourceSession(); await plotVariogram(); }
+ if(opToken&&!(typeof window!=='undefined'&&window.OrebitResourceFlow?.isTokenCurrent?.(opToken)))return;
+ if(typeof saveResourceSession==='function')saveResourceSession();
+ if(typeof plotVariogram==='function')await plotVariogram();
 }
 
 async function autoFitVariogram(replot = true, opToken = null) {
@@ -4845,15 +4864,21 @@ async function plotVariogram() {
  hovertemplate: 'h = %{x:.0f} m<br>γ = %{y:.4e}<br>%{text}<extra></extra>'
  }];
 
+ const maxLag = ex.lags[ex.lags.length - 1] || ex.maxh;
+ const xRange = variogramState.model
+  ? [0, Math.min(variogramState.model.range * 3, Math.max(maxLag * 1.12, variogramState.model.range * 1.35))]
+  : undefined;
  if (variogramState.model) {
- const { sill, range } = variogramState.model;
- const maxX = Math.max(ex.maxh, range * 1.2);
+ const { sill, range, nugget } = variogramState.model;
+ const maxX = xRange ? xRange[1] : Math.max(ex.maxh, range * 1.2);
  const xs = []; const ys = [];
  const step = maxX / 80;
  const d=ex.direction,axis=d?.mode==='custom'?[Math.sin(d.azimuthDeg*Math.PI/180)*Math.cos(d.dipDeg*Math.PI/180),Math.cos(d.azimuthDeg*Math.PI/180)*Math.cos(d.dipDeg*Math.PI/180),-Math.sin(d.dipDeg*Math.PI/180)]:null;
- for (let h = 0; h <= maxX; h += step) {
+ const evalAt = (h) => axis&&variogramState.model.struct1?gammaAniso(axis[0]*h,axis[1]*h,axis[2]*h,variogramState.model,{azDeg:variogramState.model.azDeg??searchState.azDeg,dipDeg:variogramState.model.dipDeg??searchState.dipDeg}):variogramModelEval(h, variogramState.model);
+ xs.push(0); ys.push(Number.isFinite(nugget) && nugget > 0 ? nugget : evalAt(0));
+ for (let h = step; h <= maxX + 1e-9; h += step) {
  xs.push(h);
- ys.push(axis&&variogramState.model.struct1?gammaAniso(axis[0]*h,axis[1]*h,axis[2]*h,variogramState.model,{azDeg:variogramState.model.azDeg??searchState.azDeg,dipDeg:variogramState.model.dipDeg??searchState.dipDeg}):variogramModelEval(h, variogramState.model));
+ ys.push(evalAt(h));
  }
  traces.push({
  x: xs, y: ys, mode: 'lines', type: 'scatter',
@@ -4867,18 +4892,15 @@ async function plotVariogram() {
  });
  }
 
- // T8.1: with no explicit range, Plotly auto-scales the X-axis to fit every
- // experimental lag -- on the sample dataset that stretched to >2000m for a
- // 72.5m range, compressing the only part of the curve that matters (near
- // the range) into a sliver. 3x range keeps the fit and its approach to the
- // sill fully visible without cropping any experimental point that's
- // actually informative at this scale.
- const xRange = variogramState.model ? [0, variogramState.model.range * 3] : undefined;
+ const varShapes = (variogramState.model && xRange && variogramState.model.range > 0 && variogramState.model.range <= xRange[1])
+  ? [{ type: 'line', x0: variogramState.model.range, x1: variogramState.model.range, y0: 0, y1: 1, yref: 'paper', line: { color: 'var(--plot-c6)', width: 1, dash: 'dot' } }]
+  : [];
  const layout = {
 ...plotTheme(),
  title: { text: `${plotLabel(elementLabelFor(setupState.element))} · ${formatVariogramDirection(ex.direction)}`, font: { size: 14 } },
  xaxis: {...plotTheme().xaxis, title: 'Lag distance h (m)', range: xRange },
  yaxis: {...plotTheme().yaxis, title: 'γ(h)' },
+ shapes: varShapes,
  showlegend: true,
  };
  // T8.2: point size encodes pair count (more pairs = more reliable), but
@@ -5321,20 +5343,35 @@ async function adoptMajorFromScan() {
  where each cell holds mean γ of pairs whose separation vector falls in that cell.
  Anisotropy shows as an elliptical low-γ trough; the long axis of low γ = major
  continuity direction. Complements the 1D directional scan with a single visual. */
+function _vmapCurrent(jobId, key, plotEl) {
+ return jobId === window.__vmapJobId && key === variogramMapAutoKey() &&
+  (!plotEl || (plotEl.isConnected && document.getElementById('vmapPlot') === plotEl));
+}
+function renderVariogramMapStatus(vm) {
+ const statusEl = document.getElementById('vmapStatus');
+ if (!statusEl || !vm) return;
+ const dim = vm.dim || (2 * vm.nb + 1), m = vm.samplesUsed, n = vm.nSamples || m;
+ statusEl.innerHTML =
+  `<span style="color:var(--good-ink);"></span> Variogram map: <strong>${dim}×${dim}</strong> grid · ${vm.lag} m cells · ${vm.totalPairs.toLocaleString('en-US')} pairs from ${m.toLocaleString('en-US')} samples${m < n ? ` (subsampled from ${n.toLocaleString('en-US')})` : ''}. Low-γ (biru) trough axis = arah kontinuitas major.`;
+}
 async function computeVariogramMap() {
+ const jobId = (window.__vmapJobId = (window.__vmapJobId || 0) + 1);
+ const key = variogramMapAutoKey();
+ const plotEl = document.getElementById('vmapPlot');
  await ensurePlotly();
+ if (!_vmapCurrent(jobId, key, plotEl)) return false;
  const samples = getSamples();
  const n = samples.length;
  const statusEl = document.getElementById('vmapStatus');
  if (n < 30) {
- if (statusEl) statusEl.innerHTML = `<span style="color:var(--bad-ink);">Insufficient data (${n} samples). Need ≥ 30.</span>`;
- return;
+ if (statusEl) statusEl.innerHTML = `<span style="color:var(--bad-ink);">${t('res.vg.mapNeedMin').replace('{n}', n)}</span>`;
+ return false;
  }
  const lagText = document.getElementById('vmapLag')?.value?.trim() ?? '';
  const lag = Number(lagText);
  if (!Number.isFinite(lag) || lag < 2) {
  if (statusEl) statusEl.innerHTML = `<span style="color:var(--bad-ink);">${t('res.vg.mapInvalidLag')}</span>`;
- return;
+ return false;
  }
  const maxHText = document.getElementById('vmapMaxH')?.value?.trim() ?? '';
  let maxH;
@@ -5348,7 +5385,7 @@ async function computeVariogramMap() {
  maxH = Number(maxHText);
  if (!Number.isFinite(maxH) || maxH <= 0) {
  if (statusEl) statusEl.innerHTML = `<span style="color:var(--bad-ink);">${t('res.vg.mapInvalidMaxH')}</span>`;
- return;
+ return false;
  }
  }
  // Number of cells per side (symmetric: -nb..+nb). Keep odd grid for a center cell.
@@ -5401,16 +5438,144 @@ async function computeVariogramMap() {
  z.push(rowArr);
  }
 
- variogramState.variogramMap = { z, axisVals, lag, maxH, nb, samplesUsed: m, totalPairs };
- if (statusEl) statusEl.innerHTML =
- `<span style="color:var(--good-ink);"></span> Variogram map: <strong>${dim}×${dim}</strong> grid · ${lag} m cells · ${totalPairs.toLocaleString('en-US')} pairs from ${m.toLocaleString('en-US')} samples${m < n ? ` (subsampled from ${n.toLocaleString('en-US')})` : ''}. Low-γ (biru) trough axis = arah kontinuitas major.`;
- await plotVariogramMap();
+ if (!_vmapCurrent(jobId, key, plotEl)) return false;
+ variogramState.variogramMap = { z, axisVals, lag, maxH, nb, dim, samplesUsed: m, nSamples: n, totalPairs, key };
+ renderVariogramMapStatus(variogramState.variogramMap);
+ await plotVariogramMap(jobId, key, plotEl);
+ if (_vmapCurrent(jobId, key, plotEl)) renderVariogramMapAutoSummary();
+ return true;
 }
 
-async function plotVariogramMap() {
- await ensurePlotly();
+/* ---------- WP-94: auto-first Variogram Map + 3D Studio bridge ----------
+ The map is Step 1 on tab 4, so it fills itself once per composite dataset
+ revision. Everything here reads the finished grid; the geostatistics stay in
+ computeVariogramMap above, untouched. */
+function resourceEmbeddedInShell() {
+ if (typeof window.__resourceEmbedded !== 'boolean') {
+  window.__resourceEmbedded = /(?:^|[?&])embed=1(?:&|$)/.test(String(window.location.search || ''));
+ }
+ return window.__resourceEmbedded;
+}
+
+function openVariogramEllipsoidInStudio3d() {
+ if (!resourceEmbeddedInShell()) return;
+ // Focus hint only, no user data, so a wildcard target is safe when the shell
+ // opens the phase from file:// (origin "null").
+ try {
+  window.parent.postMessage({ proto: 'orebit-shell-v1', type: 'engine:openStudio3d', payload: { focus: 'anisotropy' } }, '*');
+ } catch (e) {
+  console.warn('[Orebit] 3D Studio bridge failed', e);
+ }
+}
+
+// Lowest-γ far-lag sector of the finished map = major continuity azimuth.
+// Undirected (0-180°), 18 sectors of 10°, radius-weighted so near-lag cells
+// with few pairs cannot win by noise.
+function variogramMapMajorDirection() {
  const vm = variogramState.variogramMap;
- if (!vm || !vm.z) return;
+ if (!vm || !Array.isArray(vm.z) || !vm.z.length || !Number.isFinite(vm.nb)) return null;
+ const nb = vm.nb;
+ const minR = Math.max(1, nb / 2);
+ const bins = [];
+ for (let i = 0; i < 18; i++) bins.push({ sum: 0, w: 0 });
+ for (let iy = 0; iy < vm.z.length; iy++) {
+  for (let ix = 0; ix < vm.z[iy].length; ix++) {
+   const g = vm.z[iy][ix];
+   if (g === null || !Number.isFinite(g)) continue;
+   const dx = ix - nb, dy = iy - nb;
+   const r = Math.sqrt(dx * dx + dy * dy);
+   if (r < minR) continue;
+   let az = Math.atan2(dx, dy) * 180 / Math.PI;
+   if (az < 0) az += 180;
+   if (az >= 180) az -= 180;
+   const bin = bins[Math.floor(((az + 5) % 180) / 10)];
+   bin.sum += g * (1 / r);
+   bin.w += 1 / r;
+  }
+ }
+ let best = -1, bestG = Infinity;
+ for (let i = 0; i < bins.length; i++) {
+  if (bins[i].w > 0 && bins[i].sum / bins[i].w < bestG) { bestG = bins[i].sum / bins[i].w; best = i; }
+ }
+ if (best < 0) return null;
+ const cross = bins[(best + 9) % 18];
+ const ratio = cross.w > 0 && bestG > 0 ? (cross.sum / cross.w) / bestG : null;
+ return { azimuth: best * 10, gamma: bestG, ratio };
+}
+
+function renderVariogramMapAutoSummary() {
+ const host = document.getElementById('vmapAutoSummary');
+ if (!host) return;
+ const dir = variogramMapMajorDirection();
+ if (!dir) { host.style.display = 'none'; return; }
+ const ratio = Number.isFinite(dir.ratio) ? dir.ratio.toFixed(2) : '—';
+ host.style.display = '';
+ host.innerHTML = `<strong>${t('res.vg.mapAutoTitle')}</strong> · `
+  + t('res.vg.mapAutoDetail').replace('{az}', dir.azimuth.toFixed(0)).replace('{ratio}', ratio);
+}
+
+function variogramMapAutoKey() {
+ const lagEl = document.getElementById('vmapLag');
+ const maxHEl = document.getElementById('vmapMaxH');
+ return [resourceDataIdentity(DATA), DATA.rows.length, setupState.element, setupState.domain, lagEl ? lagEl.value : '', maxHEl ? maxHEl.value : ''].join('|');
+}
+
+function scheduleAutoVariogramMap() {
+ const tool = document.getElementById('variogramMapTool');
+ if (!tool || !tool.open) return;
+ const plotEl = document.getElementById('vmapPlot');
+ const key = variogramMapAutoKey();
+ const vm = variogramState.variogramMap;
+ if (vm && vm.z && vm.key === key) {
+  renderVariogramMapStatus(vm);
+  renderVariogramMapAutoSummary();
+  if (plotEl && !(plotEl.data && plotEl.data.length)) {
+   plotVariogramMap(window.__vmapJobId, key, plotEl);
+  } else if (plotEl && window.Plotly?.Plots?.resize) {
+   try { Plotly.Plots.resize(plotEl); } catch (e) {}
+  }
+  return;
+ }
+ if (window.__vmapInFlightKey === key && window.__vmapInFlightEl === plotEl && plotEl?.isConnected) return;
+ window.__vmapInFlightKey = key;
+ window.__vmapInFlightEl = plotEl;
+ window.setTimeout(function() { autoComputeVariogramMap(key, plotEl); }, 0);
+}
+
+async function autoComputeVariogramMap(key, plotEl) {
+ try {
+  if (key !== variogramMapAutoKey()) return;
+  if (plotEl && (!plotEl.isConnected || document.getElementById('vmapPlot') !== plotEl)) return;
+  const n = getSamples().length;
+  const statusEl = document.getElementById('vmapStatus');
+  if (n < 30) {
+   if (statusEl) statusEl.innerHTML = `<span style="color:var(--bad-ink);">${t('res.vg.mapNeedMin').replace('{n}', n)}</span>`;
+   return;
+  }
+  if (statusEl) statusEl.textContent = t('res.vg.mapAutoRunning');
+  await new Promise(function(resolve) { window.setTimeout(resolve, 0); });
+  if (key !== variogramMapAutoKey()) return;
+  if (plotEl && (!plotEl.isConnected || document.getElementById('vmapPlot') !== plotEl)) return;
+  await computeVariogramMap();
+ } catch (e) {
+  console.warn('[Orebit] auto variogram map failed', e);
+  const st = document.getElementById('vmapStatus');
+  if (st && key === variogramMapAutoKey()) {
+   st.innerHTML = `<span style="color:var(--bad-ink);">${t('res.vg.mapAutoFailed')}</span> <button type="button" class="btn small" onclick="computeVariogramMap()">${t('res.vg.mapRetry')}</button>`;
+  }
+ } finally {
+  if (window.__vmapInFlightKey === key) { window.__vmapInFlightKey = null; window.__vmapInFlightEl = null; }
+ }
+}
+
+async function plotVariogramMap(jobId, key, targetEl) {
+ const el = targetEl || document.getElementById('vmapPlot');
+ await ensurePlotly();
+ if (jobId != null && !_vmapCurrent(jobId, key, el)) return;
+ const host = document.getElementById('vmapPlot');
+ if (!host || (el && host !== el) || !host.isConnected) return;
+ const vm = variogramState.variogramMap;
+ if (!vm || !vm.z || (key != null && vm.key && vm.key !== key)) return;
  const trace = {
  z: vm.z, x: vm.axisVals, y: vm.axisVals,
  type: 'heatmap',
@@ -5426,7 +5591,7 @@ async function plotVariogramMap() {
  yaxis: { ...plotTheme().yaxis, title: 'hy — North lag (m)' },
  margin: { l: 60, r: 18, t: 36, b: 56 }
  };
- Plotly.newPlot('vmapPlot', [trace], layout, { responsive: true, displayModeBar: false });
+ await Plotly.newPlot(host, [trace], layout, { responsive: true, displayModeBar: false });
 }
 
 /* ---------- Algorithm 2: Downhole Variogram ----------
@@ -5788,6 +5953,9 @@ let estimState = {
   results: null, // {idw:[], ok:[], nn:[], variance:[], nNeighbors:[], nearestDist:[]}
   done: false
 };
+// WP-93 Layer 5 reads the anisotropy state across the shell iframe boundary.
+// Read-only by contract: callers must not write to the returned objects.
+window.orebitGetVariographySnapshot = () => ({ variogramState, searchState });
 
 /* ---------- Session recovery -------------------------------------------------
  * The variography → block-model chain is slow to redo by hand (compute the
@@ -9328,7 +9496,7 @@ function renderResultSummary() {
   nextBtn.dataset.summaryNextAction='';nextBox.append(nextBtn);host.append(nextBox);
   const fbNote=el('p',null,'result-summary-note result-summary-feedback');fbNote.id='resultSummaryFeedback';
   const fbLink=document.createElement('a');
-  fbLink.href='https://orebit.id/?feedback=1&from=geosuite-q5&v=3.3.2#feedback';
+  fbLink.href='https://orebit.id/?feedback=1&from=geosuite-q5&v=3.4.0#feedback';
   fbLink.target='_blank';fbLink.rel='noopener noreferrer';
   fbLink.textContent=t('res.summary.feedbackLink');
   fbNote.append(document.createTextNode(t('res.summary.feedbackPrompt')),fbLink);
@@ -9839,7 +10007,7 @@ function computeSwath() {
  xaxis: {...plotTheme().xaxis, title: ax.sLab + ' (m)', range: xRangePadded },
  yaxis: {...plotTheme().yaxis, title: elementLabelFor(setupState.element) },
  yaxis2: {...plotTheme().yaxis, title: 'Bias (%)', overlaying: 'y', side: 'right', zeroline: true, zerolinecolor: 'var(--plot-c6)', range: [-BIAS_CAP, BIAS_CAP] },
- margin: { l: 56, r: 56, t: 12, b: 70 },
+ margin: { l: 56, r: 60, t: 36, b: 64 },
  shapes: [{
  type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0,
  yref: 'y2', line: { color: 'var(--plot-c6)', width: 1, dash: 'dash' }
@@ -10342,7 +10510,12 @@ function render3D() {
 // print the effective exaggeration factor under the plot.
 function scene3dConfig(userExag) {
  userExag = userExag || 1;
- const axisInk=getComputedStyle(document.body).getPropertyValue('--fg').trim()||'#334155';
+ const dark = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark');
+ const axisInk = getComputedStyle(document.body).getPropertyValue('--fg').trim() || (dark ? '#e2e8f0' : '#334155');
+ const wallBg = dark ? 'rgba(30,41,59,0.55)' : 'rgba(15,23,42,0.03)';
+ const gridCol = dark ? 'rgba(148,163,184,0.18)' : 'rgba(100,116,139,0.2)';
+ const spikeCol = dark ? 'rgba(148,163,184,0.3)' : 'rgba(100,116,139,0.25)';
+ const sceneBg = dark ? '#0f172a' : '#f8fafc';
  const blocks = blockState.blocks || [];
  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
  for (const b of blocks) {
@@ -10352,42 +10525,17 @@ function scene3dConfig(userExag) {
  }
  const xr = Math.max(x1 - x0, 1e-6), yr = Math.max(y1 - y0, 1e-6), zr = Math.max(z1 - z0, 1e-6);
  const horiz = Math.max(xr, yr);
- // Auto factor: depth box defaults to ~45% of the widest horizontal side,
- // so the model reads as a model whatever the project's scale. 1.0x on the
- // user slider means "the view as auto-fitted".
  const autoExag = Math.min(200, Math.max(1, (0.45 * horiz) / zr));
  window._last3DAutoExag = autoExag * userExag;
+ const axBase = { backgroundcolor: wallBg, gridcolor: gridCol, showgrid: true, zeroline: false, color: axisInk, tickfont: { size: 10, color: axisInk }, showspikes: true, spikesides: true, spikethickness: 1, spikecolor: spikeCol };
  return {
- xaxis: {
-   title: { text: 'Easting (m)', font: { size: 12 } }, nticks: 5,
-   backgroundcolor: 'rgba(15,23,42,0.03)',
-   gridcolor: 'rgba(100,116,139,0.2)',
-   showgrid: true, zeroline: false, color: axisInk,
-   tickfont: { size: 11, color: axisInk },
-   showspikes: true, spikesides: true, spikethickness: 1, spikecolor: 'rgba(100,116,139,0.25)'
- },
- yaxis: {
-   title: { text: 'Northing (m)', font: { size: 12 } }, nticks: 5,
-   backgroundcolor: 'rgba(15,23,42,0.03)',
-   gridcolor: 'rgba(100,116,139,0.2)',
-   showgrid: true, zeroline: false, color: axisInk,
-   tickfont: { size: 11, color: axisInk },
-   showspikes: true, spikesides: true, spikethickness: 1, spikecolor: 'rgba(100,116,139,0.25)'
- },
- zaxis: {
-   title: { text: 'Elevation (m)', font: { size: 12 } },
-   backgroundcolor: 'rgba(15,23,42,0.03)',
-   gridcolor: 'rgba(100,116,139,0.2)',
-   showgrid: true, zeroline: false, color: axisInk,
-   tickfont: { size: 11, color: axisInk },
-   showspikes: true, spikesides: true, spikethickness: 1, spikecolor: 'rgba(100,116,139,0.25)'
- },
+ xaxis: { ...axBase, title: { text: 'Easting (m)', font: { size: 11, color: axisInk } }, nticks: 4 },
+ yaxis: { ...axBase, title: { text: 'Northing (m)', font: { size: 11, color: axisInk } }, nticks: 4 },
+ zaxis: { ...axBase, title: { text: 'Elevation (m)', font: { size: 11, color: axisInk } }, nticks: 4 },
  aspectmode: 'manual',
  aspectratio: { x: xr / horiz, y: yr / horiz, z: Math.min(1.2, (zr / horiz) * autoExag * userExag) },
- // Start with the complete model and axis labels in view. Rotation/zoom
- // remain native Plotly controls; export snapshots retain the current camera.
- camera: { eye: { x: 1.7, y: 1.7, z: 0.72 } },
- bgcolor: 'rgba(248,250,252,0.8)'
+ camera: { eye: { x: 1.56, y: 1.56, z: 0.70 } },
+ bgcolor: sceneBg
  };
 }
 
@@ -10409,8 +10557,9 @@ function renderBlockSection() {
   xs.push(b.cx); ys.push(b.cy); cs.push(_blockViewValue(i, mode));
   tx.push(`X: ${b.cx.toFixed(1)}<br>Y: ${b.cy.toFixed(1)}<br>Grade: ${r.ok[i].toFixed(2)}<br>n: ${r.nNb[i]}`);
  }
- const colours = _blockViewColours(cs, context);
- Plotly.newPlot('blockSectionPlot', [{x:xs,y:ys,type:'scatter',mode:'markers',marker:{size:7,color:colours.values,...colours.options,showscale:true},text:tx,hoverinfo:'text'}], {...plotTheme(),height:420,margin:{l:62,r:18,t:24,b:58},...plotMapAxes('Easting (m)','Northing (m)'),title:'Plan section'},{responsive:true,displayModeBar:true,scrollZoom:false,doubleClick:'reset'}).then(() => { if (host.isConnected && document.getElementById('blockSectionPlot')===host && Plotly.Plots) Plotly.Plots.resize(host); });
+ const narrowSec = (host.getBoundingClientRect().width || window.innerWidth) < 560;
+ const colours = _blockViewColours(cs, context, narrowSec);
+ Plotly.newPlot('blockSectionPlot', [{x:xs,y:ys,type:'scatter',mode:'markers',marker:{symbol:'square',size:narrowSec?6:8,line:{width:0},color:colours.values,...colours.options,showscale:true},text:tx,hoverinfo:'text'}], {...plotTheme(),height:narrowSec?440:420,margin:narrowSec?{l:54,r:14,t:48,b:84}:{l:64,r:22,t:44,b:56},...plotMapAxes('Easting (m)','Northing (m)'),title:{text:'Plan section',x:0.02,xanchor:'left',y:0.97,font:{size:13}}},{responsive:true,displayModeBar:true,scrollZoom:false,doubleClick:'reset'}).then(() => { if (host.isConnected && document.getElementById('blockSectionPlot')===host && Plotly.Plots) Plotly.Plots.resize(host); });
  // This is a full-model top-down projection (every estimated block collapsed
  // onto the XY plane), not a single elevation slice -- said explicitly so it
  // isn't mistaken for a bench plan. See T10.3.
@@ -10455,15 +10604,18 @@ function _blockViewContext() {
 function _blockViewValue(i, mode) {
  return mode==='class'&&classState.labels?classState.labels[i]:mode==='variance'?estimState.results.variance[i]:estimState.results.ok[i];
 }
-function _blockViewColours(values, context) {
- if(context.mode==='class'&&classState.labels)return {values,options:{colorscale:[[0,'#94a3b8'],[.333,'#94a3b8'],[.333,'#f59e0b'],[.666,'#f59e0b'],[.666,'#16a34a'],[1,'#16a34a']],cmin:1,cmax:3,colorbar:{tickvals:[1,2,3],ticktext:['Low','Medium','High'],title:{text:t('res.viewer.confidence')}}}};
+function _blockViewColours(values, context, narrow=false) {
+ const cbLayout = (titleText) => narrow
+  ? { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.13, yanchor: 'top', len: 0.94, thickness: 12, tickfont: { size: 9 }, title: { text: titleText, side: 'top', font: { size: 10 } } }
+  : { title: { text: titleText, font: { size: 11 } }, thickness: 16, len: 0.68, x: 1.01, tickfont: { size: 10 } };
+ if(context.mode==='class'&&classState.labels)return {values,options:{colorscale:[[0,'#94a3b8'],[.333,'#94a3b8'],[.333,'#f59e0b'],[.666,'#f59e0b'],[.666,'#16a34a'],[1,'#16a34a']],cmin:1,cmax:3,colorbar:{...cbLayout(t('res.viewer.confidence')),tickvals:[1,2,3],ticktext:['Low','Medium','High']}}};
  if(context.mode==='variance') {
   let lo=Infinity,hi=-Infinity;for(const i of context.indices){const v=estimState.results.variance[i];if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}}
-  return {values,options:{colorscale:'Viridis',cmin:Number.isFinite(lo)?lo:0,cmax:Number.isFinite(hi)?Math.max(hi,lo+1e-9):1,colorbar:{title:{text:'σ²'}}}};
+  return {values,options:{colorscale:'Viridis',cmin:Number.isFinite(lo)?lo:0,cmax:Number.isFinite(hi)?Math.max(hi,lo+1e-9):1,colorbar:cbLayout('σ²')}};
  }
  const scale=context.scale;
  return {values:values.map(scale.map),options:{colorscale:scale.colorscale,cmin:scale.cmin,cmax:scale.cmax,
-  colorbar:{title:{text:elementLabelFor(setupState.element),font:{size:11}},thickness:18,len:.65,x:1.02,
+  colorbar:{...cbLayout(elementLabelFor(setupState.element)),
    ...(scale.ticks?{tickvals:scale.ticks,ticktext:scale.labels}:{})}}};
 }
 // Resource already has elementLabelFor(col) returning a full "Au (g/t)"
@@ -10699,9 +10851,14 @@ function render3DPlot() {
  let colorCs = plotCs, colorOpts;
  const surfaceView=document.getElementById('d3Rep')?.value==='surface';
  if(surfaceView){plotXs=xs;plotYs=ys;plotZs=zs;plotCs=cs;plotTx=texts;subStep=1;colorCs=plotCs;}
- const colours=_blockViewColours(plotCs,context);
+ const narrow3d = (document.getElementById('d3Plot')?.getBoundingClientRect().width || window.innerWidth) < 560;
+ const colours=_blockViewColours(plotCs,context,narrow3d);
  colorCs=colours.values; colorOpts=colours.options;
 
+ const d3PaperBg = getComputedStyle(document.body).getPropertyValue('--bg-card').trim() || getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#ffffff';
+ const d3Margin = narrow3d ? {l:0,r:0,t:68,b:68} : {l:0,r:108,t:48,b:8};
+ const d3Height = narrow3d ? 500 : 560;
+ const d3TitleCfg = (txt) => ({ text: txt, x: 0.02, xanchor: 'left', y: narrow3d ? 0.92 : 0.96, yref: 'container', yanchor: 'top', font: { size: narrow3d ? 13 : 14 } });
  const rep = document.getElementById('d3Rep')?.value || 'surface';
  if (rep === 'solid' || rep === 'surface') {
   let mesh = _blockMeshTrace(plotXs, plotYs, plotZs, colorCs, ...blockState.size, colorOpts, rep==='surface',plotTx);
@@ -10710,8 +10867,8 @@ function render3DPlot() {
     plotXs=indices.map(i=>xs[i]);plotYs=indices.map(i=>ys[i]);plotZs=indices.map(i=>zs[i]);
     mesh=_blockMeshTrace(plotXs,plotYs,plotZs,indices.map(i=>colorCs[i]),...blockState.size,colorOpts,false,indices.map(i=>texts[i]));
   }
-  const meshLayout = {...plotTheme(), paper_bgcolor:getComputedStyle(document.body).getPropertyValue('--bg').trim()||'#ffffff', height:560, margin:{l:0,r:0,t:24,b:0}, title:t(rep==='surface'&&!fallback?'res.viewer.surface':'res.viewer.solidSample'), scene:scene3dConfig(userExag)};
-  Plotly.newPlot('d3Plot', [mesh], meshLayout, {responsive:true,displayModeBar:true,doubleClick:'reset',scrollZoom:false});
+  const meshLayout = {...plotTheme(), paper_bgcolor:d3PaperBg, height:d3Height, margin:d3Margin, title:d3TitleCfg(t(rep==='surface'&&!fallback?'res.viewer.surface':'res.viewer.solidSample')), scene:scene3dConfig(userExag)};
+  Plotly.newPlot('d3Plot', [mesh], meshLayout, {responsive:true,displayModeBar:true,doubleClick:'reset',scrollZoom:false}).then(()=>{const h=document.getElementById('d3Plot');if(h&&h.isConnected&&Plotly.Plots)Plotly.Plots.resize(h);});
   _print3DExagNote(plotXs.length, xs.length, r.estimated, subStep);
   const note=document.getElementById('d3PlotNote');if(note)note.textContent+=(rep==='surface'&&!fallback?' · '+t('res.viewer.completeSurface'):' · '+t('res.viewer.sampleNote'))+` · ${blockState.size.join(' × ')} m`;
   return;
@@ -10719,13 +10876,6 @@ function render3DPlot() {
  const trace = {
  type: 'scatter3d', mode: 'markers',
  x: plotXs, y: plotYs, z: plotZs,
- // CHANGED 2026-07-31: senior geologist v2 — larger markers for mobile, better opacity
- // CHANGED 2026-09-09 (T10.4): 6 -> 8. At the default sub-sample and a
- // full-model zoomed-out camera, size-6 points on a model spanning
- // kilometres read as a fuzzy haze rather than distinguishable blocks --
- // this plus the lower default sub-sample (T10.4) are the two levers
- // available for a point cloud (a real per-block cube belongs to the
- // "Solid blocks" representation, which T10.1/T10.2 already fixed).
  marker: {
    size: 8,
    color: colorCs,
@@ -10740,9 +10890,10 @@ function render3DPlot() {
  };
  const layout = {
  ...plotTheme(),
- height: 560,
- margin: { l: 0, r: 0, t: 24, b: 0 },
- title: `${plotXs.length.toLocaleString('en-US')} blocks rendered${xs.length > subN? ' (subsampled)' : ''}`,
+ paper_bgcolor: d3PaperBg,
+ height: d3Height,
+ margin: d3Margin,
+ title: d3TitleCfg(`${plotXs.length.toLocaleString('en-US')} blocks rendered${xs.length > subN? ' (subsampled)' : ''}`),
  scene: scene3dConfig(userExag)
  };
  // One bounded trace avoids hundreds of WebGL draw calls. Null separators keep holes separate.
@@ -10750,7 +10901,7 @@ function render3DPlot() {
  const dhTraces = overlay.displayed ? [{type:'scatter3d',mode:'lines+markers',
    x:overlay.x,y:overlay.y,z:overlay.z,name:t('res.viewer.drillholes'),
    line:{width:2,color:'rgba(30,58,138,0.6)'},marker:{size:3,color:'rgba(30,58,138,0.8)'},hoverinfo:'skip',showlegend:true}] : [];
- Plotly.newPlot('d3Plot', [trace, ...dhTraces], layout, { responsive: true, displayModeBar: true, doubleClick: 'reset', scrollZoom: false });
+ Plotly.newPlot('d3Plot', [trace, ...dhTraces], layout, { responsive: true, displayModeBar: true, doubleClick: 'reset', scrollZoom: false }).then(()=>{const h=document.getElementById('d3Plot');if(h&&h.isConnected&&Plotly.Plots)Plotly.Plots.resize(h);});
  _print3DExagNote(plotXs.length, xs.length, r.estimated, subStep);
  const note=document.getElementById('d3PlotNote');if(note&&overlay.total)note.textContent+=' · '+t('res.viewer.drillholeDisplay').replace('{shown}',overlay.displayed).replace('{total}',overlay.total);
 }
@@ -14090,6 +14241,8 @@ body header.orebit-header .orebit-phase-pill {
      404 there -- window.__OREBIT_RT__ (injected by the EXE wrapper) is the
      existing signal used to tell the two builds apart at runtime. -->
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(!window.__OREBIT_RT__){document.querySelectorAll('[data-phase-switch],[data-desktop-cta]').forEach(function(el){el.hidden=false;});}}catch(e){}});</script>
+
+<script>/* @orebit-inline: shared/ui/shell-bridge.js */</script>
 
 
 <!--

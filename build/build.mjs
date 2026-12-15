@@ -45,11 +45,11 @@ verifyVendorAssets(VENDOR_DIR, path.join(HERE, "vendor-lock.json"));
 
 const ALL_PHASES = ["Core", "Assay", "Resource"];
 const requested = process.argv.slice(2);
-const phases = requested.length ? requested : ALL_PHASES;
+const phases = (requested.length ? requested : ALL_PHASES).filter((name) => name !== "GeoSuite");
 
-for (const name of phases) {
-  if (!ALL_PHASES.includes(name)) {
-    console.error(`FATAL: unknown phase "${name}" (expected one of ${ALL_PHASES.join(", ")})`);
+for (const name of requested) {
+  if (name !== "GeoSuite" && !ALL_PHASES.includes(name)) {
+    console.error(`FATAL: unknown phase "${name}" (expected one of ${ALL_PHASES.join(", ")}, GeoSuite)`);
     process.exit(2);
   }
 }
@@ -283,7 +283,20 @@ for (const name of phases) {
   const srcPath = path.join(SRC_DIR, `${name}.html`);
   const dstPath = path.join(DIST_DIR, `${name}.html`);
   const srcBytes = readFileSync(srcPath); // Buffer, no text decoding
-  const outBytes = stampSourceDigest(resolveInlineMarkers(srcBytes, name), name);
+  // WP-95: Core's diagnostics catalog is a shared classic script. Inject its
+  // inline marker immediately before the validation-repair consumer, without
+  // touching the phase source or any other build rule.
+  let injectedBytes = srcBytes;
+  if (name === "Core") {
+    const diagnosticsMarker = Buffer.from("/* @orebit-inline: shared/io/diagnostics.js */\n");
+    if (srcBytes.indexOf("shared/io/diagnostics.js") < 0) {
+      const anchor = Buffer.from("/* @orebit-inline: shared/ui/core-validation-repair.js */");
+      const at = srcBytes.indexOf(anchor);
+      if (at < 0) throw new Error("Core: cannot locate core-validation-repair.js inline marker");
+      injectedBytes = Buffer.concat([srcBytes.subarray(0, at), diagnosticsMarker, srcBytes.subarray(at)]);
+    }
+  }
+  const outBytes = stampSourceDigest(resolveInlineMarkers(injectedBytes, name), name);
   const prePatch = compactInlineStyles(compactNonGeneratedHtml(outBytes, name), name);
   writeFileSync(dstPath, prePatch); // Buffer, no text encoding
   patchToFixedPoint(dstPath, name);
@@ -293,6 +306,28 @@ for (const name of phases) {
   const finalBytes = readFileSync(dstPath);
   const totalSaved = (outBytes.length - prePatch.length) + stripped.saved;
   console.log(`  ${name}.html  ${srcBytes.length.toLocaleString("en-US")} bytes (src) -> ${finalBytes.length.toLocaleString("en-US")} bytes (dist, patched; ${stripped.removed.toLocaleString("en-US")} comments dropped, ${totalSaved.toLocaleString("en-US")} post-inline bytes saved)`);
+}
+
+// WP-U2: unified workspace shell. A separate document that lazily mounts the
+// three canonical engines as ?embed=1 iframes; it never carries engine code,
+// never runs a patcher, and never touches the content of Core/Assay/Resource.
+const SHELL_SRC = path.join(ROOT, "src", "ui", "shell", "GeoSuite.html");
+const SHELL_BUDGET = 200 * 1024;
+if (existsSync(SHELL_SRC)) {
+  const shellBytes = resolveInlineMarkers(readFileSync(SHELL_SRC), "GeoSuite");
+  const shellDst = path.join(DIST_DIR, "GeoSuite.html");
+  writeFileSync(shellDst, compactInlineStyles(compactNonGeneratedHtml(shellBytes, "GeoSuite"), "GeoSuite"));
+  const shellStripped = stripScriptComments(readFileSync(shellDst), "GeoSuite");
+  const shellText = shellStripped.bytes.toString("utf8");
+  const shellCompact = shellText.includes("`")
+    ? shellStripped.bytes
+    : Buffer.from(shellText.split("\n").map((l) => l.trim()).filter(Boolean).join("\n"), "utf8");
+  writeFileSync(shellDst, shellCompact);
+  const shellSize = readFileSync(shellDst).length;
+  console.log(`  GeoSuite.html  ${shellBytes.length.toLocaleString("en-US")} bytes (src) -> ${shellSize.toLocaleString("en-US")} bytes (dist, shell)`);
+  if (shellSize >= SHELL_BUDGET) {
+    throw new Error(`GeoSuite.html is ${shellSize} bytes, over the ${SHELL_BUDGET}-byte (${SHELL_BUDGET / 1024} KiB) shell budget`);
+  }
 }
 
 // The installable-app layer (src/pwa/: manifest, service worker, icons) so that

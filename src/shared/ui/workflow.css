@@ -90,7 +90,8 @@ body.screening-guided.screening-advanced-open nav.tabs .tab[data-workflow-advanc
 @media(min-width:1080px){
   body.screening-guided .wrap{grid-template-columns:240px minmax(0,1fr)!important}
   body.screening-guided .wrap>nav.tabs{padding:14px 10px!important}
-  body.screening-guided .wrap>nav.tabs .tab{min-height:44px!important;font-size:13px!important;line-height:1.4;gap:9px!important}
+  body.screening-guided .wrap>nav.tabs .tab{min-height:44px!important;font-size:13px!important;line-height:1.4;gap:9px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.screening-guided .wrap>nav.tabs .tab>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
   body.screening-guided .wrap>nav.tabs .tab[data-workflow-step]::after{content:attr(data-workflow-step);display:grid;place-items:center;flex:none;width:22px;height:22px;margin-left:auto;border:1px solid var(--border);border-radius:50%;font-size:11px;font-weight:600;line-height:1;color:var(--fg-mute);background:var(--bg)}
   body.screening-guided .wrap>nav.tabs .tab[aria-current="page"]::after{color:var(--accent);border-color:var(--accent)}
   body.screening-guided.assay-guided .wrap>nav.tabs .tab.workflow-reviewed::after{content:'✓'}
@@ -105,26 +106,34 @@ body.screening-guided.screening-advanced-open nav.tabs .tab[data-workflow-advanc
 
 .workflow-related{border-top:1px solid var(--border);margin-top:12px;padding-top:10px}.workflow-related-title{font-size:12px;color:var(--fg-mute);margin:0 0 8px}.workflow-related-actions{display:flex;gap:8px;flex-wrap:wrap}.workflow-related .btn{font-size:12px;white-space:normal;min-height:40px}.workflow-gate{font-size:13px;line-height:1.6;border-left:3px solid var(--warn,#d97706);padding:8px 12px}
 
-/* Sticky Back/Continue bar at the foot of a stage; the card above keeps the full action set. */
-.workflow-stage-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:12px;margin:24px 0 0;padding:12px 0 calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);background:var(--bg)}
-.workflow-stage-bar .btn{min-height:44px}
+/* Sticky Single-Line Decision Bar at the foot of every stage (Quick & Detailed). */
+.workflow-stage-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:nowrap;gap:10px;margin:16px 0 0;padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);background:var(--bg)}
+.workflow-stage-bar .btn{height:44px;min-height:44px;max-height:44px;padding:0 14px;line-height:1;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;justify-content:center;flex:0 1 auto;min-width:0}
+.workflow-stage-bar-mid{flex:0 0 auto!important}
+.workflow-stage-bar-next{flex:0 1 auto}
 .workflow-stage-bar-next[hidden]{display:none}
-.workflow-stage-bar-why{flex:1;min-width:0;font-size:12px;line-height:1.4;color:var(--fg-mute);text-align:right}
+.workflow-stage-bar-why{flex:1;min-width:0;font-size:12px;line-height:1.35;color:var(--fg-mute);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The tall Domain workspace has its own sticky step navigation; keep its
    return action in document flow so it never masks the plot or inspector. */
-body.core-guided #tab14 .workflow-stage-bar{position:static;flex-wrap:wrap}
-body.core-guided #tab14 .workflow-stage-bar .btn{min-width:0;flex-shrink:1;white-space:normal!important;overflow-wrap:anywhere}
+body.core-guided #tab14 .workflow-stage-bar{position:static}
 body.core-guided #tab14 .workflow-stage-bar-next{margin-left:auto}
-@container(max-width:340px){body.core-guided #tab14 .workflow-stage-bar .btn{flex-basis:100%}}
 /* Strip Log is a tall, scrollable plot: keep its stage actions after the plot
    in document flow so they never mask the depth tracks while scrolling. */
-body.core-guided #tab8 .workflow-stage-bar{position:static;flex-wrap:wrap}
+body.core-guided #tab8 .workflow-stage-bar{position:static}
 #compositeSensitivity .plot-container{min-height:0}
 body.screening-guided .panel :is(button,input,select,textarea,summary,a){scroll-margin-bottom:96px;scroll-margin-top:90px}
-@media(max-width:600px){.workflow-stage-bar{flex-wrap:wrap;gap:8px}.workflow-stage-bar-why{order:-1;flex-basis:100%;text-align:left}.workflow-stage-bar-why:empty{display:none}.workflow-stage-bar .btn{flex:1 1 0;min-width:0;white-space:normal!important;overflow-wrap:anywhere;text-align:center;justify-content:center}}
+@media(max-width:600px){
+  .workflow-stage-bar{flex-wrap:nowrap;gap:8px;padding:6px 0}
+  .workflow-stage-bar-why{display:none}
+  .workflow-stage-bar .btn{display:block;height:42px;min-height:42px;max-height:42px;line-height:40px;padding:0 10px;font-size:12px;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;text-align:center}
+  .workflow-stage-bar-back{flex:0 1 44%}
+  .workflow-stage-bar-mid{flex:0 0 auto;padding:0 10px}
+  .workflow-stage-bar-next{flex:1 1 0}
+  .workflow-stage-bar:has(.workflow-stage-bar-mid) .workflow-stage-bar-back{flex:0 1 35%}
+}
 body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflow-stage-bar-on .toast-container{bottom:calc(84px + env(safe-area-inset-bottom,0px))!important}
 /* Phones and tablets: sit on the fixed 65px bottom nav (v194 shell), not under it. */
-@media(max-width:768px){.workflow-stage-bar{bottom:calc(65px + env(safe-area-inset-bottom,0px));padding-bottom:12px}body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflow-stage-bar-on .toast-container{bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}}
+@media(max-width:768px){.workflow-stage-bar{bottom:calc(65px + env(safe-area-inset-bottom,0px));padding:6px 0}body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflow-stage-bar-on .toast-container{bottom:calc(140px + env(safe-area-inset-bottom,0px))!important}}
 
 /* A tour card must fit the actual viewport, including landscape phones. */
 .tour-card{box-sizing:border-box;width:min(380px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;padding:18px}
@@ -192,12 +201,21 @@ body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflo
 .domain-clip-scroll table{font-variant-numeric:tabular-nums}
 .domain-clip-scroll td{text-align:right;white-space:nowrap}
 
-/* Compact stage toolbar: results and remedy take precedence over tutorial prose. */
-.workflow-compact{padding:14px 18px;box-shadow:none;margin-bottom:16px}
-.workflow-compact:not(.workflow-optional) .workflow-insight{padding:8px 12px;margin:10px 0}
-.workflow-compact:not(.workflow-optional) .workflow-validation-summary{padding:20px;margin:16px 0}
-.workflow-compact .workflow-actions{margin:8px 0}
-.workflow-compact>.workflow-purpose{font-size:14px;line-height:1.5;max-width:64ch;margin:6px 0 14px}
+/* Compact stage toolbar: clean mock-aligned heading, quiet inline status, collapsed optional checks. */
+.workflow-compact{padding:0;box-shadow:none;margin-bottom:10px}
+.workflow-compact .workflow-eyebrow{line-height:1.2}
+.workflow-compact h2{font-size:22px;margin:2px 0 2px}
+.workflow-compact:not(.workflow-optional) .workflow-insight:not(.workflow-validation-summary){display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;padding:0!important;margin:2px 0 6px!important;border:0!important;border-radius:0!important;background:transparent!important}
+.workflow-compact:not(.workflow-optional) .workflow-insight:not(.workflow-validation-summary) strong{display:none}
+.workflow-compact:not(.workflow-optional) .workflow-insight:not(.workflow-validation-summary) p{margin:0;font-size:12.5px;line-height:1.4;color:var(--fg-mute)}
+.workflow-compact:not(.workflow-optional) .workflow-validation-summary{padding:14px;margin:8px 0}
+.workflow-compact .workflow-actions{margin:2px 0;gap:6px;align-items:center}
+.workflow-compact .workflow-actions>.btn{min-height:32px!important;padding:4px 12px!important;font-size:13px}
+.workflow-compact .workflow-actions>[data-workflow-inspect]{border:0!important;background:transparent!important;color:var(--fg-mute)!important;padding:2px 4px!important;min-height:28px!important;font-size:12px!important;font-weight:500!important;text-decoration:underline;text-underline-offset:3px;box-shadow:none!important}
+.workflow-compact .workflow-actions>[data-workflow-inspect]:hover{color:var(--accent)!important;background:transparent!important}
+.workflow-compact .workflow-actions:has(>[data-workflow-inspect]):not(:has(>:not([data-workflow-inspect]):not([data-action-role="next"]))){display:inline-flex;margin:0 14px 0 0;vertical-align:middle}
+.workflow-compact .workflow-actions:has(>[data-workflow-inspect]):not(:has(>:not([data-workflow-inspect]):not([data-action-role="next"])))~.workflow-related{display:inline-flex;margin:0;padding:0;vertical-align:middle}
+.workflow-compact>.workflow-purpose{font-size:13px;line-height:1.4;max-width:68ch;margin:2px 0 4px}
 /* One visible onward action. The footer invokes the existing owner control,
    retaining its real gating/parameters without a second competing Next above. */
 body.workflow-stage-bar-on .panel.active .assay-workflow-card>.workflow-actions>[data-action-role="next"]{display:none!important}
@@ -205,16 +223,35 @@ body.workflow-stage-bar-on .panel.active .assay-workflow-card>.workflow-actions>
    distinct cropped-data handoff and advanced exports available. */
 body.workflow-stage-bar-on #tab13 button[data-handoff="Assay"][onclick*="exportMasterCSV"],
 body.workflow-stage-bar-on #tab13 button[data-handoff="Resource"]{display:none!important}
-.workflow-compact .workflow-step-links{margin:8px 0;gap:4px}
-.workflow-compact .workflow-step-links button[data-action-role]{padding:6px 10px!important;border:0!important;min-height:44px;font-weight:500}
-.workflow-compact .workflow-step-links button[aria-current="step"]{background:rgba(0,140,131,.1)!important;color:var(--accent);font-weight:700}
-.workflow-help{font-size:12px;color:var(--fg-mute);margin-top:8px}
-.workflow-help>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.workflow-compact .workflow-step-links{margin:2px 0;padding:0;gap:2px;border-bottom:1px solid var(--border)}
+.workflow-compact .workflow-step-links button[data-action-role]{padding:4px 8px!important;border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;background:transparent!important;color:var(--fg-mute);min-height:30px;font-size:12px;font-weight:500}
+.workflow-compact .workflow-step-links button[data-action-role]:hover{color:var(--fg)}
+.workflow-compact .workflow-step-links button[aria-current="step"]{background:transparent!important;color:var(--accent)!important;border-bottom-color:var(--accent)!important;font-weight:700}
+@media(min-width:1080px){body:not(.journey-quick) .workflow-compact .workflow-step-links{display:none!important}}
+@media(pointer:coarse){.workflow-compact .workflow-step-links button[data-action-role]{min-height:40px;padding:6px 10px!important}}
+/* Domain Loop Bridge: clarifies Assay Domain Stats (populations) vs Core 3D Domain (geometry solid). */
+.workflow-domain-bridge{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0 6px;padding:5px 10px;border-radius:8px;background:var(--bg-soft,#f1f5f9);font-size:12px;line-height:1.35;color:var(--fg-mute)}
+.workflow-domain-sep{color:var(--fg-mute);user-select:none}
+.workflow-domain-step{padding:2px 8px;border-radius:6px;white-space:nowrap}
+.workflow-domain-step[aria-current="step"]{background:var(--accent-soft,rgba(0,140,131,.12));color:var(--accent,#008c83);font-weight:600}
+.workflow-help{font-size:12px;color:var(--fg-mute);margin-top:4px}
+.workflow-help>summary{cursor:pointer;min-height:34px;display:flex;align-items:center}
 .workflow-help>summary::before{content:'▸';margin-right:6px}.workflow-help[open]>summary::before{content:'▾'}
-.workflow-compact .workflow-related{margin-top:8px;padding-top:8px}
-.workflow-compact .workflow-related .btn[data-action-role]{border:0!important;padding:6px 8px!important;text-decoration:underline;text-underline-offset:3px;min-height:44px}
-.workflow-compact .workflow-gate{padding:6px 10px;margin:8px 0}
-@media(max-width:600px){.workflow-compact{padding:12px}.workflow-compact .workflow-step-links button[data-action-role]{padding:6px 8px!important}}
+.workflow-related-drawer{border:0;padding:0;margin:0}
+.workflow-related-drawer>summary.workflow-related-title{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;min-height:28px;margin:0;font-size:12px;font-weight:500;color:var(--fg-mute);user-select:none}
+.workflow-related-drawer>summary.workflow-related-title::-webkit-details-marker{display:none}
+.workflow-related-drawer>summary.workflow-related-title::before{content:'▸';font-size:11px;color:var(--fg-mute)}
+.workflow-related-drawer[open]>summary.workflow-related-title::before{content:'▾'}
+.workflow-related-drawer>summary.workflow-related-title:hover{color:var(--fg)}
+.workflow-related-drawer[open]>.workflow-related-actions{margin-top:6px;padding:6px 10px;border-radius:8px;background:var(--bg-soft,#f1f5f9)}
+.workflow-compact .workflow-related{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:2px;padding-top:2px;border-top:0}
+.workflow-compact .workflow-related-title{margin:0;white-space:nowrap}
+.workflow-compact .workflow-related-actions{gap:4px 8px}
+.workflow-compact .workflow-related .btn[data-action-role]{border:0!important;padding:2px 4px!important;text-decoration:underline;text-underline-offset:3px;min-height:26px!important;font-size:12px}
+.workflow-compact .workflow-gate{padding:5px 10px;margin:4px 0}
+.workflow-compact .resource-step-tabs{margin:2px 0 4px}
+.workflow-compact .resource-step-tab{min-height:32px!important;padding:4px 12px!important}
+@media(max-width:600px){.workflow-compact{padding:0}.workflow-compact .workflow-step-links button[data-action-role]{padding:6px 8px!important;min-height:38px}.workflow-compact .workflow-actions>.btn{flex:0 1 auto;min-height:40px!important}.workflow-compact .workflow-actions>[data-workflow-inspect]{min-height:36px!important}.workflow-compact .resource-step-tab{min-height:42px!important}.workflow-compact .workflow-related .btn[data-action-role]{min-height:36px!important}.workflow-related-drawer>summary.workflow-related-title{min-height:36px}}
 
 /* Owner Stage Mock: a quiet stage heading, bounded result canvas and numbered
    rail. The calculation owners and their controls remain in the live panels. */
@@ -382,7 +419,17 @@ html.orebit-rail-collapsed nav.tabs #journeyExplain{display:none}
 .var-step-card{position:relative}.var-step-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}.var-step-num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent,#087e82);color:#fff;font-size:12px;font-weight:700;flex:none}.workflow-decision-card{border:2px solid var(--accent,#087e82);background:rgba(0,140,131,.04)}
 #resultSummary .result-summary-metrics>div:nth-child(4){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M22 12h-4l-3 9L9 3l-3 9H2'/></svg>")}
 body.journey-quick header.orebit-header .toolbar a[data-desktop-cta]{display:none!important}
-#journeyBar.is-detailed{margin:0 0 6px}#journeyBar.is-detailed .journey-list{display:flex;flex-wrap:wrap;gap:3px;padding:0}#journeyBar.is-detailed .journey-stage{padding:2px 6px;font-size:11px;gap:4px}#journeyBar.is-detailed .journey-module{display:none}
+/* Opsi 1: Detailed mode shows ONE numbered workflow (the module sidebar), never a second 7-step bar.
+   Cross-module navigation lives in the unnumbered Header App Switcher (Core | Assay | Resource). */
+#journeyBar.is-detailed{display:none!important}
+.orebit-module-switch{display:inline-flex;align-items:center;gap:2px;margin:0 4px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--bg-alt,#f1f5f9);flex:none}
+.orebit-module-btn{min-height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--fg-body);font:inherit;font-size:13px;font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap}
+.orebit-module-btn:hover:not([aria-disabled="true"]):not(.is-current){color:var(--fg);background:rgba(15,23,42,.04)}
+.orebit-module-btn.is-current,.orebit-module-btn[aria-current="page"]{background:var(--bg);color:var(--accent);box-shadow:0 1px 2px rgba(15,23,42,.08);cursor:default}
+.orebit-module-btn[aria-disabled="true"]{opacity:.52;cursor:not-allowed}
+.orebit-module-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+body.journey-quick #orebitModuleSwitch{display:none!important}
+@media(max-width:1079px){#orebitModuleSwitch{display:none!important}}
 .workflow-dashboard-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8) var(--sp-12);flex-wrap:wrap;margin:var(--sp-2) 0 var(--sp-12)}.workflow-dashboard-head h1,.workflow-dashboard-head h2{margin:0;font-size:var(--fs-24);line-height:1.25}
 .journey-quick .workflow-dashboard-head{margin:0 0 var(--sp-24)}
 .journey-quick .workflow-dashboard-head>.workflow-orientation,.journey-quick .workflow-dashboard-head>.workflow-purpose{flex:1 1 100%;margin:0}
@@ -447,17 +494,20 @@ html body #orebitProfileMenu [role="menuitem"]{min-height:44px!important;font-si
  html body header.workflow-header :is(#orebitAiHeaderBtn,#orebitHelpBtn,#orebitProfileBtn){width:44px!important;padding:0!important}
 }
 @media(max-width:768px){
- html body header.orebit-header.workflow-header{gap:8px!important;padding:0 12px!important}
- html body header.workflow-header .brand{gap:6px!important;flex:1!important}
+ html body header.orebit-header.workflow-header{gap:6px!important;padding:0 10px!important}
+ html body header.workflow-header .brand{gap:6px!important;flex:1 1 auto!important;min-width:0!important;overflow:hidden!important}
  html body header.workflow-header .workflow-brand-owner{display:none}
  html body header.workflow-header .logo{width:24px!important;height:24px!important;flex:none!important}
- html body header.workflow-header .toolbar{gap:0!important}
- html body header.workflow-header #journeyMode button{padding:0 8px!important}
+ html body header.workflow-header .toolbar{gap:4px!important}
+ html body header.workflow-header #journeyMode{flex-shrink:0!important;overflow:visible!important}
+ html body header.workflow-header #journeyMode button{width:auto!important;flex:0 0 auto!important;padding:0 10px!important;white-space:nowrap!important}
 }
 @media(max-width:480px){
  html body header.orebit-header.workflow-header{gap:var(--sp-4)!important;padding:0 var(--sp-8)!important}
- html body header.workflow-header h1{font-size:var(--fs-14)!important}
- html body header.workflow-header #journeyMode button{padding:0 var(--sp-8)!important;font-size:var(--fs-12)!important}
+ html body header.workflow-header h1{font-size:var(--fs-14)!important;overflow:hidden;text-overflow:ellipsis}
+ html body header.workflow-header #journeyMode button{padding:0 var(--sp-8)!important;font-size:var(--fs-12)!important;min-height:44px!important}
+ html body header.workflow-header #journeyMode button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--bg-alt,#f1f5f9),inset 0 0 0 3px var(--border)!important}
+ html body header.workflow-header :is(#orebitAiHeaderBtn,#orebitHelpBtn,#orebitProfileBtn){width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important}
 }
 @media(max-width:360px){
  html body header.orebit-header.workflow-header{flex-wrap:wrap!important;padding-bottom:8px!important}
@@ -467,6 +517,9 @@ html body #orebitProfileMenu [role="menuitem"]{min-height:44px!important;font-si
 html body #orebitProfileMenu [data-install-app][hidden]{display:none!important}
 html body #orebitHelpMenu a[href="https://saweria.co/orebitindonesia"]{background:var(--bg)!important;color:var(--fg-body)!important}
 .js-plotly-plot>[data-export-png]{top:34px!important;right:8px!important;z-index:5!important}
+.js-plotly-plot:not(:has(.modebar))>[data-export-png]{top:4px!important;right:6px!important}
+.assay-workflow-card h2[tabindex="-1"]:focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
+html[data-theme="dark"],body.dark{color-scheme:dark}
 body.resource-viewer-open #tab11 .workflow-stage-bar{position:static!important;margin-top:16px}
 html.orebit-quick-passthrough body>*:not(#orebitQuickLoadingOverlay){opacity:0!important;pointer-events:none!important}
 .orebit-chat-free-card{display:grid;gap:6px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--border);border-radius:8px;background:var(--accent-soft,#e6f4f3)}
@@ -506,17 +559,100 @@ body.journey-quick #resultSummary[data-state="empty"] .result-summary-metrics{ma
 body.journey-quick .workflow-insight.resource-handoff-notice{border:0;border-left:3px solid var(--accent,#008c83);padding:var(--sp-8) var(--sp-12);margin:0}
 body.journey-quick #coreQuickMoreWrap{padding:var(--sp-16);margin-top:var(--sp-16);margin-bottom:var(--sp-16)}
 body.journey-quick .kpi-tile .sub,body.journey-quick .stat-box .sub,body.journey-quick .metric-tile .sub{font-size:var(--fs-12);margin-top:var(--sp-4)}
-.orebit-orient{background:var(--accent-soft,rgba(0,140,131,.08));border:0;border-radius:var(--r-card,12px);padding:var(--sp-16,16px);margin:0 0 var(--sp-16,16px)}
-.orebit-orient-eyebrow{display:block;font-size:var(--fs-12,12px);font-weight:600;color:var(--accent,#008c83);margin:0 0 var(--sp-4,4px)}
-.orebit-orient h2{font-size:var(--fs-20,20px);margin:0 0 var(--sp-8,8px)}
-.orebit-orient p{margin:0 0 var(--sp-12,12px);max-width:60ch;font-size:var(--fs-14,14px)}
-.orebit-orient-next{color:var(--fg-mute,#475569);font-size:var(--fs-14,14px)}
-.orebit-toolstrip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-8,8px);margin:0 0 var(--sp-12,12px)}
+.orebit-orient{background:var(--accent-soft,rgba(0,140,131,.08));border:0;border-radius:var(--r-card,12px);padding:var(--sp-12,12px) var(--sp-16,16px);margin:0 0 var(--sp-12,12px)}
+.orebit-orient-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8,8px);margin:0 0 var(--sp-8,8px)}
+.orebit-orient-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--sp-4,4px) var(--sp-8,8px);min-width:0}
+.orebit-orient-eyebrow{display:inline-block;font-size:var(--fs-12,12px);font-weight:600;color:var(--accent,#008c83);margin:0}
+.orebit-orient h2{font-size:var(--fs-16,16px);margin:0}
+.orebit-orient #orebitOrientClose{flex:none;min-height:36px;padding:var(--sp-4,4px) var(--sp-12,12px);font-size:var(--fs-12,12px)}
+.orebit-orient p{margin:0 0 var(--sp-4,4px);max-width:70ch;font-size:var(--fs-12,12px)}
+.orebit-orient-next{color:var(--fg-mute,#475569);margin:0;font-size:var(--fs-12,12px)}
+.orebit-toolstrip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-8,8px);margin:0 0 var(--sp-8,8px)}
 .orebit-tool{padding:var(--sp-8,8px) var(--sp-12,12px);border-radius:var(--r-card,8px);background:var(--bg,#fff);min-width:0;border:0}
 .orebit-tool b{display:block;font-size:var(--fs-14,14px)}
 .orebit-tool span{display:block;font-size:var(--fs-12,12px);color:var(--fg-mute,#475569);overflow-wrap:anywhere}
 .orebit-tool[aria-current="step"]{outline:2px solid var(--accent,#008c83);outline-offset:-2px}
 .orebit-tool[aria-current="step"] b{color:var(--accent,#008c83)}
-@media(max-width:640px){.orebit-toolstrip{grid-template-columns:1fr}}
+@media(max-width:640px){
+  .orebit-orient{padding:var(--sp-12,12px)}
+  .orebit-tool{padding:var(--sp-4,4px) var(--sp-8,8px);text-align:center}
+  .orebit-tool span,.orebit-orient-next{display:none}
+}
 .orebit-orient-reopen{display:inline-flex;align-items:center;min-height:44px;border:0;background:none;color:var(--accent,#008c83);font-weight:600;padding:0;margin:0 0 var(--sp-8,8px);cursor:pointer;font-size:var(--fs-14,14px)}
 .orebit-orient-reopen:hover{text-decoration:underline}
+
+/* Unified workspace shell embed mode. Activated only when shell-bridge.js
+   sees ?embed=1 on the engine URL; standalone modules are untouched. */
+html.orebit-embed { height: 100%; }
+html.orebit-embed body { height: 100%; overflow-y: auto; overflow-x: hidden; margin: 0; }
+html.orebit-embed header.orebit-header,
+html.orebit-embed body header.orebit-header.workflow-header,
+html.orebit-embed nav.tabs,
+html.orebit-embed .mobile-menu-toggle,
+html.orebit-embed .mobile-menu-backdrop,
+html.orebit-embed #journeyBar,
+html.orebit-embed #journeyExplain,
+html.orebit-embed #journeyMode,
+html.orebit-embed #orebitModuleSwitch,
+html.orebit-embed .orebit-module-switch,
+html.orebit-embed .workflow-stage-bar,
+html.orebit-embed .orebit-orient,
+html.orebit-embed #orebitQuickLoadingOverlay,
+html.orebit-embed footer.orebit-footer {
+  display: none !important;
+}
+html.orebit-embed main,
+html.orebit-embed .container {
+  padding-top: 12px;
+  max-width: 1120px;
+}
+/* WP-U5: the shell owns navigation, so the engine's old rail column must not
+   reserve its 240px track. Both the v194 patcher and the guided-workflow block
+   declare that grid with !important, so the embed reset has to out-rank them
+   and land in a single content column. */
+html.orebit-embed .wrap,
+html.orebit-embed body .wrap,
+html.orebit-embed body.screening-guided .wrap {
+  display: block !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  margin: 0 auto !important;
+  padding: 16px 24px 28px !important;
+  box-sizing: border-box !important;
+  overflow-x: clip !important;
+}
+html.orebit-embed .wrap > .panel,
+html.orebit-embed body .wrap > .panel,
+html.orebit-embed body.screening-guided .wrap > .panel {
+  grid-column: 1 / -1 !important;
+  max-width: none !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+}
+/* A rail that repeats the shell's project tree only costs ~48px of vertical
+   space per stage. Stage actions, internal sub-tabs (Upload/Setup, etc.) and
+   the related-checks actions stay; those are not tree duplicates. */
+html.orebit-embed .workflow-step-links {
+  display: none !important;
+}
+/* The engine's own phone nav would stack on the shell's fixed bottom bar. */
+html.orebit-embed #orebitChatPanel {
+  top: 0 !important;
+  height: 100% !important;
+}
+html.orebit-embed #mobileBottomNav,
+html.orebit-embed .mobile-bottom-nav,
+html.orebit-embed #mobileNavDrawer,
+html.orebit-embed .mobile-nav-drawer,
+html.orebit-embed .mobile-nav-drawer-backdrop {
+  display: none !important;
+}
+@media (max-width: 768px) {
+  html.orebit-embed .wrap,
+  html.orebit-embed body .wrap,
+  html.orebit-embed body.screening-guided .wrap {
+    padding: 12px 16px 24px !important;
+  }
+}

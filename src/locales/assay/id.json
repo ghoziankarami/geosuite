@@ -1188,7 +1188,7 @@
   "asy.checkpointReturn.projectConflict": "Proyek Assay tersimpan tidak dapat memulihkan checkpoint Core dan geologi terverifikasi. Data proyek yang dibuka tetap dipertahankan.",
   "asy.workflow.estimation.title": "Gunakan domain Core di Assay",
   "asy.workflow.estimation.explanation": "Pratinjau sampel, lalu terapkan domain untuk melihat statistiknya. Assay asli tetap utuh.",
-  "asy.workflow.estimation.blockedGeology": "Muat revisi geologi tervalidasi yang cocok dari Core sebelum meninjau populasi estimasi.",
+  "asy.workflow.estimation.blockedGeology": "Memakai domain tabel Assay (tanpa solid 3D Core). Statistik di bawah tetap aktif — lanjut ke Komposit & Resource, atau buka Core → Domain 3D untuk solid 3D.",
   "asy.workflow.estimation.blockedMembership": "Revisi Core ini belum membawa paket keanggotaan interval terukur yang terverifikasi. Koordinat midpoint tidak menggantikan endpoint terukur.",
   "asy.workflow.estimation.domains": "Sertakan domain geologi",
   "asy.workflow.estimation.chooseDomain": "Pilih domain yang disertakan",
@@ -1293,7 +1293,7 @@
   "journey.explain.toQuick": "Pindah ke Quick",
   "journey.explain.hint": "Semua pengaturan tetap satu klik.",
   "journey.mode.quick": "Cepat",
-  "journey.mode.detailed": "Terperinci",
+  "journey.mode.detailed": "Rinci",
   "journey.quick.add": "Tambah data",
   "journey.quick.check": "Periksa",
   "journey.quick.estimate": "Estimasi",
@@ -1454,5 +1454,12 @@
   "chat.freeConnected": "AI gratis terhubung (kunci hanya di memori). Siap dipakai.",
   "chat.freeConnectErr": "Gagal menyelesaikan koneksi AI gratis: ",
   "chat.freeConnectCspErr": "Callback masuk diblokir: host tujuan belum aktif.",
-  "chat.freeConnectHttpOnly": "Masuk OpenRouter 1-klik memerlukan GeoSuite dibuka lewat https:// atau localhost."
+  "chat.freeConnectHttpOnly": "Masuk OpenRouter 1-klik memerlukan GeoSuite dibuka lewat https:// atau localhost.",
+  "flow.bar.quick": "Cepat",
+  "flow.bar.detailed": "Rinci",
+  "flow.bar.domain3d": "Domain 3D",
+  "flow.domainLoop.label": "Alur domain",
+  "flow.domainLoop.stats": "1. Assay · Statistik Domain (populasi)",
+  "flow.domainLoop.geom": "2. Core · Domain 3D (solid geometri)",
+  "flow.domainLoop.use": "3. Komposit & Resource (clip blok 3D)"
 }

@@ -61,6 +61,9 @@ try:
         check(not any(x['severity']=='fail' for x in checks),'Four uploaded original CSVs pass actual validation')
         before=c.evaluate('JSON.stringify([STATE.collar,STATE.assay,STATE.geology])')
         for stage in (3,4,5,6):
+            drawer=c.locator('#tab7 details.workflow-related-drawer')
+            if drawer.count() and not drawer.evaluate('e=>e.open'):
+                drawer.locator(':scope > summary').click()
             c.locator(f'#tab7 [data-related-stage="{stage}"]').click()
             check(c.locator(f'#tab{stage}').evaluate('e=>e.classList.contains("active")'),'Validation opens source table '+str(stage)+' directly')
             check(c.locator('#orebitCrumb').inner_text()==c.locator('nav.tabs .tab').nth(stage-1).inner_text().strip(),'Core header follows directly opened source table '+str(stage))
@@ -98,6 +101,9 @@ try:
         for origin,targets in inventory.items():
             for target in targets:
                 a.evaluate('(n)=>showTab(n)',origin)
+                drawer=a.locator(f'#tab{origin} details.workflow-related-drawer')
+                if drawer.count() and not drawer.evaluate('e=>e.open'):
+                    drawer.locator(':scope > summary').click()
                 a.locator(f'#tab{origin} [data-related-stage="{target}"]').click()
                 check(a.locator(f'#tab{target}').evaluate('e=>e.classList.contains("active")'),'Assay related tool '+str(target)+' opens directly from '+str(origin))
                 check(a.locator('#orebitCrumb').inner_text()==a.locator('nav.tabs .tab').nth(target-1).inner_text().strip(),'Assay header follows directly opened related tool '+str(target))
@@ -230,6 +236,9 @@ try:
         r.locator('.panel.active button:visible',has_text=report_name).first.click()
         check(r.locator('#pdf-export-btn').is_visible(), 'The native report remains available on demand after Quick Estimate')
         model=r.evaluate('JSON.stringify([blockState.blocks,estimState.results])')
+        drawer=r.locator('#tab12 details.workflow-related-drawer')
+        if drawer.count() and not drawer.evaluate('e=>e.open'):
+            drawer.locator(':scope > summary').click()
         r.locator('#tab12 [data-related-stage="11"]').click()
         r.wait_for_function('()=>!!d3Plot.data?.length || !!document.querySelector("#threeDFallback .js-plotly-plot")')
         check(r.locator('#tab11 .workflow-stage-bar button').first.inner_text() == '← Back to ' + r.locator('nav.tabs .tab').nth(11).inner_text().strip(), 'Viewer Back remembers the report that opened it')
@@ -258,6 +267,9 @@ try:
         # Known-answer estimated fixture isolates rendering from expensive estimation; values must stay unchanged.
         r.evaluate("""() => {blockState.blocks=Array.from({length:2100},(_,i)=>({cx:(i%30)*10,cy:(Math.floor(i/30)%10)*10,cz:Math.floor(i/300)*5}));blockState.size=[10,10,5];estimState.results={ok:Array.from({length:2100},(_,i)=>i%5),idw:Array(2100).fill(1),nn:Array(2100).fill(1),variance:Array(2100).fill(2),nNb:Array(2100).fill(6),estimated:2100};estimState.done=true;classState.labels=null;window.webglAvailable=()=>true;window._plots=[];window._realNewPlot=Plotly.newPlot;Plotly.newPlot=function(id,data,layout){if(id==='d3Plot'){_plots.push({data,layout});document.getElementById(id).textContent='known-geometry-render';return Promise.resolve()}return _realNewPlot.apply(this,arguments)};showTab(6)}""")
         values=r.evaluate('JSON.stringify([blockState.blocks,estimState.results])')
+        drawer=r.locator('#tab6 details.workflow-related-drawer')
+        if drawer.count() and not drawer.evaluate('e=>e.open'):
+            drawer.locator(':scope > summary').click()
         r.locator('#tab6 [data-related-stage="11"]').click()
         check(r.locator('#orebitCrumb').inner_text()==r.locator('nav.tabs .tab').nth(10).inner_text().strip(),'Resource header follows direct 3D inspection')
         check(r.locator('#d3Rep').input_value()=='surface','Estimated geometry starts as a connected full-grid surface')

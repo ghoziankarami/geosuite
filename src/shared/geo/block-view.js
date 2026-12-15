@@ -60,7 +60,7 @@ function blockGradeScale(values, options = {}, unit = '') {
   const fmt = x => blockGradeNumber(x) + (unit ? ' ' + unit : '');
   const labels = breaks.length ? [
     '≤ ' + fmt(breaks[0]),
-    ...breaks.slice(1).map((b, i) => fmt(breaks[i]) + ' < g ≤ ' + fmt(b)),
+    ...breaks.slice(1).map((b, i) => blockGradeNumber(breaks[i]) + '–' + fmt(b)),
     '> ' + fmt(breaks[breaks.length - 1])
   ] : [min == null ? 'No finite grades' : min === max ? fmt(min) : fmt(min) + '–' + fmt(max)];
   const colors = blockGradePalette(options.palette, labels.length);

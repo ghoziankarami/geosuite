@@ -1188,7 +1188,7 @@
   "asy.checkpointReturn.projectConflict": "The saved Assay project could not restore its verified Core checkpoint and geology. The loaded project data is retained.",
   "asy.workflow.estimation.title": "Use Core domains in Assay",
   "asy.workflow.estimation.explanation": "Preview samples, then apply domains to view their statistics. Original assays stay unchanged.",
-  "asy.workflow.estimation.blockedGeology": "Load the matching accepted geological revision from Core before reviewing an estimation population.",
+  "asy.workflow.estimation.blockedGeology": "Using Assay table domains (no 3D Core solid). Stats below are active — continue to Composite & Resource as-is, or open Core → 3D Domain to lock to a 3D solid.",
   "asy.workflow.estimation.blockedMembership": "This Core revision has no verified measured interval-membership packet. Midpoint coordinates cannot replace measured endpoints.",
   "asy.workflow.estimation.domains": "Include geological domains",
   "asy.workflow.estimation.chooseDomain": "Select domains to include",
@@ -1454,5 +1454,12 @@
   "chat.freeConnected": "Free AI connected (key kept in memory only). Ready to chat.",
   "chat.freeConnectErr": "Could not finish free AI connection: ",
   "chat.freeConnectCspErr": "Sign-in callback blocked: approved host is not active.",
-  "chat.freeConnectHttpOnly": "1-click OpenRouter sign-in requires opening GeoSuite via https:// or localhost."
+  "chat.freeConnectHttpOnly": "1-click OpenRouter sign-in requires opening GeoSuite via https:// or localhost.",
+  "flow.bar.quick": "Quick",
+  "flow.bar.detailed": "Detailed",
+  "flow.bar.domain3d": "3D Domain",
+  "flow.domainLoop.label": "Domain workflow",
+  "flow.domainLoop.stats": "1. Assay · Domain Stats (populations)",
+  "flow.domainLoop.geom": "2. Core · 3D Domain (geometry solid)",
+  "flow.domainLoop.use": "3. Composite & Resource (3D block clip)"
 }

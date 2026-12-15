@@ -9,10 +9,13 @@ served from its own root exactly as the web root is laid out:
   1. the manifest parses and Chromium reports the app as installable
      (CDP Page.getInstallabilityErrors == []);
   2. the service worker precaches the whole app shell on install;
-  3. with the network OFF, all three modules open and load their sample data;
+  3. with the network OFF, GeoSuite.html and all three modules open and load
+     their sample data;
   4. the "Install app" button replays the browser's install prompt;
   5. the button never appears inside the Desktop EXE (window.__OREBIT_RT__).
-  6. a real v4 -> v5 worker update replaces cached jsPDF on its first request;
+  6. the unified GeoSuite.html shell installs, registers ./service-worker.js,
+     and reloads offline with the Core sample data;
+  7. a real v5 -> v6 worker update replaces cached jsPDF on its first request;
      an interrupted update retains the old offline shell and saved projects.
 
 Before this, the deployed service worker cached the module pages under their
@@ -128,8 +131,8 @@ def serve(directory: Path):
     return httpd, f"http://localhost:{port}"
 
 
-SHELL = ["/Core.html", "/Assay.html", "/Resource.html", "/vendor/plotly.min.js", "/vendor/jspdf.umd.min.js",
-         "/vendor/html2canvas.min.js", "/vendor/jszip.min.js", "/manifest.webmanifest", "/pwa/icon-192.png",
+SHELL = ["/GeoSuite.html", "/Core.html", "/Assay.html", "/Resource.html", "/vendor/plotly.min.js", "/vendor/jspdf.umd.min.js",
+         "/vendor/html2canvas.min.js", "/vendor/jszip.min.js", "/vendor/three.min.js", "/manifest.webmanifest", "/pwa/icon-192.png",
          "/pwa/icon-512.png", "/pwa/icon-maskable-512.png", "/pwa/apple-touch-icon.png"]
 
 
@@ -152,12 +155,21 @@ def worker_upgrade(browser_type, site, new_worker):
             <script>navigator.serviceWorker.register('./service-worker.js');</script></body></html>'''
         for module in ("Core", "Assay", "Resource"):
             (upgrade_site / (module + ".html")).write_text(html)
-        # Preserve the former v4 namespace and stale-while-revalidate strategy.
-        # The independent checks below require literal v4/v5 cache identities.
-        legacy_worker = new_worker.replace("'geosuite-app-v5:'", "'geosuite-app-v4:'")
-        (upgrade_site / "service-worker.js").write_text(legacy_worker + "\n// legacy v4 fixture\n")
-        old_vendor = "window.__pwaVendorIdentity='legacy-v4';\n"
-        new_vendor = "window.__pwaVendorIdentity='updated-v5';\n" + (site / "vendor/jspdf.umd.min.js").read_text()
+        # GeoSuite.html is validated through the shell protocol marker, not the
+        # engine OREBIT_BUILD_ID, so the synthetic shell must carry it.
+        (upgrade_site / "GeoSuite.html").write_text(
+            '<!doctype html><html><head>'
+            '<script>window.__OREBIT_SHELL_PROTO="orebit-shell-v1";</script>'
+            '<link rel="manifest" href="./manifest.webmanifest"></head>'
+            '<body>GeoSuite shell fixture'
+            '<script>navigator.serviceWorker.register("./service-worker.js");</script>'
+            '</body></html>')
+        # Preserve the former v5 namespace and stale-while-revalidate strategy.
+        # The independent checks below require literal v5/v6 cache identities.
+        legacy_worker = new_worker.replace("'geosuite-app-v6:'", "'geosuite-app-v5:'")
+        (upgrade_site / "service-worker.js").write_text(legacy_worker + "\n// legacy v5 fixture\n")
+        old_vendor = "window.__pwaVendorIdentity='legacy-v5';\n"
+        new_vendor = "window.__pwaVendorIdentity='updated-v6';\n" + (site / "vendor/jspdf.umd.min.js").read_text()
         vendor = upgrade_site / "vendor/jspdf.umd.min.js"
         vendor.write_text(old_vendor, newline="\n")
         httpd, base = serve(upgrade_site)
@@ -173,28 +185,28 @@ def worker_upgrade(browser_type, site, new_worker):
         if not pg.evaluate("navigator.storage.persist()"):
             raise RuntimeError("persistent storage was not granted to the upgrade fixture")
         wait_async(pg, """async()=>navigator.serviceWorker.controller &&
-            (await caches.keys()).includes('geosuite-app-v4:/') &&
-            !!await (await caches.open('geosuite-app-v4:/')).match('/vendor/jspdf.umd.min.js')""", timeout=60)
+            (await caches.keys()).includes('geosuite-app-v5:/') &&
+            !!await (await caches.open('geosuite-app-v5:/')).match('/vendor/jspdf.umd.min.js')""", timeout=60)
         pg.reload(wait_until="load")
         # The reload starts a background soft update of the same worker. Let it
         # settle before the worker file is rewritten, or that in-flight fetch races
         # the rewrite and Chromium can discard the registration.
         # Let the reload's automatic update check settle before replacing the
         # fixture file. Calling update() again here can race Chromium's own
-        # check and discard the otherwise active worker. The real v4→v5 update
+        # check and discard the otherwise active worker. The real v5→v6 update
         # below still calls update() and asserts failure, retry, activation,
         # cache replacement and project preservation.
         pg.wait_for_timeout(500)
         wait_async(pg, """async()=>{const r=await navigator.serviceWorker.getRegistration();
             return !!r&&!r.installing&&!r.waiting&&r.active?.state==='activated'&&!!navigator.serviceWorker.controller}""", timeout=60)
-        check("upgrade fixture runs the cached legacy vendor", pg.evaluate("window.__pwaVendorIdentity==='legacy-v4'"))
+        check("upgrade fixture runs the cached legacy vendor", pg.evaluate("window.__pwaVendorIdentity==='legacy-v5'"))
         pg.evaluate("""async()=>{
             localStorage.setItem('pwa-upgrade-project','saved-project');
             const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('pwa-upgrade-projects',1);
                 r.onupgradeneeded=()=>r.result.createObjectStore('projects');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
             await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');
                 tx.objectStore('projects').put({name:'synthetic-project',holes:['UPGRADE-001']},'saved');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
-            const other=await caches.open('geosuite-app-v4:/other/');
+            const other=await caches.open('geosuite-app-v5:/other/');
             await other.put('/other/keep.txt',new Response('other-scope-shell'));
             const unrelated=await caches.open('unrelated-app-cache');
             await unrelated.put('/keep.txt',new Response('unrelated-shell'));
@@ -238,48 +250,48 @@ def worker_upgrade(browser_type, site, new_worker):
         empty_js_state = pg.evaluate(update)
         check("empty HTTP 200 JS response rejects the new worker", empty_js_state == "redundant", empty_js_state)
         caches_after_failure = pg.evaluate("async()=>await caches.keys()")
-        check("failed upgrade retains old shell without publishing an incomplete v5 cache",
-              "geosuite-app-v4:/" in caches_after_failure and "geosuite-app-v5:/" not in caches_after_failure,
+        check("failed upgrade retains old shell without publishing an incomplete v6 cache",
+              "geosuite-app-v5:/" in caches_after_failure and "geosuite-app-v6:/" not in caches_after_failure,
               str(caches_after_failure))
         ctx.set_offline(True)
         pg.reload(wait_until="load")
         check("old worker and vendor still open offline after interrupted update",
-              pg.evaluate("window.__pwaVendorIdentity==='legacy-v4' && localStorage.getItem('pwa-upgrade-project')==='saved-project'"))
+              pg.evaluate("window.__pwaVendorIdentity==='legacy-v5' && localStorage.getItem('pwa-upgrade-project')==='saved-project'"))
         ctx.set_offline(False)
         httpd.test_responses.clear()
         state = pg.evaluate(update)
-        check("retry installs and activates the complete v5 worker", state == "activated", state)
+        check("retry installs and activates the complete v6 worker", state == "activated", state)
         pg.wait_for_function("()=>navigator.serviceWorker.controller!==window.__previousPwaWorker", timeout=60000)
         activated_caches = pg.evaluate("async()=>await caches.keys()")
-        has_v5 = "geosuite-app-v5:/" in activated_caches and "geosuite-app-v4:/" not in activated_caches
-        check("retry activates the new cache version", has_v5, str(activated_caches))
-        if not has_v5:
+        has_v6 = "geosuite-app-v6:/" in activated_caches and "geosuite-app-v5:/" not in activated_caches
+        check("retry activates the new cache version", has_v6, str(activated_caches))
+        if not has_v6:
             return
         first_vendor = pg.evaluate("async()=>(await fetch('/vendor/jspdf.umd.min.js')).text()")
         check("first vendor response after activation is the new library", first_vendor == new_vendor,
               f"actual={len(first_vendor)}:{first_vendor[:64]!r} expected={len(new_vendor)}:{new_vendor[:64]!r}")
-        cached_vendor = pg.evaluate("async()=>(await (await caches.open('geosuite-app-v5:/')).match('/vendor/jspdf.umd.min.js')).text()")
-        check("v5 caches the new fixture marker and exact shipped jsPDF bytes", cached_vendor == new_vendor,
+        cached_vendor = pg.evaluate("async()=>(await (await caches.open('geosuite-app-v6:/')).match('/vendor/jspdf.umd.min.js')).text()")
+        check("v6 caches the new fixture marker and exact shipped jsPDF bytes", cached_vendor == new_vendor,
               f"actual={len(cached_vendor)}:{cached_vendor[:64]!r} expected={len(new_vendor)}:{new_vendor[:64]!r}")
         pg.reload(wait_until="load")
         check("updated page executes jsPDF 4.2.1 immediately",
-              pg.evaluate("window.__pwaVendorIdentity==='updated-v5' && window.jspdf?.jsPDF.version==='4.2.1'"))
+              pg.evaluate("window.__pwaVendorIdentity==='updated-v6' && window.jspdf?.jsPDF.version==='4.2.1'"))
         ctx.set_offline(True)
         pg.reload(wait_until="load")
         check("updated jsPDF 4.2.1 also executes on offline reload",
-              pg.evaluate("window.__pwaVendorIdentity==='updated-v5' && window.jspdf?.jsPDF.version==='4.2.1'"))
+              pg.evaluate("window.__pwaVendorIdentity==='updated-v6' && window.jspdf?.jsPDF.version==='4.2.1'"))
         retained = pg.evaluate("""async()=>{
             const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('pwa-upgrade-projects',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
             const project=await new Promise((resolve,reject)=>{const r=db.transaction('projects').objectStore('projects').get('saved');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();
             const keys=await caches.keys();
             return {local:localStorage.getItem('pwa-upgrade-project'),project,keys,
-                other:await (await (await caches.open('geosuite-app-v4:/other/')).match('/other/keep.txt')).text(),
+                other:await (await (await caches.open('geosuite-app-v5:/other/')).match('/other/keep.txt')).text(),
                 unrelated:await (await (await caches.open('unrelated-app-cache')).match('/keep.txt')).text()};
         }""")
         check("worker upgrade preserves localStorage and IndexedDB projects",
               retained["local"] == "saved-project" and retained["project"] == {"name": "synthetic-project", "holes": ["UPGRADE-001"]}, str(retained["project"]))
         check("activation removes only the obsolete cache of this scope",
-              "geosuite-app-v4:/" not in retained["keys"] and "geosuite-app-v5:/" in retained["keys"]
+              "geosuite-app-v5:/" not in retained["keys"] and "geosuite-app-v6:/" in retained["keys"]
               and retained["other"] == "other-scope-shell" and retained["unrelated"] == "unrelated-shell", str(retained["keys"]))
     except Exception as exc:
         details = {'error': str(exc).splitlines()[0], 'workerRequests': httpd.test_worker_requests if httpd else []}
@@ -294,7 +306,7 @@ def worker_upgrade(browser_type, site, new_worker):
             }""")
         except Exception as diagnostic_error:
             details['diagnosticError'] = str(diagnostic_error).splitlines()[0]
-        check("real v4-to-v5 browser upgrade completes", False, str(details)[:1200])
+        check("real v5-to-v6 browser upgrade completes", False, str(details)[:1200])
     finally:
         if ctx:
             ctx.close()
@@ -318,7 +330,7 @@ def verify_four_layouts(browser_type, dist, app_vendor, root):
     try:
         def populate_layout(dest: Path):
             dest.mkdir(parents=True, exist_ok=True)
-            for f in ("Core.html", "Assay.html", "Resource.html", "manifest.webmanifest", "service-worker.js"):
+            for f in ("GeoSuite.html", "Core.html", "Assay.html", "Resource.html", "manifest.webmanifest", "service-worker.js"):
                 shutil.copy2(dist / f, dest / f)
             shutil.copytree(dist / "pwa", dest / "pwa")
             shutil.copytree(app_vendor, dest / "vendor")
@@ -333,7 +345,7 @@ def verify_four_layouts(browser_type, dist, app_vendor, root):
         httpd, base = serve(layout_root)
         for layout_name, prefix in (("root", ""), ("legacy /try/", "/try"), ("staging", "/staging"), ("release", "/release")):
             scope = prefix + "/"
-            cache_name = f"geosuite-app-v5:{scope}"
+            cache_name = f"geosuite-app-v6:{scope}"
             profile = Path(tempfile.mkdtemp(prefix=f"pwa-layout-{prefix.strip('/') or 'root'}-"))
             ctx = browser_type.launch_persistent_context(
                 str(profile), headless=True, args=["--no-sandbox", "--disable-gpu"]
@@ -412,6 +424,15 @@ def verify_four_layouts(browser_type, dist, app_vendor, root):
                     )
                     check(f"{layout_name} layout works offline with vendor + preserved storage ({mod})", ok)
                     op.close()
+                op = ctx.new_page()
+                try:
+                    op.goto(f"{base}{scope}GeoSuite.html?source=app", wait_until="load", timeout=60000)
+                    op.wait_for_function("() => window.OrebitShell && OrebitShell.isReady('core')", timeout=60000)
+                    check(f"{layout_name} layout opens the unified GeoSuite shell offline", True)
+                except Exception as e:  # noqa: BLE001 -- the failure text is the finding
+                    check(f"{layout_name} layout opens the unified GeoSuite shell offline", False,
+                          str(e).splitlines()[0][:200])
+                op.close()
                 ctx.set_offline(False)
                 vendor_dir_path = (layout_root / prefix.lstrip("/")) / "vendor" if prefix else layout_root / "vendor"
                 landing_ok = all((vendor_dir_path / name).read_bytes() == raw for name, raw in expected_landing.items())
@@ -433,7 +454,7 @@ def main():
         print("FATAL: run `node build/build.mjs` first (dist/ has no Core.html or manifest)")
         return 2
     site = Path(tempfile.mkdtemp(prefix="pwa-site-"))
-    for f in ("Core.html", "Assay.html", "Resource.html", "manifest.webmanifest", "service-worker.js"):
+    for f in ("GeoSuite.html", "Core.html", "Assay.html", "Resource.html", "manifest.webmanifest", "service-worker.js"):
         shutil.copy2(dist / f, site / f)
     shutil.copytree(dist / "pwa", site / "pwa")
     shutil.copytree(vendor_dir(root), site / "vendor")
@@ -444,7 +465,7 @@ def main():
     httpd, base = serve(site)
 
     with sync_playwright() as p:
-        print("\n── Cached v4 → v5 dependency upgrade and interrupted install ──")
+        print("\n── Cached v5 → v6 dependency upgrade and interrupted install ──")
         worker_upgrade(p.chromium, site, (site / "service-worker.js").read_text())
         # Installation is a normal-profile workflow. Recent Chromium correctly
         # reports `in-incognito` for Browser.new_context(), regardless of whether
@@ -456,29 +477,75 @@ def main():
         pg = ctx.new_page()
 
         print("\n── Manifest and installability ──")
-        pg.goto(f"{base}/Core.html", wait_until="load", timeout=90000)
-        pg.wait_for_function("() => navigator.serviceWorker && navigator.serviceWorker.controller", timeout=60000)
+        errors = []
+        # The boot-time 03-latest.json update probe is the one documented optional
+        # external request; its failure must not break boot (test_update_and_links).
+        def _console_error(m, sink):
+            if m.type == "error" and "03-latest.json" not in (m.location or {}).get("url", ""):
+                sink.append(m.text)
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("console", lambda m: _console_error(m, errors))
+        pg.goto(f"{base}/GeoSuite.html", wait_until="load", timeout=90000)
+        try:
+            pg.wait_for_function("() => window.OrebitShell && OrebitShell.isReady('core')", timeout=60000)
+        except Exception as e:  # noqa: BLE001 -- the failure text is the finding
+            errors.append("shell boot: " + str(e).splitlines()[0][:160])
+        try:
+            pg.wait_for_function("() => navigator.serviceWorker && navigator.serviceWorker.controller", timeout=60000)
+        except Exception as e:  # noqa: BLE001 -- the failure text is the finding
+            errors.append("service worker control: " + str(e).splitlines()[0][:160])
+        registered = pg.evaluate("async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL || ''")
+        check("GeoSuite.html registers ./service-worker.js", registered.endswith("/service-worker.js"), registered)
+        try:
+            manifest = pg.evaluate("async () => await (await fetch('./manifest.webmanifest')).json()")
+        except Exception as e:  # noqa: BLE001 -- the failure text is the finding
+            manifest = {}
+            errors.append("manifest fetch: " + str(e).splitlines()[0][:160])
+        icon_sizes = {(i.get("sizes"), i.get("purpose", "any")) for i in manifest.get("icons", [])}
+        check("manifest starts the unified GeoSuite app in standalone mode",
+              manifest.get("start_url") == "./GeoSuite.html?source=app" and manifest.get("display") == "standalone",
+              str(manifest.get("start_url")))
+        check("manifest declares 192, 512 and maskable app icons",
+              {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= icon_sizes,
+              str(sorted(icon_sizes)))
         cdp = ctx.new_cdp_session(pg)
         man = cdp.send("Page.getAppManifest")
         check("manifest found and parsed without errors", man.get("url", "").endswith("/manifest.webmanifest")
               and not man.get("errors"), str(man.get("errors"))[:200])
         errs = cdp.send("Page.getInstallabilityErrors").get("installabilityErrors", [])
-        check("Chromium reports the app as installable", errs == [], str(errs)[:300])
+        check("Chromium reports the GeoSuite app as installable", errs == [], str(errs)[:300])
+        check("GeoSuite boot has zero console/page errors", not errors, str(errors)[:300])
 
         print("\n── Service worker precache ──")
         deadline = time.time() + 60
         cached = []
         while time.time() < deadline:
-            cached = pg.evaluate("""async (shell) => { const c = await caches.open('geosuite-app-v5:/');
+            cached = pg.evaluate("""async (shell) => { const c = await caches.open('geosuite-app-v6:/');
                 const out = []; for (const u of shell) if (await c.match(u)) out.push(u); return out; }""", SHELL)
             if len(cached) == len(SHELL):
                 break
             time.sleep(1)
         missing = sorted(set(SHELL) - set(cached))
-        check("the whole app shell is precached (3 modules, vendor, manifest, icons)", not missing, f"missing={missing}")
+        check("the whole app shell is precached (unified shell, 3 modules, vendor, manifest, icons)", not missing, f"missing={missing}")
 
         print("\n── Offline ──")
         ctx.set_offline(True)
+        op = ctx.new_page()
+        offline_errors = []
+        op.on("pageerror", lambda e: offline_errors.append(str(e)))
+        op.on("console", lambda m: _console_error(m, offline_errors))
+        try:
+            op.goto(f"{base}/GeoSuite.html?source=app", wait_until="load", timeout=60000)
+            op.wait_for_function("() => window.OrebitShell && OrebitShell.isReady('core')", timeout=60000)
+            core_frame = next((f for f in op.frames if f.url.split('?')[0].rstrip('/').endswith('/Core.html')), None)
+            core_ready = bool(core_frame) and core_frame.evaluate(
+                "() => typeof STATE !== 'undefined' && STATE.assay && STATE.assay.length > 0")
+            check("offline: GeoSuite.html reloads the unified workspace with the Core sample",
+                  core_ready and not offline_errors, str(offline_errors)[:300])
+        except Exception as e:  # noqa: BLE001 -- the failure text is the finding
+            check("offline: GeoSuite.html reloads the unified workspace with the Core sample", False,
+                  str(e).splitlines()[0][:200])
+        op.close()
         for mod, ready_js in (("Core", "() => typeof STATE !== 'undefined' && STATE.assay && STATE.assay.length > 0"),
                               ("Assay", "() => typeof DATA !== 'undefined' && DATA && DATA.rows && DATA.rows.length > 0"),
                               ("Resource", "() => typeof DATA !== 'undefined' && DATA && DATA.rows && DATA.rows.length > 0")):
@@ -495,7 +562,7 @@ def main():
 
         print("\n── Update and recovery ──")
         pg.evaluate("localStorage.setItem('pwa-project-canary','keep-project')")
-        cached_before=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v5:/');return (await c.match('/Core.html')).text()}")
+        cached_before=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v6:/');return (await c.match('/Core.html')).text()}")
         httpd.test_responses['/Core.html']=(503,'temporary upstream failure')
         pg.goto(f"{base}/Core.html?source=app",wait_until='load')
         pg.wait_for_function("() => window.__i18nBooted===true")
@@ -505,13 +572,13 @@ def main():
         check('authentication failure stays visible rather than being bypassed with cache','Sign in required' in pg.inner_text('body'))
         httpd.test_responses['/Core.html']=(200,'<html><body>Wrong deployment page</body></html>')
         pg.goto(f"{base}/Core.html?source=app",wait_until='load')
-        cached_after=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v5:/');return (await c.match('/Core.html')).text()}")
+        cached_after=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v6:/');return (await c.match('/Core.html')).text()}")
         check('an HTTP200 error page does not overwrite the valid offline module',cached_before==cached_after)
         ctx.set_offline(True)
         pg.goto(f"{base}/Core.html?source=app",wait_until='load')
         pg.wait_for_function("() => window.__i18nBooted===true")
         check('offline launch still works after failed update',pg.evaluate("localStorage.getItem('pwa-project-canary')==='keep-project'"))
-        await_deleted=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v5:/');for(const key of await c.keys())if(new URL(key.url).pathname==='/Core.html')await c.delete(key)}")
+        await_deleted=pg.evaluate("async()=>{const c=await caches.open('geosuite-app-v6:/');for(const key of await c.keys())if(new URL(key.url).pathname==='/Core.html')await c.delete(key)}")
         pg.goto(f"{base}/Core.html?source=app",wait_until='load')
         check('missing offline shell shows a useful retry screen instead of blank content','GeoSuite is not available offline yet' in pg.inner_text('body') and pg.get_by_role('button').count()==1)
         check('recovery never clears local project storage',pg.evaluate("localStorage.getItem('pwa-project-canary')==='keep-project'"))

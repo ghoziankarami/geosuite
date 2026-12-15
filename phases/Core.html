@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Core — GeoSuite v3.3.2
+Orebit Core — GeoSuite v3.4.0
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: core-v3.3.2-source
+Build: core-v3.4.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="core-v3.3.2-source";</script>
+<script>window.OREBIT_BUILD_ID="core-v3.4.0-source";</script>
 
 
 
@@ -30,7 +30,7 @@ Terms: https://geosuite.orebit.id/terms
 
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.3.2"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.4.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Core">
 <meta name="product-stage" content="Core">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -5747,12 +5747,14 @@ function renderValidation() {
       {
         x: xMax - range * 0.04, y: yMax - range * 0.025, xref: 'x', yref: 'y',
         text: '<b>N</b>', showarrow: false, font: { size: 13, color: mapInk },
+        bgcolor: plotTheme().hoverlabel.bgcolor, borderpad: 2,
       },
-      // Scale bar label
+      // Scale bar label (translucent card backdrop keeps contrast over collar dots)
       {
-        x: barX0 + barLen / 2, y: barY + range * 0.02, xref: 'x', yref: 'y',
+        x: barX0 + barLen / 2, y: barY + range * 0.022, xref: 'x', yref: 'y',
         text: `<b>${barLen >= 1000 ? (barLen/1000) + ' km' : barLen + ' m'}</b>`,
         showarrow: false, font: { size: 11, color: mapInk },
+        bgcolor: plotTheme().hoverlabel.bgcolor, borderpad: 3,
       },
     ];
 
@@ -6265,12 +6267,15 @@ function drawStripLog(holeId, gradeCols) {
     tracks.push({ key: spec, title: col.replace(/_/g, ' '), kind: 'extra-text', table, col, width: 0.10 });
   });
 
-  // Normalize widths to sum 1
+  // Normalize widths with a small inter-track gap so adjacent curve tick labels never collide
   const totalW = tracks.reduce((s,t) => s + t.width, 0);
+  const gap = tracks.length > 1 ? Math.min(0.014, 0.14 / (tracks.length - 1)) : 0;
+  const usable = 1 - gap * Math.max(0, tracks.length - 1);
   let cursor = 0;
-  tracks.forEach(t => {
-    t.dom = [cursor / totalW, (cursor + t.width) / totalW];
-    cursor += t.width;
+  tracks.forEach((t, idx) => {
+    const w = (t.width / totalW) * usable;
+    t.dom = [cursor, Math.min(1, cursor + w)];
+    cursor += w + (idx < tracks.length - 1 ? gap : 0);
   });
 
   const traces = [];
@@ -6294,10 +6299,11 @@ function drawStripLog(holeId, gradeCols) {
     const axName = i === 0 ? 'xaxis' : `xaxis${i+1}`;
     layout[axName] = {
       domain: t.dom, anchor: 'y',
-      title: { text: t.title, font: { size: 11 } },
+      title: { text: t.title, font: { size: 11 }, standoff: 6 },
       side: 'top',
       showgrid: false, zeroline: false,
       showticklabels: t.kind === 'curve',
+      nticks: t.kind === 'curve' ? 3 : undefined,
       tickfont: { size: 9 },
     };
     if (t.kind === 'depth') {
@@ -7401,7 +7407,7 @@ function renderDesurvey() {
       .forEach(g => { opts.push(`<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`); });
     colorBy.innerHTML = opts.join('');
   }
-
+  if (window._coreD3Open) toggle3DView();
 }
 
 // ============= 3D DRILLHOLE VIEW (Desurvey tab) =============
@@ -7499,12 +7505,14 @@ function toggle3DView() {
   if (!div || !btn) return;
   const showing = div.style.display !== 'none';
   if (showing) {
+    window._coreD3Open = false;
     try { if (typeof Plotly !== 'undefined') Plotly.purge('d3Plot'); } catch (e) {}
     div.style.display = 'none';
     document.getElementById('d3Note').textContent = '';
     btn.textContent = t('core.d3.show');
     return;
   }
+  window._coreD3Open = true;
   div.style.display = '';
   btn.textContent = t('core.d3.hide');
   render3DTraces();
@@ -7722,25 +7730,29 @@ function render3DTraces() {
   // margin was flat 0 on every side before, which is what let the vertical
   // bar's tick labels intrude on the scene with no space of their own.
   const margin = markerTrace
-    ? (narrow ? { l: 0, r: 0, t: 8, b: 60 } : { l: 0, r: 96, t: 8, b: 0 })
-    : { l: 0, r: 0, t: 8, b: 0 };
+    ? (narrow ? { l: 0, r: 0, t: 12, b: 68 } : { l: 0, r: 96, t: 12, b: 28 })
+    : { l: 0, r: 0, t: 12, b: 28 };
+  const dark3d = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark');
+  const ink3d = plotTheme().font.color;
+  const ax3d = {
+    backgroundcolor: dark3d ? 'rgba(30,41,59,0.55)' : 'rgba(15,23,42,0.03)',
+    gridcolor: dark3d ? 'rgba(148,163,184,0.18)' : 'rgba(100,116,139,0.2)',
+    color: ink3d, tickfont: { size: 10, color: ink3d }, nticks: 4,
+  };
 
   const layout = {
     ...plotTheme(), height: plotH, showlegend: legendOK,
     legend: { orientation: 'h', y: -0.04, font: { size: 10 } },
     margin,
     scene: {
+      bgcolor: dark3d ? '#0f172a' : '#f8fafc',
       aspectmode: 'manual',
       aspectratio: { x: xr / horiz, y: yr / horiz, z: Math.min(1.2, (zr / horiz) * autoExag * userExag) },
-      // Default camera pulled in: Plotly's default eye sits far enough back
-      // that the field floated in the middle of a mostly empty canvas.
-      camera: { eye: { x: 1.3, y: 1.3, z: 0.55 } },
-      // Explicit, not relied-on-as-default: left-drag orbits the camera, and
-      // so does a one-finger touch drag — gl3d's own touch handler maps
-      // changedTouches[0] onto a left-drag. Panning is the toolbar's pan icon
-      // (which then makes that same drag translate instead of orbit).
+      camera: { eye: { x: 1.25, y: 1.25, z: 0.56 } },
       dragmode: 'orbit',
-      xaxis: { title: 'X (m)' }, yaxis: { title: 'Y (m)' }, zaxis: { title: 'Z / RL (m)' },
+      xaxis: { ...ax3d, title: { text: 'X (m)', font: { size: 11, color: ink3d } } },
+      yaxis: { ...ax3d, title: { text: 'Y (m)', font: { size: 11, color: ink3d } } },
+      zaxis: { ...ax3d, title: { text: 'Z / RL (m)', font: { size: 11, color: ink3d } } },
     },
   };
   Plotly.newPlot('d3Plot', traces, layout, {
@@ -7782,10 +7794,8 @@ function render3DTraces() {
       note.textContent = t('core.d3.count')
         .replace('{holes}', holes.length).replace('{n}', rows.length.toLocaleString('en-US'));
     }
-    // Always state the vertical exaggeration: a stretched depth axis that
-    // does not say so is how a section misleads someone.
-    note.textContent += ' · ' + t('core.d3.exagNote')
-      .replace('{x}', (autoExag * userExag).toFixed(autoExag * userExag >= 10 ? 0 : 1));
+    const effExag = (autoExag * userExag).toFixed(autoExag * userExag >= 10 ? 0 : 1);
+    note.textContent += ' · ' + t('core.d3.exagNote').replace('{x}', effExag);
   }
 }
 
@@ -11588,6 +11598,8 @@ body header.orebit-header .orebit-phase-pill {
      404 there -- window.__OREBIT_RT__ (injected by the EXE wrapper) is the
      existing signal used to tell the two builds apart at runtime. -->
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(!window.__OREBIT_RT__){document.querySelectorAll('[data-phase-switch],[data-desktop-cta]').forEach(function(el){el.hidden=false;});}}catch(e){}});</script>
+
+<script>/* @orebit-inline: shared/ui/shell-bridge.js */</script>
 
 
 <!--

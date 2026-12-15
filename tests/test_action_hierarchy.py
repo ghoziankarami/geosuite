@@ -314,12 +314,24 @@ try:
                 check(page.locator('#variogramSampling').evaluate('e=>e.open')
                       and page.locator('#varLag').is_visible(),
                       "Resource task Options open real sampling controls")
+                # WP-94: Step 1 is auto-first. Continuity and the Variogram Map are
+                # open by default; Options still must not fit or apply a model.
                 check(page.evaluate("JSON.stringify(variogramState.model)") == model
-                      and not page.locator('#variogramAdvanced').evaluate('e=>e.open'),
-                      "Resource Options do not fit or start optional diagnostics")
-                page.locator('#variogramAdvanced>summary').focus()
+                      and page.locator('#variogramAdvanced').evaluate('e=>e.open')
+                      and page.locator('#variogramMapTool').evaluate('e=>e.open'),
+                      "Resource Options do not fit a model; Step 1 Variogram Map is open by default")
+                # The map is now the one non-optional diagnostic; it stays a real
+                # disclosure that the keyboard can close and reopen.
+                map_tool = page.locator('#variogramMapTool')
+                map_tool.locator(':scope > summary').focus()
                 page.keyboard.press('Enter')
-                for tool in ['variogramMapTool','variogramScanTool']:
+                check(not map_tool.evaluate('e=>e.open'),
+                      'variogramMapTool can be closed by keyboard')
+                page.keyboard.press('Enter')
+                check(map_tool.evaluate('e=>e.open')
+                      and map_tool.locator('input').first.is_visible(),
+                      'variogramMapTool reopens with its actual controls by keyboard')
+                for tool in ['variogramScanTool']:
                     disclosure=page.locator('#'+tool)
                     check(not disclosure.evaluate('e=>e.open'),
                           tool+' is a distinct optional investigation')
@@ -340,8 +352,8 @@ try:
                           tool+' opens its own actual controls by keyboard')
                     page.keyboard.press('Enter')
                 check(page.evaluate('JSON.stringify(variogramState.model)') == model
-                      and page.evaluate('variogramState.variogramMap===null && !variogramState.directionalScan.results && !variogramState.downhole.lags'),
-                      'Inspecting optional continuity tools neither calculates nor applies a model')
+                      and page.evaluate('!variogramState.directionalScan.results && !variogramState.downhole.lags'),
+                      'Auto Variogram Map and optional tools never apply a model; scan and downhole stay uncalculated')
                 page.evaluate("showTab(6)")
                 check(page.evaluate("(()=>{const s=document.getElementById('srMaj'),n=document.getElementById('sMaxN'),run=document.getElementById('resourceRunEstimate'),res=document.getElementById('estimResults');return s && n && run && res && !!(s.compareDocumentPosition(run)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(n.compareDocumentPosition(run)&Node.DOCUMENT_POSITION_FOLLOWING) && !!(run.compareDocumentPosition(res)&Node.DOCUMENT_POSITION_FOLLOWING) && !document.querySelector('#tab6 .assay-workflow-card #resourceRunEstimate');})()"),
                       "Resource Estimation keeps essential search parameters visible before Run Estimation (A-2)")

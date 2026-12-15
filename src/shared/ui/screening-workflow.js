@@ -125,13 +125,16 @@
       back.dataset.workflowReturn=String(targetOrigin);row.append(back);
     }
     const tools=RELATED[module]?.[n]||[];
-    if(tools.length){row.append(node('p',tr('related'),'workflow-related-title'));
+    if(tools.length){
+      const drawer=node('details',null,'workflow-related-drawer');
+      const sum=node('summary',tr('related')+' ('+tools.length+')','workflow-related-title');
       const actions=node('div',null,'workflow-related-actions');
       for(const [stage,key,id] of tools){const m='flow.tool.'+key,u=window.__t(m),b=button(u===m?label(stage):u,'inspect',()=>{
         if(stage!==n){origins.set(module+':'+stage,n);go(stage);}
         if(id){const el=document.getElementById(id);if(el){el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});el.querySelector('summary')?.focus();}}
       });b.dataset.relatedStage=String(stage);if(id)b.dataset.relatedTarget=id;actions.append(b);}
-      row.append(actions);
+      drawer.append(sum,actions);
+      row.append(drawer);
     }
     row.hidden=!tools.length&&!hasReturn;
     return row;
@@ -179,6 +182,7 @@
   function prevStage(m,stages,n){
     if(isQuickResourceSubscreen(m,n)||isQuickCoreSubscreen(m,n))return 1;
     const i=stages.indexOf(n);
+    if(m==='core'&&n===9&&!origins.get(m+':'+n))return 8;
     return n===1?null:(i>0?stages[i-1]:i===0?1:(m==='resource'&&n===11?viewerOrigin():origins.get(m+':'+n)||owner(m,n,stages)));
   }
   function findNextEl(c){return c?.querySelector('[data-workflow-repair]:not([hidden])')||c?.querySelector('[data-workflow-next]:not([hidden])')||c?.querySelector('.workflow-actions [data-action-role="next"]:not([hidden])');}
@@ -198,6 +202,19 @@
       if(why){const g=card?.querySelector('.workflow-gate'),gt=g&&!g.hidden?g.textContent.trim():'',r=gt&&gt!==tr('calculating')&&gt!==tr('notAdvanced');why.textContent=r?gt:(activeSrc.disabled?tr('blocked'):'');}
     }
   }
+  function domainLoop(activeStep) {
+    const nav = node('div', null, 'workflow-domain-bridge');
+    nav.setAttribute('role', 'note');
+    nav.setAttribute('aria-label', tr('domainLoop.label'));
+    const steps = [['stats', 'domainLoop.stats'], ['geom', 'domainLoop.geom'], ['use', 'domainLoop.use']];
+    steps.forEach(([key, i18nKey], idx) => {
+      if (idx > 0) { const sep = node('span', '→', 'workflow-domain-sep'); sep.setAttribute('aria-hidden', 'true'); nav.append(sep); }
+      const pill = node('span', tr(i18nKey), 'workflow-domain-step');
+      if (key === activeStep) pill.setAttribute('aria-current', 'step');
+      nav.append(pill);
+    });
+    return nav;
+  }
   function stageBar(m,S,n,panel,card){
     document.querySelectorAll('.workflow-stage-bar').forEach(e=>e.remove());barSource=null;document.body.classList.remove('workflow-stage-bar-on');if(!card||n===1)return;
     if(isQuickResourceSubscreen(m,n)){
@@ -210,7 +227,15 @@
     }
     const bk=prevStage(m,S,n),bar=node('nav',null,'workflow-stage-bar');bar.setAttribute('aria-label',tr('stageBar'));
     const backLabel=isQuickCoreSubscreen(m,n)?tr('backToStart'):tr('return',{stage:label(bk)});
-    bar.append(button(backLabel,'inspect',()=>navigate(bk)),node('span',null,'workflow-stage-bar-why'));
+    const backBtn=button(backLabel,'inspect',()=>navigate(bk));
+    backBtn.classList.add('workflow-stage-bar-back');
+    bar.append(backBtn);
+    if(m==='core'&&n===11&&!document.body.classList.contains('journey-quick')){
+      const domBtn=button(tr('bar.domain3d'),'mode',()=>navigate(14));
+      domBtn.classList.add('secondary','workflow-stage-bar-mid');
+      bar.append(domBtn);
+    }
+    bar.append(node('span',null,'workflow-stage-bar-why'));
     // Domain can switch back from Handoff after its own export action takes over.
     barSource=card.querySelector('#domainWorkflowNext')||findNextEl(card);
     if(barSource){const o=button('','next',()=>barSource&&!barSource.hidden&&!barSource.disabled&&barSource.click());o.classList.add('workflow-stage-bar-next');bar.append(o);}
@@ -404,7 +429,8 @@
         if(!failing){delete gate.dataset.gate;gate.textContent=tr(!resource()&&[7,10].includes(current)?'blockedGeometry':'blocked');}
         else if(gate.dataset.gate!==key||!gate.textContent){
           gate.dataset.gate=key;gate.textContent=flow().reason(failing);
-          if(failing.remedy&&failing.remedy!==current){const fix=button(tr('gate.fix',{stage:label(failing.remedy)}),'inspect',()=>navigate(failing.remedy));fix.dataset.workflowRemedy=String(failing.remedy);gate.append(' ',fix);}
+          const footerHandlesRemedy=resource()&&[6,7,10,12].includes(current)&&failing.remedy===resourcePrereqRemedy(current);
+          if(failing.remedy&&failing.remedy!==current&&!footerHandlesRemedy){const fix=button(tr('gate.fix',{stage:label(failing.remedy)}),'inspect',()=>navigate(failing.remedy));fix.dataset.workflowRemedy=String(failing.remedy);gate.append(' ',fix);}
         }
       }
     }
@@ -651,10 +677,11 @@
       const close=button('× '+tr('viewerClose'),'inspect',closeViewer);close.classList.add('resource-viewer-close');
       viewerBar.append(vTitle,close);
     }
-    const stages=main(),F=flow(),step=F?.stepOf(n),stage=window.OrebitJourney?.stageOf(n),i=F?F.STEPS.indexOf(step):stages.indexOf(n);
-    card.classList.toggle('workflow-optional',i<0);card.append(node('p',i<0?tr('optional'):(resource()?'RESOURCE':assay()?'ASSAY':'CORE')+' · '+tr('step',{n:stage||i+1,total:stage?7:F?F.STEPS.length:stages.length}),'workflow-eyebrow'),node('h2',label(step?step.panels[0]:n)));
+    const stages=main(),F=flow(),step=F?.stepOf(n),i=F?F.STEPS.indexOf(step):stages.indexOf(n);
+    card.classList.toggle('workflow-optional',i<0);card.append(node('p',i<0?tr('optional'):(resource()?'RESOURCE':assay()?'ASSAY':'CORE')+' · '+tr('step',{n:i+1,total:F?F.STEPS.length:stages.length}),'workflow-eyebrow'),node('h2',label(step?step.panels[0]:n)));
     const purpose=window.__t('flow.purpose'+n),sh=screenHelp(resource()?'resource':'core',n);
     if(purpose!=='flow.purpose'+n)card.append(node('p',purpose,'workflow-purpose'));
+    if(!resource()&&!assay()&&n===14)card.append(domainLoop('geom'));
     card.append(links(stages,n));
     if(sh)card.append(sh);
     const subTabs=stepTabs(n);if(subTabs){card.append(subTabs);
@@ -894,7 +921,7 @@
     else refresh(typeof currentTab==='number'?currentTab:1);
   }
   function inspect(module,stage,origin) {origins.set(module+':'+stage,origin);navigate(stage);}
-  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,arriveAtTop:(id)=>{const p=document.getElementById(id||('tab'+current));if(p)arriveAtTop(p);},reset:()=>{failedAttempt=null;origins.clear();}};
+  window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,domainLoop,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,arriveAtTop:(id)=>{const p=document.getElementById(id||('tab'+current));if(p)arriveAtTop(p);},reset:()=>{failedAttempt=null;origins.clear();}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else setTimeout(boot,0);
 })();
 

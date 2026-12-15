@@ -63,7 +63,8 @@ def ready(context, base):
 
 
 def stage(page, n):
-    page.locator('.panel.active .workflow-step-links button').filter(has_text={2: 'Import', 7: 'Validation'}[n]).click()
+    lbl = {2: 'Import', 7: 'Validation'}[n]
+    (page.locator('nav.tabs .tab').filter(has_text=lbl) if page.locator('nav.tabs .tab').first.is_visible() else page.locator('.panel.active .workflow-step-links button').filter(has_text=lbl)).click()
     page.wait_for_function('(n)=>document.getElementById("tab"+n).classList.contains("active")', arg=n)
 
 
@@ -102,6 +103,56 @@ def issue(page, identity):
     return page.locator('#coreValidationResults [data-repair-issue]').filter(
         has=page.locator(f'[data-repair-locate="{identity}"]')
     )
+
+
+def diagnostic_summary(page):
+    # WP-95: the exported Markdown is sanitized; capture exactly what the
+    # button writes, then assert the raw measured values are not in it.
+    return page.evaluate('''async () => {
+      const original = navigator.clipboard && navigator.clipboard.writeText;
+      let captured = '';
+      if (!navigator.clipboard) navigator.clipboard = {};
+      navigator.clipboard.writeText = async text => { captured = text; };
+      document.getElementById('btnCopyDiagnosticSummary').click();
+      await new Promise(resolve => setTimeout(resolve, 150));
+      if (original) navigator.clipboard.writeText = original;
+      return captured;
+    }''')
+
+
+def diagnostic_copy_failure(page):
+    # WP-119: a failed automatic copy must show the sanitized summary in a
+    # selectable field instead of asking the user to select hidden text.
+    return page.evaluate('''async () => {
+      const original = navigator.clipboard && navigator.clipboard.writeText;
+      if (!navigator.clipboard) navigator.clipboard = {};
+      navigator.clipboard.writeText = async () => { throw new Error('copy denied'); };
+      document.getElementById('btnCopyDiagnosticSummary').click();
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const area = document.getElementById('coreDiagnosticFallback');
+      const result = area ? {
+        value: area.value, tag: area.tagName, visible: !!(area.offsetWidth || area.offsetHeight),
+        disabled: !!area.disabled, readOnly: !!area.readOnly, label: area.getAttribute('aria-label') || '',
+        width: area.style.width
+      } : null;
+      if (original) navigator.clipboard.writeText = original; else delete navigator.clipboard.writeText;
+      return result;
+    }''')
+
+
+def diagnostic_copy_recovery(page):
+    # A copy that succeeds after a visible fallback must remove the stale field.
+    return page.evaluate('''async () => {
+      const original = navigator.clipboard && navigator.clipboard.writeText;
+      let captured = '';
+      if (!navigator.clipboard) navigator.clipboard = {};
+      navigator.clipboard.writeText = async text => { captured = text; };
+      document.getElementById('btnCopyDiagnosticSummary').click();
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const removed = document.getElementById('coreDiagnosticFallback') === null;
+      if (original) navigator.clipboard.writeText = original; else delete navigator.clipboard.writeText;
+      return {copied: captured.length > 0, removed};
+    }''')
 
 
 def main():
@@ -162,11 +213,29 @@ def main():
                 upload(page, paths)
                 raw_grades = page.evaluate('()=>JSON.stringify(STATE.assay)')
                 check(page.locator('#coreRepairSource').count() == 0, 'Uploaded project cannot restore bundled sample')
+                summary_text = diagnostic_summary(page)
+                check(summary_text.startswith('### GeoSuite Diagnostic Summary'), 'Copy Diagnostic Summary emits a valid Markdown diagnostic block')
+                check('GEO-VAL-003' in summary_text, 'Diagnostic summary counts the active GEO-VAL codes')
+                raw_leak = page.evaluate('()=>[STATE.collar[0].hole_id,String(STATE.collar[0].x),String(STATE.collar[0].y),String(STATE.assay[0].ni_pct)]')
+                check(all(value and value not in summary_text for value in raw_leak), 'Diagnostic summary leaks no hole ID, coordinate or assay grade')
+                check('/Users/' not in summary_text and 'C:\\\\' not in summary_text, 'Diagnostic summary leaks no local file path')
+                mapped = page.evaluate("()=>window.OrebitCoreRepair.findings().map(item=>({code:item.code,table:item.table,diag:item.diagnosticCode||null}))")
+                check(mapped and all(item['diag'] for item in mapped), 'Every grouped validation finding has a diagnostic code')
+                check('\n  - none' not in summary_text, 'Blocking findings never export as an empty "none" summary')
+                failed_copy = diagnostic_copy_failure(page)
+                check(failed_copy is not None and failed_copy['tag'] == 'TEXTAREA', 'Failed clipboard copy shows the summary in a text field')
+                check(failed_copy and failed_copy['value'].startswith('### GeoSuite Diagnostic Summary'), 'Selectable copy fallback contains the sanitized summary')
+                check(failed_copy and failed_copy['visible'] and not failed_copy['disabled'] and failed_copy['readOnly'], 'Copy fallback text is visible, selectable and read-only')
+                check(failed_copy and failed_copy['width'] == '100%', 'Copy fallback text field spans the full diagnostic panel width')
+                check(failed_copy and all(value and value not in failed_copy['value'] for value in raw_leak), 'Selectable copy fallback leaks no raw measured values')
+                recovered = diagnostic_copy_recovery(page)
+                check(recovered['copied'] and recovered['removed'], 'Successful clipboard copy removes the selectable fallback')
+                check(page.locator('#btnCopyDiagnosticSummary').is_visible(), 'Copy Diagnostic Summary is visible in Stage 07 Validation')
                 check(page.locator('#tab7 [data-workflow-next]').is_disabled(), 'Structural errors block actual continuation')
                 # Follow the actual top-stage link even while the source is invalid.
                 # The Desurvey primary must locate findings, rather than offer only
                 # an unexplained disabled Merge action or fabricate missing geometry.
-                page.locator('#tab7 .workflow-step-links button').filter(has_text='Desurvey').click()
+                (page.locator('nav.tabs .tab').filter(has_text='Desurvey') if page.locator('nav.tabs .tab').first.is_visible() else page.locator('#tab7 .workflow-step-links button').filter(has_text='Desurvey')).click()
                 page.wait_for_function('()=>document.getElementById("tab10").classList.contains("active")')
                 expect(page.locator('#tab10 .workflow-stage-bar-next')).to_be_visible()
                 check(page.locator('#tab10 [data-workflow-next]').is_hidden(), 'Blocked Desurvey prioritizes a real remedy over unavailable Merge')
@@ -441,10 +510,10 @@ def main():
                 assay.wait_for_function('()=>DATA?.rows?.length===1')
                 check('5 source records excluded' in assay.evaluate('OrebitScreeningReport.sourceScope(DATA.schemaMeta).summary'),'Actual Assay CSV import discloses upstream Core exclusions')
                 # Primary stage links reach the existing composite/report owner.
-                assay.locator('.panel.active .workflow-step-links button').filter(has_text='Compos').click()
+                (assay.locator('nav.tabs .tab').filter(has_text='Compos') if assay.locator('nav.tabs .tab').first.is_visible() else assay.locator('.panel.active .workflow-step-links button').filter(has_text='Compos')).click()
                 _workflow_options(assay, 'assayCompositeOptions');assay.locator('#compLength').fill('2')
                 assay.locator('#compLength').press('Tab')
-                assay.locator('.panel.active .workflow-step-links button').filter(has_text='Report').click()
+                (assay.locator('nav.tabs .tab').filter(has_text='Report') if assay.locator('nav.tabs .tab').first.is_visible() else assay.locator('.panel.active .workflow-step-links button').filter(has_text='Report')).click()
                 with assay.expect_download() as result:
                     assay.locator('#tab13 button[onclick="exportMasterForEstimation()"]').click()
                 composites=folder/'scoped-composites.csv'
@@ -508,7 +577,7 @@ def main():
                 page.locator('#coreScopeNote').fill('Pending orientation')
                 page.locator('[data-core-scope-preview] [data-action-role="next"]').click()
                 # Same-name corrected import must retire every scoped derived result.
-                page.locator('#tab10 .workflow-step-links button').filter(has_text='Import').click()
+                (page.locator('nav.tabs .tab').filter(has_text='Import') if page.locator('nav.tabs .tab').first.is_visible() else page.locator('#tab10 .workflow-step-links button').filter(has_text='Import')).click()
                 (folder/'survey.csv').write_text(tables['survey'].replace('-120','-90'))
                 page.locator('#fileInput').set_input_files(str(folder/'survey.csv'))
                 page.wait_for_function('()=>STATE.survey[1].dip===-90')
@@ -530,7 +599,7 @@ def main():
                     page.wait_for_function('()=>document.getElementById("tab10").classList.contains("active")')
                     if iteration<5:
                         page.locator('.panel.active [data-core-analysis-scope] button').click()
-                        page.locator('.panel.active .workflow-step-links button').filter(has_text='Validation').click()
+                        (page.locator('nav.tabs .tab').filter(has_text='Validation') if page.locator('nav.tabs .tab').first.is_visible() else page.locator('.panel.active .workflow-step-links button').filter(has_text='Validation')).click()
                 for n in [10,11]:
                     if n == 11 and page.locator('#computeMergeBtn').count():
                         page.locator('#computeMergeBtn').click()

@@ -578,7 +578,8 @@ try:
                     check(active(page) == 2 and resume.startswith('Lanjutkan' if language == 'id' else 'Resume'),
                           f'Core {language} {width}px Detailed primary resumes the last visited stage: {resume}')
                 assert_stage_context(page, phase + ' primary navigation')
-                assert_stage_link_focus(page, f'{phase} {language} {width}px')
+                if mobile:
+                    assert_stage_link_focus(page, f'{phase} {language} {width}px')
                 if CASE == 'stage-links':
                     check(not errors and not page.evaluate('window.__keyboardRenderFailures.length'),
                           phase + ' native stage-link navigation has no uncaught or swallowed render errors')

@@ -56,6 +56,11 @@ def launcher_html() -> str:
     """The page the single artifact opens: pick a module, one window, one origin."""
     cards = [
         (
+            "GeoSuite",
+            "Unified Workspace & 3D Studio",
+            "Project Dashboard, searchable tree, one-click Quick Estimate, and 5-layer 3D Studio.",
+        ),
+        (
             "Core",
             "Drillhole preparation",
             "Import collar, survey, assay and geology; validate, desurvey, interpret the domain.",
@@ -159,6 +164,9 @@ def build_single() -> Path:
     sibling pages served from the same directory.
     """
     pages = [ROOT / "dist" / f"{m}.html" for m in MODULES]
+    shell_page = ROOT / "dist" / "GeoSuite.html"
+    if shell_page.is_file():
+        pages.append(shell_page)
     for page in pages:
         if not page.is_file():
             sys.exit(f"ERROR: {page} missing -- run node build/build.mjs first")

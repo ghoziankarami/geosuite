@@ -278,6 +278,7 @@ function restylePlots(previousTokens) {
     }
   };
   const t = plotTheme();
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark');
   document.querySelectorAll('.js-plotly-plot').forEach(gd => {
     if (!gd.layout || !gd.data) return;
     try {
@@ -286,9 +287,24 @@ function restylePlots(previousTokens) {
         hoverlabel: t.hoverlabel, colorway: t.colorway, datarevision: Date.now() };
       if (gd.layout.legend) layout.legend = { ...gd.layout.legend, font: { ...(gd.layout.legend.font || {}), color: t.font.color } };
       // Axis colours came from tokens (plotFinish fills them), so the swap moves
-      // them; an axis deliberately tinted with a palette role keeps its role.
+      // them; apply explicit surface/3D scene theme overrides AFTER walk() so dark
+      // canvas colours never collide with light-mode --fg (#0f172a) token swaps.
       walk(layout);
-      Plotly.react(gd, gd.data, layout);
+      layout.paper_bgcolor = t.paper_bgcolor;
+      layout.plot_bgcolor = t.plot_bgcolor;
+      if (gd.layout.scene) {
+        const wall = dark ? 'rgba(30,41,59,0.55)' : 'rgba(15,23,42,0.03)';
+        const grid = dark ? 'rgba(148,163,184,0.18)' : 'rgba(100,116,139,0.2)';
+        const sc = { ...layout.scene, bgcolor: dark ? '#0f172a' : '#f8fafc' };
+        for (const k of ['xaxis', 'yaxis', 'zaxis']) {
+          if (sc[k]) sc[k] = { ...sc[k], backgroundcolor: wall, gridcolor: grid, color: t.font.color,
+            tickfont: { ...(sc[k].tickfont || {}), color: t.font.color },
+            title: typeof sc[k].title === 'string' ? { text: sc[k].title, font: { color: t.font.color } } : { ...(sc[k].title || {}), font: { ...((sc[k].title || {}).font || {}), color: t.font.color } } };
+        }
+        layout.scene = sc;
+      }
+      if (gd.layout.scene) Plotly.newPlot(gd, gd.data, layout, gd._context || { responsive: true });
+      else Plotly.react(gd, gd.data, layout);
     } catch (e) { console.warn('[Orebit] plot restyle failed', e); }
   });
 }

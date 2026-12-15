@@ -451,7 +451,13 @@ var OrebitHandoff = (function () {
     if(openedWindow === undefined && !quiet)try { w = window.open('', '_blank'); } catch (e) { w = null; }
     var sampleSource = !!((typeof window.__isSampleData === 'function' && window.__isSampleData()) || boundSample || window.__orebitSampleHandoff);
     if (sampleSource) { try{sessionStorage.setItem(SAMPLE_STORE,'1');}catch(e){} }
-    var url = target + '.html?handoff=1' + (sampleSource ? '&sample=1' : '') + (panel ? '&journeyStage=' + encodeURIComponent(panel) : '');
+    var activeMode = (typeof window.OrebitJourney === 'object' && typeof window.OrebitJourney.mode === 'function')
+      ? window.OrebitJourney.mode()
+      : (function(){ try { return localStorage.getItem('orebit.journeyMode.v1') === 'detailed' ? 'detailed' : 'quick'; } catch (e) { return 'quick'; } })();
+    var quickPending = !!(window.OrebitQuickRun && typeof window.OrebitQuickRun.pending === 'function' && window.OrebitQuickRun.pending());
+    var explicitDetailedHandoff = activeMode === 'detailed' && target === 'Resource' && !quickPending && !panel;
+    var effPanel = panel || (explicitDetailedHandoff ? 1 : 0);
+    var url = target + '.html?handoff=1' + (sampleSource ? '&sample=1' : '') + (activeMode === 'detailed' && !quickPending ? '&mode=detailed' : '') + (explicitDetailedHandoff ? '&noAutoCompute=1' : '') + (effPanel ? '&journeyStage=' + encodeURIComponent(effPanel) : '');
     return Promise.all([domainPayload(file), sourcePayload(file, target)]).then(function (payloads) {
       current();
       var rev = typeof OrebitRevision !== 'undefined' ? OrebitRevision.touch() : null;
@@ -601,17 +607,7 @@ var OrebitHandoff = (function () {
       } else if (++tries >= 50) clearInterval(timer);
     }, 200);
   }
-  function importRecord(rec,target) {
-    if (!rec) return Promise.resolve(false);
-    var verifiedSource = Promise.resolve(null);
-    if (rec.source) {
-      verifiedSource = Promise.resolve().then(function () {
-        var context = typeof rec.source === 'string' ? JSON.parse(rec.source) : rec.source;
-        if (typeof validateProjectHandoffContext !== 'function') throw Error('PROJECT_CONTEXT_VALIDATOR_UNAVAILABLE');
-        return validateProjectHandoffContext(context,rec.name,rec.text,target==='Resource'?'Assay':'Core');
-      }).catch(function (error) { console.warn('[handoff] source context rejected; importing CSV without parent context', error); return null; });
-    }
-    return verifiedSource.then(function (source) {
+  function stageRecord(rec, source, navigate) {
     var input = document.getElementById('fileInput');
     if (!input || typeof DataTransfer === 'undefined') return false;
     var dt = new DataTransfer();
@@ -622,9 +618,27 @@ var OrebitHandoff = (function () {
     input.files = dt.files;
     window.__orebitHandoffRefresh = true;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    if (typeof showTab === 'function') { try { showTab(2); } catch (e) { /* ignore */ } }
+    if (navigate && typeof showTab === 'function') { try { showTab(2); } catch (e) { /* ignore */ } }
     return true;
-    });
+  }
+  function importRecord(rec,target) {
+    if (!rec) return Promise.resolve(false);
+    var verifiedSource = Promise.resolve(null);
+    if (rec.source) {
+      verifiedSource = Promise.resolve().then(function () {
+        var context = typeof rec.source === 'string' ? JSON.parse(rec.source) : rec.source;
+        if (typeof validateProjectHandoffContext !== 'function') throw Error('PROJECT_CONTEXT_VALIDATOR_UNAVAILABLE');
+        return validateProjectHandoffContext(context,rec.name,rec.text,target==='Resource'?'Assay':'Core');
+      }).catch(function (error) { console.warn('[handoff] source context rejected; importing CSV without parent context', error); return null; });
+    }
+    return verifiedSource.then(function (source) { return stageRecord(rec, source, true); });
+  }
+  // Unified shell handoff: the shell already verified both frames are same-origin
+  // and speak orebit-shell-v1, so the record is staged through the same import
+  // gate without the IndexedDB token or an automatic tab change.
+  function ingestRecord(rec) {
+    if (!rec || typeof rec.text !== 'string' || !rec.text) return Promise.resolve(false);
+    return Promise.resolve(true).then(function () { return stageRecord(rec, rec.source || null, false); });
   }
   // Web consumes the IndexedDB record only when explicitly opened by handoff.
   // Desktop checks its own short-lived record once after pywebview is ready.
@@ -646,6 +660,7 @@ var OrebitHandoff = (function () {
       return;
     }
     if (!available() || (!force && !/[?&]handoff=1(&|$)/.test(location.search))) return;
+    if (/[?&]noAutoCompute=1(&|$)/.test(location.search)) window.__resourceNoAutoCompute = true;
     awaitingHandoff = true;
     var go = function () {
       take(target).then(function (rec) {
@@ -667,7 +682,7 @@ var OrebitHandoff = (function () {
     else if (document.readyState === 'complete') setTimeout(go, delay);
     else window.addEventListener('load', function () { setTimeout(go, delay); });
   }
-  return { available: available, isPending: function () { return !!awaitingHandoff; }, sourceStateKey: sourceStateKey, capture: capture, send: send, sendSameWindow: sendSameWindow, sendProjectSameWindow: sendProjectSameWindow, takeProjectSameWindow: takeProjectSameWindow, sendFile:sendFile, receive: receive,
+  return { available: available, isPending: function () { return !!awaitingHandoff; }, sourceStateKey: sourceStateKey, capture: capture, send: send, sendSameWindow: sendSameWindow, sendProjectSameWindow: sendProjectSameWindow, takeProjectSameWindow: takeProjectSameWindow, sendFile:sendFile, receive: receive, ingestRecord: ingestRecord,
     bindTextImport:bindTextImport, bindFileImport:bindFileImport, inheritImport:inheritImport, activated:activated,
     domainReady:function(){return domainValidation;}, domain: currentDomain, contexts: function () { return receivedContexts.slice(); }, showDomain: showDomain,
     fromSample:function(dataset){return !!dataset && dataset === boundDataset && boundSample;},

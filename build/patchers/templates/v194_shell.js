@@ -1452,7 +1452,7 @@
     function inventory() {{
       var tabs = Array.from(document.querySelectorAll('nav.tabs .tab')).map(function(btn,i) {{
         return {{idx:i+1,label:btn.textContent.trim(),advanced:btn.dataset.workflowAdvanced==='true',auxiliary:btn.dataset.workflowAuxiliary==='true',order:Number(btn.style.order)||0,
-          icon:btn.querySelector('svg')?.innerHTML || '<circle cx="12" cy="12" r="3"/>'}};
+          icon:btn.querySelector('svg')?.innerHTML || (i===0 ? '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>' : '<circle cx="12" cy="12" r="3"/>')}};
       }});
       if(tabs.length<2) return [];
       // Export is the last main-workflow tab; Advanced tools may follow it in the DOM.

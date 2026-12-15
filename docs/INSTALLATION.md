@@ -5,7 +5,7 @@
 
 | Choose this route | What you need | Start here |
 | --- | --- | --- |
-| Web or installed web app | A current browser; internet for initial loading | [Open Core](https://geosuite.orebit.id/Core.html) |
+| Web or installed web app | A current browser; internet for initial loading | [Open GeoSuite](https://geosuite.orebit.id/GeoSuite.html) |
 | Windows executable | Windows 10/11; no Node or Python | [Public releases](https://github.com/ghoziankarami/geosuite/releases/latest) |
 | macOS desktop | No Node or Python; unsigned app | [DMG and checksums](https://github.com/ghoziankarami/geosuite/releases/latest) |
 | Local source build | Node.js 18+ and Python 3.9+; Windows, macOS or Linux | Commands below |
@@ -17,25 +17,25 @@ an account, a licence key, or a VPS.
 
 ## Windows executables
 
-Since v3.2.4, download **one** `Orebit-GeoSuite.exe` and `SHA256SUMS.txt` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest). Core, Assay and Resource share one window. Node and Python are not required.
+Since v3.2.4, download **one** `Orebit-GeoSuite.exe` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest). Core, Assay and Resource share one window. Node and Python are not required.
 
 ```powershell
 Get-FileHash .\Orebit-GeoSuite.exe -Algorithm SHA256
 ```
 
-Compare the hash with the manifest, then run the EXE. It is unsigned; Windows SmartScreen may show **Windows protected your PC**. Use **More info → Run anyway** only for the verified official download. The dashboard shows the version and the valid built-in sample.
+Compare the hash with the SHA-256 digest next to the EXE under **Assets** on GitHub Releases, then run the EXE. It is unsigned; Windows SmartScreen may show **Windows protected your PC**. Use **More info → Run anyway** only for the verified official download. The dashboard shows the version and the valid built-in sample.
 
 To update, download the new EXE and verify its checksum. Keep exported `.orebit` project backups. **Code → Download ZIP** contains source, not the executable.
 
 ## macOS desktop
 
-Download `Orebit-GeoSuite-macos.dmg` and `SHA256SUMS.txt` from the same release:
+Download `Orebit-GeoSuite-macos.dmg` from the same release:
 
 ```bash
 shasum -a 256 Orebit-GeoSuite-macos.dmg
 ```
 
-Compare the hash, open the DMG and drag GeoSuite to Applications. The app is unsigned and not notarised: on first launch use **right-click → Open**. macOS may ask for local-network access because the app serves itself on `127.0.0.1`. Core, Assay and Resource share one window. Node and Python are not required. Keep project backups when updating.
+Compare the hash with the SHA-256 digest next to the DMG under **Assets** on GitHub Releases. If it matches, open the DMG and drag GeoSuite to Applications. The app is unsigned and not notarised: on first launch use **right-click → Open**. macOS may ask for local-network access because the app serves itself on `127.0.0.1`. Core, Assay and Resource share one window. Node and Python are not required. Keep project backups when updating.
 
 ## Build and run locally / Jalankan dari kode sumber
 

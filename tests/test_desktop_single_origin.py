@@ -494,6 +494,8 @@ def three_exe_upgrade_and_recovery(wrapper, build_mod):
                 old_resource.RequestHandlerClass = wrapper.legacy_handler(target.server_port)
 
                 launcher = ctx.new_page()
+                # Simulate a WebView that blocks cross-origin migration requests.
+                launcher.route('**/__migrate', lambda route: route.continue_() if route.request.frame == launcher.main_frame else route.abort())
                 launcher.goto(f'http://127.0.0.1:{target.server_port}/index.html', wait_until='load')
                 deadline = time.monotonic() + 15
                 migrated = []

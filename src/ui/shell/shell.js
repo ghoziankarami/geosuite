@@ -24,7 +24,7 @@
         "res.setup": "Setup & Support", "res.variogram": "Variogram", "res.block": "Block Model", "res.estimate": "Estimation",
         "res.report": "Validation & Report", "res.view3d": "3D Block View", "res.more.dashboard": "Resource Dashboard",
         "res.more.upload": "Direct Composite Upload", "res.more.swath": "Swath Plots", "res.more.classification": "Preliminary Confidence",
-        "res.more.gt": "Grade-Tonnage Curve", "res.more.handoff": "Handoff Report / PDF"
+        "res.more.gt": "Grade-Tonnage Curve", "res.more.handoff": "PDF Report"
       },
       back: "Back",
       cont: "Continue",
@@ -41,7 +41,7 @@
       ovOpenReport: "Validation & Report →",
       ovOpen3d: "Open 3D Block View →",
       ovOpenGt: "Grade–Tonnage Curve →",
-      ovOpenPdf: "Export PDF / Handoff →",
+      ovOpenPdf: "Export PDF →",
       ovOpenAi: "AI Chat",
       ovNotEst: "Not estimated yet",
       ovNotEstSub: "Run Quick Estimate or step through Core → Assay → Resource.",
@@ -70,7 +70,7 @@
         "res.setup": "Setup & Dukungan", "res.variogram": "Variogram", "res.block": "Model Blok", "res.estimate": "Estimasi",
         "res.report": "Validasi & Laporan", "res.view3d": "Tampilan Blok 3D", "res.more.dashboard": "Dasbor Resource",
         "res.more.upload": "Unggah Komposit Langsung", "res.more.swath": "Plot Swath", "res.more.classification": "Klasifikasi Awal",
-        "res.more.gt": "Kurva Kadar–Tonase", "res.more.handoff": "Laporan Handoff / PDF"
+        "res.more.gt": "Kurva Kadar–Tonase", "res.more.handoff": "Laporan PDF"
       },
       back: "Kembali",
       cont: "Lanjut",
@@ -87,7 +87,7 @@
       ovOpenReport: "Validasi & Laporan →",
       ovOpen3d: "Buka Tampilan Blok 3D →",
       ovOpenGt: "Kurva Kadar–Tonase →",
-      ovOpenPdf: "Ekspor PDF / Handoff →",
+      ovOpenPdf: "Ekspor PDF →",
       ovOpenAi: "AI Chat",
       ovNotEst: "Belum diestimasi",
       ovNotEstSub: "Jalankan Estimasi Cepat atau telusuri Core → Assay → Resource.",
@@ -328,13 +328,15 @@
     // full-stage canvas; the studio itself falls back to showClassic3D().
     var studio = window.OrebitStudio3D;
     var studioView = nodeId === "res.view3d" && !!studio;
+    var split = !!(options && options.split && studio);
+    $("shell").classList.toggle("split", split);
     if (studioView && (!studio.canOpen || studio.canOpen())) {
       studio.open();
     } else {
       postTo(node.engine, "shell:navigate", { tab: node.tab });
       assertPendingTab(node.engine);
       if (studioView) studio.open();
-      else if (studio) studio.close();
+      else if (studio && !split) studio.close();
     }
     if (!options || !options.silent) closeDrawer();
     refreshNodes();
@@ -518,7 +520,8 @@
     var index = PRIMARY_ORDER.indexOf(state.activeNode), back = $("btnBack"), next = $("btnNext"), status = $("bbStatus");
     var bind = function (el, lbl, id) { el.disabled = false; el.textContent = lbl; el.onclick = function () { navigate(id); }; };
     back.onclick = null; next.onclick = null;
-    if (index === 0) { back.disabled = true; back.textContent = "← " + t("back"); }
+    if ($("shell").classList.contains("split")) bind(back, "← " + (document.documentElement.lang!=="id" ? "Back to 3D Studio" : "Kembali ke Studio 3D"), "res.view3d");
+    else if (index === 0) { back.disabled = true; back.textContent = "← " + t("back"); }
     else { var pId = index < 0 ? "res.report" : PRIMARY_ORDER[index - 1]; bind(back, "← " + nodeLabel(pId), pId); }
     if (index < 0) {
       var fb = state.activeNode.indexOf("core.") === 0 ? "assay.qaqc" : state.activeNode.indexOf("assay.") === 0 ? "res.setup" : "res.view3d";
@@ -556,6 +559,7 @@
     if (panel) panel.hidden = !state.overviewOpen;
     if (btn) btn.setAttribute("aria-pressed", String(state.overviewOpen));
     if (state.overviewOpen) {
+      $("shell").classList.remove("split");
       if (window.OrebitStudio3D) window.OrebitStudio3D.close();
       trackLayerOpen("overview");
       closeDrawer();
@@ -673,65 +677,13 @@
     try { cutRows = typeof rw.resourceSummaryCutoffRows === "function" ? rw.resourceSummaryCutoffRows(hl.unit) : []; } catch (e) {}
     try { cv = rw.__resourceAcceptedBaseline ? rw.__resourceAcceptedBaseline.crossvalMetrics : null; } catch (e) {}
     try { sup = typeof rw.resourceSupportDescription === "function" ? String(rw.resourceSupportDescription() || "") : ""; } catch (e) {}
-    return { snap: snap, headline: hl, curve: curve, cutRows: cutRows, cv: cv, supportText: sup };
-  }
-
-  function svgEl(tag, attrs, txt) {
-    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
-    if (txt != null) el.textContent = txt;
-    return el;
-  }
-
-  function buildGtSvg(curve, unit, isId) {
-    var cut = curve.cutoffs || [], tons = curve.tons || [], mg = curve.meanG || [];
-    if (cut.length < 2) return null;
-    var maxT = tons[0] || 0, end = cut.length - 1;
-    for (var i = 0; i < tons.length; i++) { if (tons[i] < maxT * 0.05) { end = Math.max(2, Math.min(cut.length - 1, i + 1)); break; } }
-    var c0 = cut[0], c1 = cut[end] > c0 ? cut[end] : cut[cut.length - 1];
-    var tMax = Math.max.apply(null, tons.slice(0, end + 1).filter(isFinite)) || 1;
-    var gv = mg.slice(0, end + 1).filter(function (v) { return v != null && isFinite(v); });
-    var g0 = gv.length ? Math.min.apply(null, gv) : 0, g1 = gv.length ? Math.max.apply(null, gv) : 1;
-    if (g1 <= g0) g1 = g0 + 1;
-    var W = 520, H = 172, L = 42, R = 42, T = 12, B = 22, pw = W - L - R, ph = H - T - B;
-    var sx = function (c) { return L + ((c - c0) / (c1 - c0 || 1)) * pw; };
-    var syT = function (v) { return T + ph - (Math.max(0, v) / tMax) * ph; };
-    var syG = function (v) { return T + ph - ((v - g0) / (g1 - g0)) * ph; };
-    var svg = svgEl("svg", { class: "ov-svg", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": isId ? "Kurva Kadar-Tonase" : "Grade-Tonnage Curve" });
-    [0, 0.5, 1].forEach(function (f) {
-      var y = T + ph * (1 - f);
-      svg.appendChild(svgEl("line", { x1: L, y1: y, x2: W - R, y2: y, stroke: "var(--border)", "stroke-dasharray": f ? "3,3" : "" }));
-      svg.appendChild(svgEl("text", { x: L - 5, y: y + 3, "text-anchor": "end", fill: "var(--fg-mute)", "font-size": 10 }, fmtNum(tMax * f, tMax >= 100 ? 0 : 1)));
-      svg.appendChild(svgEl("text", { x: W - R + 5, y: y + 3, "text-anchor": "start", fill: "var(--warn)", "font-size": 10 }, fmtNum(g0 + (g1 - g0) * f, 2)));
-    });
-    var tp = [], gp = [];
-    for (var j = 0; j <= end; j++) {
-      var x = sx(cut[j]);
-      if (isFinite(tons[j])) tp.push(x.toFixed(1) + "," + syT(tons[j]).toFixed(1));
-      if (mg[j] != null && isFinite(mg[j])) gp.push(x.toFixed(1) + "," + syG(mg[j]).toFixed(1));
-    }
-    if (tp.length > 1) {
-      svg.appendChild(svgEl("polygon", { points: sx(c0).toFixed(1) + "," + (T + ph) + " " + tp.join(" ") + " " + sx(cut[end]).toFixed(1) + "," + (T + ph), fill: "var(--accent)", opacity: "0.14" }));
-      svg.appendChild(svgEl("polyline", { points: tp.join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" }));
-    }
-    if (gp.length > 1) svg.appendChild(svgEl("polyline", { points: gp.join(" "), fill: "none", stroke: "var(--warn)", "stroke-width": 2.3, "stroke-dasharray": "5,3" }));
-    [c0, (c0 + c1) / 2, c1].forEach(function (c, i) {
-      svg.appendChild(svgEl("text", { x: sx(c), y: H - 4, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle", fill: "var(--fg-mute)", "font-size": 10 }, fmtNum(c, 2) + (unit ? " " + unit : "")));
-    });
-    var sw1 = mk("span", "ov-swatch"), sw2 = mk("span", "ov-swatch");
-    sw1.style.background = "var(--accent)"; sw2.style.background = "var(--warn)";
-    var leg = mk("div", "ov-legend", null, [
-      mk("span", "ov-legend-item", null, [sw1, document.createTextNode((isId ? "Tonase" : "Tonnage") + " (" + (curve.quantityUnit || "Mt") + ")")]),
-      mk("span", "ov-legend-item", null, [sw2, document.createTextNode((isId ? "Kadar Rata-Rata" : "Mean Grade") + (unit ? " (" + unit + ")" : ""))])
-    ]);
-    return mk("div", "ov-svg-wrap", null, [svg, leg]);
+    return { snap: snap, headline: hl, chart: rw.resourceSummaryChart, curve: curve, cutRows: cutRows, cv: cv, supportText: sup };
   }
 
   function renderOverview() {
     var panel = $("overviewPanel");
     if (!panel || panel.hidden) return;
     panel.textContent = "";
-    var isId = state.lang === "id";
     var est = readEstimateSummary(), h = est && est.headline;
     var okN = Object.keys(state.statuses).filter(function (k) { return PRIMARY_ORDER.indexOf(k) !== -1 && state.statuses[k] === "ok"; }).length;
     var stN = Object.keys(state.statuses).filter(function (k) { return state.statuses[k] === "stale"; }).length;
@@ -799,7 +751,7 @@
     if (h) {
       var gtKids = [
         mk("div", "ov-card-top", null, [mk("span", "ov-card-title", tx("Kurva Kadar–Tonase & Sensitivitas Cutoff", "Grade–Tonnage Curve & Cutoff Sensitivity")), navBtn(tx("Plot Interaktif →", "Interactive Plot →"), "res.more.gt")]),
-        est.curve ? buildGtSvg(est.curve, h.unit, isId) : null
+        est.curve && est.chart ? est.chart(est.curve, h.unit, fmtNum, mk) : null
       ];
       if (est.cutRows && est.cutRows.length) {
         gtKids.push(mkTable(

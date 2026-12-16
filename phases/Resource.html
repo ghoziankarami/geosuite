@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Resource — GeoSuite v3.4.0
+Orebit Resource — GeoSuite v3.4.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: resource-v3.4.0-source
+Build: resource-v3.4.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="resource-v3.4.0-source";</script>
+<script>window.OREBIT_BUILD_ID="resource-v3.4.1-source";</script>
+
+
 
 
 
@@ -30,7 +32,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.4.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.4.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Resource">
 <meta name="product-stage" content="Resource">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -944,47 +946,6 @@ async function dbDelete(name) {
   });
 }
 
-// ============= FILE DOWNLOAD =============
-
-async function orebitSaveFile(filename, content, mime) {
-  filename = filename || 'download.txt';
-  let b64 = null, raw = null;
-  if (typeof content === 'string' && content.startsWith('data:')) {
-    const comma = content.indexOf(',');
-    const meta = comma >= 0 ? content.slice(0, comma) : '';
-    const payload = comma >= 0 ? content.slice(comma + 1) : content;
-    if (/;base64/i.test(meta)) { b64 = payload; }
-    else { raw = decodeURIComponent(payload); }
-    if (!mime) { const mm = meta.match(/^data:([^;,]+)/); if (mm) mime = mm[1]; }
-  } else { raw = content; }
-  try {
-    const api = window.pywebview && window.pywebview.api;
-    if (api && typeof api.save_file === 'function') {
-      const b64out = b64 || btoa(unescape(encodeURIComponent(raw == null ? '' : raw)));
-      const res = await api.save_file(filename, b64out, mime || 'application/octet-stream');
-      if (res && typeof res === 'string' && res.startsWith('ERROR')) {
-        console.warn('[orebit] save_file bridge error:', res);
-      } else if (res) {
-        if (typeof toast === 'function') { try { toast(t('res.orebitSaveFile.saved').replace('{file}', res.split(/[\\/]/).pop()), 'good'); } catch (e) {} }
-        return true;
-      } else { return false; }
-    }
-  } catch (e) { console.warn('[orebit] pywebview save_file failed, browser fallback:', e); }
-  const blob = b64 != null
-    ? (function(){ const bin = atob(b64); const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return new Blob([arr], { type: mime || 'application/octet-stream' }); })()
-    : new Blob([raw == null ? '' : raw], { type: mime || 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-  return true;
-}
-
-
-
 // Global error handler — catches unhandled errors in pywebview
 window.onerror = function(msg, url, line, col, error) {
   console.error('[Orebit] Unhandled error:', msg, 'at line', line, col);
@@ -1802,7 +1763,7 @@ async function exportBundle() {
   const baseInput = userInput.trim().split(/[\\/]/).pop().replace(/\.\./g, '_') || defaultName;
   const fileName = baseInput.endsWith('.orebit') ? baseInput : baseInput + '.orebit';
   const saved = await downloadFile(fileName, json, 'application/json');
-  if (saved === false) return;
+  if (saved === false || orebitFileApi()) return;
   toast(t('res.exportBundle.toast').replace('{file}', fileName).replace('{size}', (json.length / 1024).toFixed(0)), 'good');
 }
 
@@ -3931,14 +3892,14 @@ async function renderVariography() {
  <div class="var-step-head"><span class="var-step-num">1</span><h3>${t('res.vg.step1Title')}</h3></div>
  <details class="resource-disclosure workflow-inspection" id="variogramAdvanced" open>
  <summary>${t('res.flow.advancedContinuity')}</summary>
- <p class="hint">${t('res.flow.advancedHelp')}</p>
+
  <div class="card" style="margin-top:10px;">
  <details id="variogramMapTool" class="workflow-inspection" open>
  <summary>${t('res.flow.mapTitle')}</summary>
  <div style="margin-top:10px;">
- <p style="font-size:13px;color:var(--fg-mute);margin-top:-4px;">
+ <details class="var-guide"><summary>${t('flow.headerHelp')}</summary><p>${t('res.flow.advancedHelp')}</p><p>
  ${t('res.flow.mapHelp')}
- </p>
+ </p></details>
  <div class="row-controls">
  <label>${t('res.vg.cellLag')} <input type="number" id="vmapLag" value="50" min="2" step="5" style="width:90px;"></label>
  <label>${t('res.vg.help.maxHLabel')} <input type="number" id="vmapMaxH" value="" placeholder="auto" style="width:90px;"></label>
@@ -3979,7 +3940,7 @@ async function renderVariography() {
 
  <div class="card var-step-card" id="varStep2" style="margin-top:14px;">
  <div class="var-step-head"><span class="var-step-num">2</span><h3>${t('res.vg.step2Title')}</h3></div>
- <p class="hint">${t('res.flow.varHelp')}</p>
+ <details class="var-guide"><summary>${t('flow.headerHelp')}</summary><p class="hint">${t('res.flow.varHelp')}</p></details>
  <button id="varComputeBtn" data-action-role="apply" class="btn" onclick="computeVariogram()">${t('res.flow.computeFit')}</button>
  <div class="row-controls" id="varDirectionControls" style="margin-top:8px;">
  <label>${t('res.renderDeclusterResult.direction')}:
@@ -4013,8 +3974,8 @@ async function renderVariography() {
  <label>${t('res.vg.help.maxHLabel')} <input type="number" id="varMaxH" min="0" step="any" value="" placeholder="auto" style="width:90px;" title="${t('res.vg.help.maxH')}"></label>
  </div>
  </details>
-  <div id="varStatus" style="margin-top:10px;font-size:13px;color:var(--fg-mute);">${t('res.renderDeclusterResult.pressComputeVariogramStart')}</div>
-  <div class="grid-2" style="margin-top:12px;">
+  <div id="varStatus" style="margin-top:10px;font-size:13px;color:var(--fg-mute);">${variogramState.experimental ? '' : t('res.renderDeclusterResult.pressComputeVariogramStart')}</div>
+  <div style="margin-top:6px;">
   <div>
   <h4>${t('res.plot')} ${abbr('Variogram', 'variogram')}</h4>
   <div id="varPlot" class="plot-container" style="min-height:380px;"></div>
@@ -5955,6 +5916,14 @@ let estimState = {
 };
 // WP-93 Layer 5 reads the anisotropy state across the shell iframe boundary.
 // Read-only by contract: callers must not write to the returned objects.
+window.orebitBlockPoints = (T, origin, project, clippingPlanes) => {
+ const xyz = new Float32Array(blockState.blocks.length*3);
+ blockState.blocks.forEach((b,i)=>xyz.set(project({x:b.cx,y:b.cy,z:b.cz},origin),3*i));
+ const geometry = new T.BufferGeometry();
+ geometry.setAttribute("position",new T.BufferAttribute(xyz,3));
+ return new T.Points(geometry,new T.PointsMaterial({size:3,sizeAttenuation:false,color:0x38bdf8,clippingPlanes}));
+};
+window.orebitBlockPreview = () => blockState.blocks;
 window.orebitGetVariographySnapshot = () => ({ variogramState, searchState });
 
 /* ---------- Session recovery -------------------------------------------------
@@ -10103,6 +10072,57 @@ function resourceEstimateHeadline() {
   densitySource:resourceDensityAudit(estimated).source,
   cv:resourceCrossValidationSummary(accepted)};
 }
+function resourceSummaryChart(curve, unit, fmtNum, mk) {
+  function svgEl(tag, attrs, txt) {
+    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+    if (txt != null) el.textContent = txt;
+    return el;
+  }
+
+    var cut = curve.cutoffs || [], tons = curve.tons || [], mg = curve.meanG || [];
+    if (cut.length < 2) return null;
+    var maxT = tons[0] || 0, end = cut.length - 1;
+    for (var i = 0; i < tons.length; i++) { if (tons[i] < maxT * 0.05) { end = Math.max(2, Math.min(cut.length - 1, i + 1)); break; } }
+    var c0 = cut[0], c1 = cut[end] > c0 ? cut[end] : cut[cut.length - 1];
+    var tMax = Math.max.apply(null, tons.slice(0, end + 1).filter(isFinite)) || 1;
+    var gv = mg.slice(0, end + 1).filter(function (v) { return v != null && isFinite(v); });
+    var g0 = gv.length ? Math.min.apply(null, gv) : 0, g1 = gv.length ? Math.max.apply(null, gv) : 1;
+    if (g1 <= g0) g1 = g0 + 1;
+    var W = 520, H = 172, L = 42, R = 42, T = 12, B = 22, pw = W - L - R, ph = H - T - B;
+    var sx = function (c) { return L + ((c - c0) / (c1 - c0 || 1)) * pw; };
+    var syT = function (v) { return T + ph - (Math.max(0, v) / tMax) * ph; };
+    var syG = function (v) { return T + ph - ((v - g0) / (g1 - g0)) * ph; };
+    var svg = svgEl("svg", { class: "ov-svg", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": t('res.summary.curveTitle') });
+    [0, 0.5, 1].forEach(function (f) {
+      var y = T + ph * (1 - f);
+      svg.appendChild(svgEl("line", { x1: L, y1: y, x2: W - R, y2: y, stroke: "var(--border)", "stroke-dasharray": f ? "3,3" : "" }));
+      svg.appendChild(svgEl("text", { x: L - 5, y: y + 3, "text-anchor": "end", fill: "var(--fg-mute)", "font-size": 10 }, fmtNum(tMax * f, tMax >= 100 ? 0 : 1)));
+      svg.appendChild(svgEl("text", { x: W - R + 5, y: y + 3, "text-anchor": "start", fill: "var(--warn)", "font-size": 10 }, fmtNum(g0 + (g1 - g0) * f, 2)));
+    });
+    var tp = [], gp = [];
+    for (var j = 0; j <= end; j++) {
+      var x = sx(cut[j]);
+      if (isFinite(tons[j])) tp.push(x.toFixed(1) + "," + syT(tons[j]).toFixed(1));
+      if (mg[j] != null && isFinite(mg[j])) gp.push(x.toFixed(1) + "," + syG(mg[j]).toFixed(1));
+    }
+    if (tp.length > 1) {
+      svg.appendChild(svgEl("polygon", { points: sx(c0).toFixed(1) + "," + (T + ph) + " " + tp.join(" ") + " " + sx(cut[end]).toFixed(1) + "," + (T + ph), fill: "var(--accent)", opacity: "0.14" }));
+      svg.appendChild(svgEl("polyline", { points: tp.join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" }));
+    }
+    if (gp.length > 1) svg.appendChild(svgEl("polyline", { points: gp.join(" "), fill: "none", stroke: "var(--warn)", "stroke-width": 2.3, "stroke-dasharray": "5,3" }));
+    [c0, (c0 + c1) / 2, c1].forEach(function (c, i) {
+      svg.appendChild(svgEl("text", { x: sx(c), y: H - 4, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle", fill: "var(--fg-mute)", "font-size": 10 }, fmtNum(c, 2) + (unit ? " " + unit : "")));
+    });
+    var sw1 = mk("span", "ov-swatch"), sw2 = mk("span", "ov-swatch");
+    sw1.style.background = "var(--accent)"; sw2.style.background = "var(--warn)";
+    var leg = mk("div", "ov-legend", null, [
+      mk("span", "ov-legend-item", null, [sw1, document.createTextNode(resourceQuantityLabel())]),
+      mk("span", "ov-legend-item", null, [sw2, document.createTextNode(t('res.summary.curveMean') + (unit ? " (" + unit + ")" : ""))])
+    ]);
+    return mk("div", "ov-svg-wrap", null, [svg, leg]);
+  }
+
 function resourceSummaryCurveSnapshot() {
  const curve=window._gtCurveSnapshot,accepted=resourceAcceptedSnapshot();
  if(!curve||!Array.isArray(curve.cutoffs)||!Array.isArray(curve.tons)||!Array.isArray(curve.meanG)||!curve.cutoffs.length)return null;
@@ -11672,6 +11692,7 @@ async function exportPDF() {
 if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return; }
  if (!window.jspdf) { toast(t('res.maybeShowSupportMoment.jspdfNotLoaded'), 'bad'); return; }
  setupState.reportCutoffNote=document.getElementById('reportCutoffNote')?.value ?? setupState.reportCutoffNote ?? '';
+ if(document.getElementById('reportCutoff')?.reportValidity()===false)return;
  if(!setReportCutoff(document.getElementById('reportCutoff')?.value ?? setupState.reportCutoff ?? ''))return;
 
  const btn = document.getElementById('pdf-export-btn');

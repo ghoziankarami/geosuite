@@ -1432,6 +1432,8 @@
   "flow.backToStart": "← Kembali ke Mulai",
   "flow.backToQuickEstimate": "← Kembali ke Estimasi Cepat",
   "flow.doneBackToQuickEstimate": "Selesai · Kembali ke Estimasi Cepat",
+  "flow.savedPath": "Disimpan di {path}",
+  "flow.saveFailed": "Gagal menyimpan. Coba folder lain.",
   "flow.headerHelp": "Bantuan",
   "flow.headerProject": "Proyek",
   "flow.headerAi": "Asisten AI",

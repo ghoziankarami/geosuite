@@ -56,6 +56,16 @@
   // definitions must never reuse another domain's rings, review or Undo stack.
   let domainDrafts=[];
   const copy=value=>JSON.parse(JSON.stringify(value));
+  // Preview geometry only. An open ring never enters the accepted solids.
+  window.orebitLoftLines = () => {
+    if(buildMethod!=='loft')return [];
+    const lines=loft.sections.map(s=>({...s,points:[...s.points,s.points[0]]}));
+    if(loft.draftAt && loft.draft.length)lines.push({...loft.draftAt,points:loft.draft.map(p=>[p.h,p.rl])});
+    return lines.map(s=>{
+      const plane=OrebitGeometryPrimitives.sectionPlane([...s.origin,0],s.azimuth);
+      return s.points.map(([h,rl])=>OrebitGeometryPrimitives.unproject(plane,[h,-rl,0]));
+    });
+  };
   function editorContext(){
     return {loft:{draft:loft.draft,draftAt:loft.draftAt||null,sections:loft.sections,domainCode:loft.domainCode,
       endRule:loft.endRule,snap:loft.snap,correspondence:loft.correspondence,undo:loft.undo,redo:loft.redo},

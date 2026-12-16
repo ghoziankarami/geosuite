@@ -323,9 +323,16 @@
  }
  async function save(pdf,module,filename){
    footers(pdf,module);const data=pdf.output('datauristring');
+   const api=orebitFileApi();
    let saved=true;
-   try{saved=await window.orebitSaveFile(filename,data,'application/pdf');}
-   catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);saved=true;}
+   if(api?.save_file){
+     const path=await api.save_file(filename,data.slice(data.indexOf(',')+1),'application/pdf');
+     if(!path)return false;
+     if(String(path).startsWith('ERROR'))throw Error(path);
+   }else{
+     try{saved=await window.orebitSaveFile(filename,data,'application/pdf');}
+     catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);}
+   }
    if(saved===false)return false;
    if(typeof window._recordExport==='function')window._recordExport('PDF','Orebit '+module+' - PDF Report',{filename,mime:'application/pdf',content:data.length<=1900000?data:''});
    return true;

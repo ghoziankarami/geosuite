@@ -54,7 +54,7 @@
     export: {
       Core: { stage: 13, title: 'Export', button: 'the export button' },
       Assay: { stage: 13, title: 'Report', button: 'Download Assay QA/QC & EDA PDF' },
-      Resource: { stage: 12, title: 'Handoff Report', button: 'Generate Handoff PDF Report' }
+      Resource: { stage: 12, title: 'Resource estimate report', button: 'Save PDF' }
     }
   });
   function humanRemedy(key) {

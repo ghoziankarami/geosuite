@@ -1,7 +1,7 @@
 name: Release (single app, Windows + macOS)
 
 # SHELL-1: one artifact per platform instead of three module EXEs.
-#   Windows : Orebit-GeoSuite.exe
+#   Windows : Orebit-GeoSuite.exe and Orebit-GeoSuite-Setup.exe
 #   macOS   : Orebit-GeoSuite-macos.dmg (the bundle plus an Applications link)
 #
 # Pushing a tag vX.Y.Z is the whole release step. Standard GitHub-hosted runners
@@ -130,13 +130,35 @@ jobs:
             python ../verify-single-artifact.py Orebit-GeoSuite.app "$TAG"
           fi
 
+      - name: Build and smoke-test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          INNO_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  # pragma: allowlist secret (public Inno Setup 6.7.4 checksum)
+        run: |
+          $compiler = Join-Path $env:RUNNER_TEMP 'inno'
+          $bootstrap = "$compiler.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $bootstrap
+          if ((Get-FileHash $bootstrap).Hash -ne $env:INNO_SHA256) { throw 'Inno Setup checksum mismatch' }
+          function Install-Silently($exe, $folder) {
+            $run = Start-Process $exe -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$folder`""
+            if ($run.ExitCode -ne 0) { throw "Install failed: $exe ($($run.ExitCode))" }
+          }
+          Install-Silently $bootstrap $compiler
+          & "$compiler\ISCC.exe" "/DAppVersion=$($env:TAG.TrimStart('v'))" desktop\geosuite.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Setup compilation failed' }
+          $target = Join-Path $env:RUNNER_TEMP 'GeoSuite smoke'
+          Install-Silently 'desktop\dist\Orebit-GeoSuite-Setup.exe' $target
+          if ((Get-FileHash "$target\Orebit-GeoSuite.exe").Hash -ne (Get-FileHash 'desktop\dist\Orebit-GeoSuite.exe').Hash) { throw 'Installed EXE differs from portable' }
+
       - name: Preflight exact source, CI and immutability
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          asset="${{ matrix.asset }}"
+          assets=("${{ matrix.asset }}")
+          if [ "$RUNNER_OS" = "Windows" ]; then assets+=(Orebit-GeoSuite-Setup.exe); fi
           version=$(python -c "import json;print(json.load(open('package.json'))['version'])")
           source=$(git rev-parse HEAD)
           tag_commit=$(git rev-parse "refs/tags/$TAG^{commit}")
@@ -146,9 +168,9 @@ jobs:
                       and ([.[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length) == 0
                       then "success" else "missing" end')
           flag=""
-          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fx -f <(printf '%s\n' "${assets[@]}"); then
             flag="--asset-exists"
-            echo "refusing to publish: $asset already exists in $TAG; release assets are immutable" >&2
+            echo "refusing to publish: a target asset already exists in $TAG; release assets are immutable" >&2
           fi
           python scripts/release-preflight.py --tag "$TAG" --version "$version" \
             --source "$source" --tag-commit "$tag_commit" --main "$main" --ci "$ci" $flag
@@ -160,22 +182,24 @@ jobs:
         run: |
           set -eu
           cd desktop/dist
-          asset="${{ matrix.asset }}"
-          ls -l "$asset"
-          cd ../..
-          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
-            echo "refusing to overwrite $asset: release assets are immutable" >&2
+          assets=("${{ matrix.asset }}")
+          if [ "$RUNNER_OS" = "Windows" ]; then assets+=(Orebit-GeoSuite-Setup.exe); fi
+          ls -l "${assets[@]}"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fx -f <(printf '%s\n' "${assets[@]}"); then
+            echo "refusing to overwrite a target asset: release assets are immutable" >&2
             exit 1
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "desktop/dist/$asset"
+            gh release upload "$TAG" "${assets[@]}"
           else
-            gh release create "$TAG" "desktop/dist/$asset" --title "GeoSuite ${TAG#v}" --generate-notes
+            gh release create "$TAG" "${assets[@]}" --title "GeoSuite ${TAG#v}" --generate-notes
           fi
 
       - name: Upload the workflow artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: single-${{ runner.os }}
-          path: desktop/dist/${{ matrix.asset }}
+          path: |
+            desktop/dist/${{ matrix.asset }}
+            desktop/dist/Orebit-GeoSuite-Setup.exe
           retention-days: 7

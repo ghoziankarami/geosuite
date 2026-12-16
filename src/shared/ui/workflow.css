@@ -14,12 +14,6 @@ body.screening-guided,body.screening-guided .wrap{overflow-x:clip!important;over
 .workflow-insight{padding:var(--sp-12) var(--sp-16);margin:var(--sp-16) 0;border-radius:10px;border-left:3px solid var(--accent,#008c83);background:rgba(0,140,131,.06)}
 .workflow-insight strong{font-size:var(--fs-12);text-transform:uppercase;letter-spacing:.04em;color:var(--accent,#008c83)}.workflow-insight p{margin:var(--sp-4) 0 0;line-height:1.55;font-size:var(--fs-14);color:var(--fg)}
 /* Validation leads with the real cause and affected population, before details. */
-.workflow-validation-summary{border:1px solid var(--border);border-left:4px solid var(--warn-ink);background:var(--warn-soft);padding:20px}
-.workflow-validation-summary[data-validation-state="ready"]{border-left-color:var(--good-ink);background:var(--good-soft)}
-.workflow-validation-summary h3{font-size:22px;line-height:1.4;margin:0 0 10px;color:var(--fg)}
-.validation-summary-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0 0}
-.validation-summary-metrics dt{font-size:12px;line-height:1.5;color:var(--fg-body,var(--fg));overflow-wrap:anywhere}
-.validation-summary-metrics dd{font-size:28px;font-weight:700;line-height:1.35;color:var(--fg);margin:4px 0 0}
 .workflow-next-action{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:12px 16px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel)}
 .workflow-next-action h3{font-size:15px;margin:0}.workflow-next-action .btn{max-width:100%;white-space:normal}
 .workflow-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
@@ -141,8 +135,6 @@ body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflo
 .tour-card button{min-height:44px;padding:8px 12px}
 @media(max-width:600px){.tour-card{font-size:13px}.tour-card .tour-actions>div{margin-left:auto}.tour-card .tour-skip{padding:8px 12px!important}}
 
-.core-repair-issue{padding:16px 0;border-top:1px solid var(--border,#dce4ee)}
-.core-repair-issue p{max-width:76ch}
 
 /* Optional checks stay directly reachable while the result remains prominent. */
 .workflow-optional{padding:14px 18px;margin-bottom:14px}
@@ -166,26 +158,6 @@ body.workflow-stage-bar-on #toast,body.workflow-stage-bar-on .toast,body.workflo
   .viewer-controls .row-controls label{flex:none;width:auto!important}
 }
 
-.core-repair-heading{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
-.core-repair-record{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#dce4ee)}
-.core-repair-record span{overflow-wrap:anywhere;min-width:0;flex:1;font-size:13px}
-.core-repair-record .btn{flex-shrink:0;min-height:44px}
-.core-repair-hole-details{margin-top:8px}
-.core-repair-hole-details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
-.core-repair-hole-details input[type=search]{box-sizing:border-box;width:min(100%,32rem);min-height:44px;margin:8px 0;padding:8px 12px}
-.core-repair-hole-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:8px 0}
-.core-repair-hole-pager span{flex:1 1 14rem;font-size:13px}
-.core-repair-hole-details [data-repair-download]{display:inline-flex;align-items:center;min-height:44px;margin:8px 0}
-.core-repair-context{padding:18px;border:1px solid var(--warn,#c97700);border-radius:10px;background:var(--bg-panel);margin-bottom:16px}
-.core-repair-context p{font-size:13px;max-width:80ch}
-.editable-table td.cell-validation-focus{outline:2px solid var(--warn,#c97700);outline-offset:-2px;background:rgba(245,158,11,.13)}
-#coreValidationParameters,#coreValidationMapping{margin:16px 0;padding:14px;border:1px solid var(--border,#dce4ee);border-radius:10px}
-#coreValidationParameters>summary,#coreValidationMapping>summary{cursor:pointer;min-height:32px;font-weight:600}
-@media(max-width:600px){.core-repair-record{align-items:stretch;flex-direction:column}.core-repair-record .btn{align-self:start}.core-repair-context{padding:12px}.core-repair-heading{gap:6px}.core-repair-issue .workflow-actions .btn,.core-repair-context .workflow-actions .btn{min-height:44px;max-width:100%;white-space:normal;text-align:left}}
-
-.core-correction-guide{padding:14px;margin-bottom:14px}.core-correction-guide .workflow-eyebrow{margin-bottom:8px}
-
-[data-core-scope-preview] textarea{display:block;width:100%;box-sizing:border-box;min-height:88px;margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
 
 /* Assay: the stage card's labelled element choice already drives these panel
    selects through chooseElement(), so only that one is shown. Renderers still read them. */
@@ -399,20 +371,11 @@ html.orebit-rail-collapsed nav.tabs #journeyExplain{display:none}
 /* Card icons: one small accent icon before each card label (CSS only, so labels, translations and tests are unchanged). */
 .kpi-tile .label::before,.result-summary-metrics dt::before{content:'';display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:var(--accent,#087e82);-webkit-mask:var(--card-ico) center/contain no-repeat;mask:var(--card-ico) center/contain no-repeat}
 .kpi-tile,.result-summary-metrics>div{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M18 17V9'/><path d='M13 17V5'/><path d='M8 17v-3'/></svg>")}
-.kpi-tile:has(#dashCollarCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z'/><circle cx='12' cy='10' r='3'/></svg>")}
-.kpi-tile:has(#dashAssayCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 2v7.31'/><path d='M14 9.3V2'/><path d='M8.5 2h7'/><path d='M14 9.3a6.5 6.5 0 1 1-4 0'/></svg>")}
-.kpi-tile:has(#dashDepthVal){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 17V3'/><path d='m6 11 6 6 6-6'/><path d='M19 21H5'/></svg>")}
-.kpi-tile:has(#dashQualityVal){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/></svg>")}
 .kpi-tile:has(#dashRowCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='18' height='18' x='3' y='3' rx='2'/><path d='M3 9h18'/><path d='M3 15h18'/></svg>")}
 .kpi-tile:has(#dashElementCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='1'/><path d='M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.52-4.52-9.86-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.52 4.52 9.86 6.54 11.9 4.5Z'/><path d='M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z'/></svg>")}
 .kpi-tile:has(#dashDomainCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'/></svg>")}
 .kpi-tile:has(#dashLithoCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z'/><path d='m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65'/><path d='m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65'/></svg>")}
 .kpi-tile:has(#dashBlockCount){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='7' height='7' x='3' y='3' rx='1'/><rect width='7' height='7' x='14' y='3' rx='1'/><rect width='7' height='7' x='14' y='14' rx='1'/><rect width='7' height='7' x='3' y='14' rx='1'/></svg>")}
-.result-summary-metrics>[data-table="collar"]{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z'/><circle cx='12' cy='10' r='3'/></svg>")}
-.result-summary-metrics>[data-table="survey"]{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z'/></svg>")}
-.result-summary-metrics>[data-table="assay"]{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 2v7.31'/><path d='M14 9.3V2'/><path d='M8.5 2h7'/><path d='M14 9.3a6.5 6.5 0 1 1-4 0'/></svg>")}
-.result-summary-metrics>[data-table="geology"]{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z'/><path d='m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65'/><path d='m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65'/></svg>")}
-.result-summary-metrics>[data-table="findings"]{--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/></svg>")}
 #resultSummary .result-summary-metrics>div:nth-child(1){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='7' height='7' x='3' y='3' rx='1'/><rect width='7' height='7' x='14' y='3' rx='1'/><rect width='7' height='7' x='14' y='14' rx='1'/><rect width='7' height='7' x='3' y='14' rx='1'/></svg>")}
 #resultSummary .result-summary-metrics>div:nth-child(2){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z'/><path d='M21.21 15.89A10 10 0 1 1 8 2.83'/></svg>")}
 #resultSummary .result-summary-metrics>div:nth-child(3){--card-ico:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='m4.9 4.9 14.2 14.2'/></svg>")}
@@ -618,7 +581,7 @@ html.orebit-embed body.screening-guided .wrap {
   max-width: none !important;
   min-height: 0 !important;
   margin: 0 auto !important;
-  padding: 16px 24px 28px !important;
+  padding: 10px 14px 22px !important;
   box-sizing: border-box !important;
   overflow-x: clip !important;
 }
@@ -656,3 +619,70 @@ html.orebit-embed .mobile-nav-drawer-backdrop {
     padding: 12px 16px 24px !important;
   }
 }
+
+.report-layout{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);align-items:start}
+.report-layout .report-tools{display:flex;flex-wrap:wrap;gap:8px;grid-row:1;min-width:0}
+.report-tools #reportExportSettings{order:1;width:100%;margin:0}
+.report-layout .report-review{margin:0}
+@media(min-width:960px){
+ .report-layout{grid-template-columns:minmax(0,2fr) minmax(290px,1fr)}
+ .report-layout .report-review{grid-column:2;grid-row:1}
+}
+
+/* The workspace tree already identifies the module and step. */
+html.orebit-embed .workflow-compact > :is(.workflow-eyebrow,.workflow-purpose){display:none}
+html.orebit-embed .workflow-compact:not(:has(.workflow-validation-summary)){
+ display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:0 0 8px
+}
+html.orebit-embed .workflow-compact > :is(.workflow-insight,.workflow-actions,.workflow-element,.workflow-related,.workflow-notes,.workflow-status,h2){
+ margin:0!important;min-width:0;max-width:100%
+}
+html.orebit-embed .workflow-compact > h2{font-size:19px;line-height:1.3}
+html.orebit-embed .workflow-compact > .workflow-insight:not(.workflow-validation-summary){flex:1 1 260px}
+html.orebit-embed .workflow-compact .workflow-insight p{font-variant-numeric:tabular-nums;color:var(--fg);font-weight:600;font-size:14px}
+html.orebit-embed .workflow-compact > .workflow-notes{padding:0;border:0}
+html.orebit-embed .workflow-compact > :is(.workflow-notes[open],.workflow-gate,.resource-step-tabs,.hint,.workflow-estimation-spec){flex-basis:100%}
+html.orebit-embed .workflow-compact > .workflow-status{font-size:12px}
+html.orebit-embed .panel .card{padding:12px 14px;border-radius:8px;box-shadow:none;min-width:0}
+html.orebit-embed .panel .card > :is(h3,h4):first-child{margin:0 0 6px}
+html.orebit-embed .panel .grid-2{gap:10px}
+html.orebit-embed #st .quick-insight{margin:0 0 10px;padding:8px 12px}
+html.orebit-embed #st .quick-insight h3{margin:0 0 4px}
+html.orebit-embed #st .qi-row{margin:2px 0}
+html.orebit-embed #st .grid-2:has(#statQQ){grid-template-columns:minmax(0,1fr)}
+html.orebit-embed #assayDistributionOptions:not([open]){padding:3px 8px;margin:0 0 4px}
+html.orebit-embed #gtContent>.card:first-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+html.orebit-embed #gtContent>.card:first-child :is(h3,.row-controls){margin:0!important}
+html.orebit-embed #gtResults>.card:first-child>h3{display:none}
+html.orebit-embed #variogramContent :is(.workflow-inspection,.resource-disclosure){margin:4px 0;padding:6px 8px}
+html.orebit-embed #variogramAdvanced>.card{border:0;padding:0;margin:0!important}
+html.orebit-embed #variogramMapTool{border:0;padding:0}
+html.orebit-embed #variogramContent .row-controls{gap:6px}
+html.orebit-embed #variogramContent .var-step-head{margin:0 0 6px}
+html.orebit-embed #variogramContent .var-step-head h3{margin:0}
+html.orebit-embed .domain-steps{margin:4px 0;padding:0}
+html.orebit-embed .domain-method-selector{margin:6px 0;padding:8px 12px}
+@media(min-width:960px){
+ html.orebit-embed #variogramContent{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+ html.orebit-embed #variogramContent>*{grid-column:1/-1}
+ html.orebit-embed #variogramContent>:is(#varStep1,#varStep2){grid-column:auto;margin:0!important}
+ html.orebit-embed #st .grid-2:has(#statHist){grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+.var-guide{font-size:13px;color:var(--fg-mute);margin:4px 0}.var-guide summary{cursor:pointer;color:var(--accent)}
+
+html.orebit-embed .resource-block-flow .row-controls{margin:6px 0!important;gap:8px}
+html.orebit-embed .resource-block-flow .thin :is(td,th){padding:5px 10px}
+html.orebit-embed .resource-block-flow .hint{padding:8px 10px;margin:6px 0}
+@media(min-width:960px){
+ html.orebit-embed .resource-block-flow>.card:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px}
+ html.orebit-embed .resource-block-flow>.card:first-child>*{grid-column:1/-1}
+ html.orebit-embed .resource-block-flow>.card:first-child>h3{grid-column:1}
+ html.orebit-embed .resource-block-flow>.card:first-child>.row-controls:last-child{grid-area:1/2;margin:0!important}
+}
+
+.report-tools #pdf-export-btn{background:#08665a;color:white;border-color:#08665a}
+.report-tools #pdf-export-btn:hover{background:#054a43}
+html.orebit-embed #varDirectionControls{display:inline-flex;vertical-align:middle;margin:0!important}
+html.orebit-embed #variogramContent summary{min-height:32px}
+html.orebit-embed #variogramContent .var-guide summary{min-height:22px}
+@media(pointer:coarse){html.orebit-embed #variogramContent details>summary{min-height:44px}}

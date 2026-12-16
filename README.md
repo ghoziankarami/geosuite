@@ -34,7 +34,7 @@ satu klik, dan 3D Studio lima lapis. Gratis, tanpa akun, bisa offline.
 | Platform | How |
 | --- | --- |
 | **Any browser** | Open [geosuite.orebit.id/GeoSuite.html](https://geosuite.orebit.id/GeoSuite.html). Nothing to install. The standalone `Core.html`, `Assay.html` and `Resource.html` pages stay available. |
-| **Windows 10/11** | Download one `Orebit-GeoSuite.exe` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest); the unified window and all three modules share it. See [Windows executables](docs/INSTALLATION.md#windows-executables). |
+| **Windows 10/11** | Choose `Orebit-GeoSuite-Setup.exe` (install) or `Orebit-GeoSuite.exe` (portable) from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest); the unified window and all three modules share it. See [Windows executables](docs/INSTALLATION.md#windows-executables). |
 | **macOS desktop** | Download `Orebit-GeoSuite-macos.dmg` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest), drag to Applications, then right-click → Open on first launch. See [macOS](docs/INSTALLATION.md#macos-desktop). |
 | **Installed web app — macOS, Linux, ChromeOS** | Open GeoSuite in Chrome/Edge and choose **Install app**; in Safari use **File → Add to Dock**. Runs offline after the shell and its modules are opened once. |
 | **From source** | Node.js 18+ and Python 3.9+, then [run from source](#run-from-source). |
@@ -129,7 +129,7 @@ Serve the generated `dist/`. Files in `phases/` contain build markers and do not
 ## Releases
 
 - Each version is a [GitHub release](https://github.com/ghoziankarami/geosuite/releases)
-  with a Windows `Orebit-GeoSuite.exe`, macOS `Orebit-GeoSuite-macos.dmg`, checksums and notes on what changed. A local web ZIP can be built from source; inspect each release for its actual assets.
+  with a Windows installer and portable `Orebit-GeoSuite.exe`, macOS `Orebit-GeoSuite-macos.dmg`, checksums and notes on what changed. A local web ZIP can be built from source; inspect each release for its actual assets.
 - Versions follow `MAJOR.MINOR.PATCH`. The web app at geosuite.orebit.id runs the latest release.
 - Check your version on the Project Dashboard or in the About box. Updating the web app
   does not update an executable or a source checkout; download the new release or pull

@@ -1432,6 +1432,8 @@
   "flow.backToStart": "← Back to Start",
   "flow.backToQuickEstimate": "← Back to Quick Estimate",
   "flow.doneBackToQuickEstimate": "Done · Back to Quick Estimate",
+  "flow.savedPath": "Saved to {path}",
+  "flow.saveFailed": "Save failed. Try another folder.",
   "flow.headerHelp": "Help",
   "flow.headerProject": "Project",
   "flow.headerAi": "AI assistant",

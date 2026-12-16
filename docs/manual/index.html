@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Orebit GeoSuite documentation; task-based guides, parameter reference and troubleshooting for drillhole preparation, exploratory analysis and mineral resource estimation. Offline-capable single file.">
-<title>Orebit GeoSuite Docs · v3.4.0</title>
+<title>Orebit GeoSuite Docs · v3.4.1</title>
 <link rel="canonical" href="https://geosuite.orebit.id/docs/">
 <meta name="theme-color" content="#f9faf6">
 <!-- version-sync-guard consumer: keep this meta as the single version anchor for this page -->
-<meta name="docs-version" content="v3.4.0">
+<meta name="docs-version" content="v3.4.1">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Orebit">
 <meta property="og:url" content="https://geosuite.orebit.id/docs/">
@@ -235,6 +235,18 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
 .foot-bot{max-width:1440px; margin:22px auto 0; padding:15px 24px 0; border-top:1px solid var(--border); color:var(--muted); font-size:12px;}
 
 /* ============================ responsive ============================ */
+/* The manual adds a version, search and language controls to the shared bar. */
+@media (min-width:1081px){
+  .ob-header .ob-nav{margin-left:0;gap:12px}
+  .ob-header .ob-bar{gap:14px}
+  .ob-controls .searchbtn{min-width:0;flex:none}
+}
+@media (min-width:1081px) and (max-width:1360px){
+  .ob-controls .searchbtn .k{display:none}
+}
+@media (min-width:1081px) and (max-width:1240px){
+  .ob-controls .ver-pill,.ob-controls .searchbtn .lbl{display:none}
+}
 @media (max-width:1080px){
   :root{--topbar-h:56px;}
   .ver-pill,.searchbtn .k{display:none;}
@@ -276,6 +288,7 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
 .ob-top a,.ob-top button,.ob-top label{min-width:0;min-height:0;box-sizing:border-box}
 .ob-toggle{position:absolute;opacity:0;pointer-events:none;width:0;height:0;margin:0}
 .ob-burger{display:none}
+.ob-home{display:none}
 .ob-drawer{display:contents}
 .ob-nav{display:flex;align-self:stretch;align-items:center;gap:clamp(12px,1.8vw,22px);margin-left:clamp(4px,1.5vw,18px);margin-right:auto}
 .ob-nav a{flex:none;display:inline-flex;align-items:center;min-height:40px;text-decoration:none;font:600 15px/1 Barlow,system-ui,-apple-system,sans-serif;white-space:nowrap;color:var(--ob-ink);border-bottom:2px solid transparent;transition:color .15s,background-color .15s,border-color .15s}
@@ -305,6 +318,8 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
   .ob-toggle:focus-visible~.ob-burger{outline:3px solid var(--ob-accent);outline-offset:2px}
   .ob-drawer{display:none;position:absolute;top:100%;left:0;right:0;z-index:59;background:var(--ob-bg);border-bottom:1px solid var(--ob-line);box-shadow:0 16px 36px -12px rgba(11,34,41,.25);padding:12px 14px 16px;flex-direction:column;gap:12px}
   .ob-toggle:checked~.ob-drawer{display:flex}
+  .ob-top .ob-home{display:inline-flex;align-items:center;justify-content:space-between;min-height:42px;padding:0 12px;font:700 15px/1 Barlow,system-ui,-apple-system,sans-serif;text-decoration:none;border-radius:8px;border:1px solid color-mix(in srgb,var(--ob-accent) 34%,transparent);background:color-mix(in srgb,var(--ob-accent) 9%,transparent);color:var(--ob-accent)}
+  .ob-top .ob-home:hover,.ob-top .ob-home[aria-current]{background:color-mix(in srgb,var(--ob-accent) 16%,transparent);border-color:var(--ob-accent)}
   .ob-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;align-self:auto}
   .ob-nav a{min-height:42px;padding:0 12px;font-size:15px;font-weight:600;border-radius:8px;border:1px solid color-mix(in srgb,var(--ob-line) 75%,transparent);background:color-mix(in srgb,var(--ob-ink) 3%,transparent)}
   .ob-nav a:last-child:nth-child(odd){grid-column:1/-1}
@@ -360,20 +375,22 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
 <!-- ob:slot-lead --><!-- /ob:slot-lead -->
 <a class="ob-brand" href="/" aria-label="Orebit GeoSuite"><img src="/assets/orebit-logo-new.png" width="28" height="28" alt=""><span class="ob-wordmark">Orebit</span><span class="ob-product">GeoSuite</span></a>
 <div class="ob-drawer">
+<a class="ob-home" href="https://orebit.id/"><span data-ob-l="en">Orebit Home</span><span data-ob-l="id">Beranda Orebit</span><span aria-hidden="true">→</span></a>
 <nav class="ob-nav" aria-label="Orebit">
 <a href="https://atlas.orebit.id/">GeoAtlas</a>
 <a href="https://geosuite.orebit.id/">GeoSuite</a>
 <a href="https://pitopt.orebit.id/">PitOpt</a>
 <a href="https://orebit.id/explain/">Explain</a>
 <a href="https://orebit.id/mcp.html">MCP</a>
+<a href="https://blog.orebit.id/">Wiki</a>
 <a href="/docs/" aria-current="page"><span data-ob-l="en">Docs</span><span data-ob-l="id">Panduan</span></a>
 </nav>
 <div class="ob-controls"><!-- ob:slot-controls -->
-  <span class="ver-pill" id="verPill">v3.4.0</span>
-  <button class="searchbtn" id="searchBtn">
+  <span class="ver-pill" id="verPill">v3.4.1</span>
+  <button class="searchbtn" id="searchBtn" aria-label="Search / Cari dokumentasi">
     <span aria-hidden="true">⌕</span>
-    <span class="lbl l-en">Search the docs…</span>
-    <span class="lbl l-id">Cari dokumentasi…</span>
+    <span class="lbl l-en">Search</span>
+    <span class="lbl l-id">Cari</span>
     <span class="k"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
   </button>
   <button class="iconbtn" id="langBtn" title="Bahasa / Language">EN</button>
@@ -434,7 +451,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
   </div>
   <div class="foot-bot">
     © Orebit.id 2026 · <span class="l-en">GPL-3.0 · Source available</span><span class="l-id">GPL-3.0 · Kode sumber tersedia</span> ·
-    <span style="color:var(--teal); font-weight:600;">v3.4.0</span>
+    <span style="color:var(--teal); font-weight:600;">v3.4.1</span>
   </div>
 </footer>
 
@@ -461,7 +478,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
    A cell/label written as a plain string is language-neutral
    (parameter names, units, numbers) and is rendered as-is.
 ================================================================== */
-var VERSION = 'v3.4.0';
+var VERSION = 'v3.4.1';
 
 var DOCS = [
 /* ================================================================
@@ -475,72 +492,62 @@ var DOCS = [
     id:'quick-5-minutes',
     en:'Quick estimate in 5 minutes', id_:'Estimasi cepat dalam 5 menit',
     lede:{
-      en:'Four CSVs in, a screening tonnage and grade out; the four steps of Quick mode, in the order the app asks for them.',
-      id:'Empat CSV masuk, tonase dan kadar screening keluar; empat langkah mode Quick, dalam urutan yang diminta aplikasi.'
+      en:'Run the built-in nickel project, inspect the blocks in 3D and save a screening report.',
+      id:'Coba proyek nikel bawaan, periksa blok dalam 3D, lalu simpan laporan awal.'
     },
     blocks:[
-      {t:'p',
-        en:'This is the shortest honest path: it gives you a screening result to look at, not a Mineral Resource. Everything below happens in <b>Quick</b> mode; switch to <b>Detailed</b> only when you need to change an assumption the quick path hid.',
-        id:'Ini jalur terpendek yang jujur: hasilnya angka screening untuk dilihat, bukan Sumber Daya Mineral. Semua di bawah terjadi di mode <b>Quick</b>; pindah ke <b>Detailed</b> hanya saat Anda perlu mengubah asumsi yang disembunyikan jalur cepat.'},
-
+      {t:'steps', items:[
+        {en:'<a href="/GeoSuite.html">Open GeoSuite</a>. The Project Dashboard loads a synthetic nickel laterite example with 350 drillholes.',
+         id:'<a href="/GeoSuite.html">Buka GeoSuite</a>. Project Dashboard memuat contoh nikel laterit sintetis dengan 350 lubang bor.'},
+        {en:'Select <b>Quick Estimate</b> (<b>Quick</b> on mobile). Wait for all 12 steps, then check tonnage, grade and cross-validation.',
+         id:'Pilih <b>Quick Estimate</b> (<b>Quick</b> di ponsel). Setelah 12 tahap selesai, periksa tonase, kadar dan validasi silang.'},
+        {en:'Open <b>3D Studio → Layers → + Add</b> for DXF surfaces, domain solids, blocks or variograms. Edit in split view (or expand <b>Variogram &amp; Ellipsoid → Edit variogram</b>, change range, click <b>Apply</b>), then select <b>Back to 3D Studio</b> and recalculate before reporting.',
+         id:'Buka <b>Studio 3D → Lapisan → + Tambah</b> untuk surface DXF, solid domain, blok, atau variogram. Edit di tampilan terbagi (atau buka <b>Variogram &amp; Ellipsoid → Edit variogram</b>, ubah rentang, klik <b>Terapkan</b>), lalu pilih <b>Kembali ke Studio 3D</b> dan hitung ulang sebelum melapor.'},
+        {en:'On the dashboard click <b>Export PDF</b>. Leave minimum grade blank for all grades or enter a cutoff (zero counts), check confidence filter, click <b>Save PDF</b>, and save <b>.orebit</b> to edit later.',
+         id:'Di dasbor klik <b>Ekspor PDF</b>. Kosongkan kadar minimum untuk semua kadar atau isi cutoff (nol tetap dihitung), cek filter keyakinan, klik <b>Simpan PDF</b>, dan simpan <b>.orebit</b> untuk edit lagi.'}
+      ]},
+      {t:'p', en:'This is a screening estimate. <a href="/tutorials/en/00-quickstart.html">Follow the tutorial</a> · <a href="https://orebit.id/docs.html#datasets">Download practice data</a> · <a href="https://orebit.id/docs.html#faq">FAQ</a> · <a href="https://blog.orebit.id/">Orebit Wiki</a>',
+       id:'Hasil ini untuk penilaian awal. <a href="/tutorials/id/00-quickstart.html">Ikuti tutorial</a> · <a href="https://orebit.id/docs.html#datasets">Unduh data latihan</a> · <a href="https://orebit.id/docs.html#faq">FAQ</a> · <a href="https://blog.orebit.id/">Orebit Wiki</a>'},
+      {t:'h', en:'Using your own CSVs in GeoSuite', id:'Memakai CSV sendiri di GeoSuite'},
       {t:'h', en:'Step 1 · Add data', id:'Langkah 1 · Tambah data'},
       {t:'steps', items:[
-        {en:'Open <b>Core</b> and press <b>Add data</b> in the left rail, then <b>Import your data</b>.',
-         id:'Buka <b>Core</b> dan tekan <b>Add data</b> di rel kiri, lalu <b>Import your data</b>.'},
-        {en:'Drop in four CSVs; collar, survey, assay, geology. Measured survey is validated; if your file already carries verified X/Y/Z you can say so and survey is not demanded.',
-         id:'Masukkan empat CSV; collar, survey, assay, geologi. Survey terukur tetap divalidasi; bila file Anda sudah membawa X/Y/Z terverifikasi Anda bisa menyatakannya dan survey tidak diminta.'}
+        {en:'Select <b>Core → Import</b> in the left tree, then upload four CSVs (collar, survey, assay, geology) or a practice pack.',
+         id:'Pilih <b>Core → Import</b> di pohon kiri, lalu unggah empat CSV (collar, survey, assay, geologi) atau paket latihan.'}
       ]},
       {t:'fig', src:'/docs/screenshots/docs/quick-01-add-data.jpg',
-        en:'Step 1; Add data: the import screen where the four CSVs enter.',
-        id:'Langkah 1; Tambah data: layar impor tempat empat CSV masuk.'},
+        en:'Step 1; Core Import in GeoSuite: upload four CSVs or load a practice pack.',
+        id:'Langkah 1; Core Import di GeoSuite: unggah empat CSV atau muat paket latihan.'},
 
-      {t:'h', en:'Step 2 · Check', id:'Langkah 2 · Check'},
+      {t:'h', en:'Step 2 · Check', id:'Langkah 2 · Periksa'},
       {t:'p',
-        en:'Core answers one question: can this dataset be estimated? <b>Data check</b> lists the rows, the blocking findings and the warnings. Every blocker opens the actual cell, or the import/mapping control that can fix it; the software never invents a missing measurement.',
-        id:'Core menjawab satu pertanyaan: apakah dataset ini bisa diestimasi? <b>Data check</b> mencantumkan jumlah baris, temuan yang memblokir dan peringatan. Setiap blokir membuka sel yang sebenarnya, atau kontrol impor/pemetaan yang bisa memperbaikinya; perangkat lunak tidak pernah mengarang pengukuran yang hilang.'},
-      {t:'steps', items:[
-        {en:'Press <b>Open Validation</b> and open a finding. Correct the cell, or use <b>Add verified source record</b> when the ID has no row at all.',
-         id:'Tekan <b>Open Validation</b> dan buka satu temuan. Perbaiki selnya, atau pakai <b>Add verified source record</b> bila ID tersebut belum punya baris sama sekali.'},
-        {en:'Press <b>Apply changes & revalidate</b>. You are returned to <b>Data check</b> with the new findings already listed; the audit records the correction.',
-         id:'Tekan <b>Terapkan perubahan & validasi ulang</b>. Anda dikembalikan ke <b>Data check</b> dengan temuan terbaru sudah tercantum; audit mencatat koreksinya.'},
-        {en:'Returning without editing changes nothing. <b>Undo</b> discards an unapplied record; once you apply, the change belongs to the project and is recorded.',
-         id:'Kembali tanpa menyunting tidak mengubah apa pun. <b>Undo</b> membuang record yang belum di-Apply; sesudah Apply, perubahan itu milik proyek dan tercatat.'}
-      ]},
+        en:'Open <b>Core → Validation</b> to check linkage and blockers. Each blocker opens the exact cell or mapping control; nothing is altered automatically. Press <b>Apply changes &amp; revalidate</b> to record fixes in the audit log.',
+        id:'Buka <b>Core → Validation</b> untuk cek keterkaitan dan pemblokir. Setiap pemblokir membuka sel atau kontrol pemetaan; tidak ada perubahan otomatis. Tekan <b>Terapkan perubahan &amp; validasi ulang</b> untuk mencatat koreksi di audit.'},
       {t:'fig', src:'/docs/screenshots/docs/quick-02-check.jpg',
-        en:'Step 2; Data check: rows read, blocking findings, and the one repair action.',
-        id:'Langkah 2; Data check: baris terbaca, temuan yang memblokir, dan satu aksi perbaikan.'},
+        en:'Step 2; Core Validation: linkage checks, blockers and direct cell repair.',
+        id:'Langkah 2; Validasi Core: cek keterkaitan, pemblokir, dan perbaikan sel.'},
 
-      {t:'h', en:'Step 3 · Estimate', id:'Langkah 3 · Estimate'},
+      {t:'h', en:'Step 3 · Quick Estimate &amp; 3D Studio', id:'Langkah 3 · Quick Estimate &amp; Studio 3D'},
       {t:'p',
-        en:'The estimate runs on the settings the summary lists; element, population, treatment, domain, composite, method, model, block, density, support basis, search and cutoff. Read them once; they are the whole assumption set.',
-        id:'Estimasi berjalan dengan setelan yang tercantum di ringkasan; unsur, populasi, perlakuan, domain, komposit, metode, model, blok, densitas, basis support, pencarian dan cutoff. Baca sekali; itulah seluruh asumsi.'},
-      {t:'steps', items:[
-        {en:'In <b>Resource</b>, press <b>Estimate with these settings</b>. Continuity, blocks, estimation and validation run in order and you can cancel.',
-         id:'Di <b>Resource</b>, tekan <b>Estimate with these settings</b>. Kontinuitas, blok, estimasi dan validasi berjalan berurutan dan bisa dibatalkan.'}
-      ]},
+        en:'On <b>Project Dashboard</b>, press <b>Quick Estimate</b> to run all 12 Core → Assay → Resource steps, then open <b>3D Studio</b> to inspect layers or edit parameters in split view.',
+        id:'Di <b>Project Dashboard</b>, tekan <b>Quick Estimate</b> untuk menjalankan 12 tahap Core → Assay → Resource, lalu buka <b>Studio 3D</b> untuk meninjau lapisan atau edit parameter di tampilan terbagi.'},
       {t:'fig', src:'/docs/screenshots/docs/quick-03-estimate.jpg',
-        en:'Step 3; the summary states what the run will use before it starts.',
-        id:'Langkah 3; ringkasan menyatakan apa yang akan dipakai sebelum dijalankan.'},
+        en:'Step 3; 3D Studio: live-synced 3D layers with split-view editing.',
+        id:'Langkah 3; Studio 3D: lapisan 3D tersinkron dengan edit tampilan terbagi.'},
 
-      {t:'h', en:'Step 4 · Result', id:'Langkah 4 · Result'},
-      {t:'steps', items:[
-        {en:'Read the headline: tonnage, grade and contained metal, with the estimated block count and coverage beside it.',
-         id:'Baca headline: tonase, kadar dan logam tercontain, dengan jumlah blok terestimasi dan cakupannya di samping.'},
-        {en:'The Grade-Tonnage curve on the same card comes from the same accepted result. <b>Export PDF</b> writes that result, its settings and the audit trail.',
-         id:'Kurva Grade-Tonnage di kartu yang sama berasal dari hasil terterima yang sama. <b>Export PDF</b> menulis hasil itu, setelannya, dan jejak audit.'},
-        {en:'A partial or empty result says so instead of showing a number you cannot defend, and offers the settings that caused it.',
-         id:'Hasil parsial atau kosong menyatakannya, bukan menampilkan angka yang tidak bisa Anda pertanggungjawabkan, dan menawarkan setelan penyebabnya.'}
-      ]},
+      {t:'h', en:'Step 4 · Results &amp; PDF Export', id:'Langkah 4 · Hasil &amp; Ekspor PDF'},
+      {t:'p',
+        en:'Read tonnage, grade, contained metal, cross-validation and the Grade-Tonnage curve on <b>Project Dashboard</b>. Click <b>Export PDF</b> to save the report and audit trail, or refine any stage in the left tree.',
+        id:'Baca tonase, kadar, logam terkandung, validasi silang, dan kurva Grade-Tonnage di <b>Project Dashboard</b>. Klik <b>Ekspor PDF</b> untuk menyimpan laporan, atau sesuaikan tahap mana pun di pohon kiri.'},
       {t:'fig', src:'/docs/screenshots/docs/quick-04-result.jpg',
-        en:'Step 4; the result: headline, coverage, Grade-Tonnage and the export action.',
-        id:'Langkah 4; hasil: headline, cakupan, Grade-Tonnage dan aksi ekspor.'},
+        en:'Step 4; Project Dashboard: headline estimate, cross-validation, Grade-Tonnage and Export PDF.',
+        id:'Langkah 4; Project Dashboard: hasil utama, validasi silang, Grade-Tonnage, dan Ekspor PDF.'},
 
       {t:'note', k:'warn',
-        en:'Quick mode hides assumptions, it does not remove them. Before anyone acts on these numbers, read <a href="#/start/quickstart">the detailed walkthrough</a> and validate: a screening tonnage is not a classified Mineral Resource.',
-        id:'Mode Quick menyembunyikan asumsi, bukan menghapusnya. Sebelum ada yang bertindak atas angka ini, baca <a href="#/start/quickstart">panduan Detailed</a> dan validasi: tonase screening bukan Sumber Daya Mineral terklasifikasi.'},
+        en:'Quick Estimate uses screening defaults. Before acting on these numbers, review <a href="#/start/quickstart">the full walkthrough</a> and validate each stage: a screening tonnage is not a classified Mineral Resource.',
+        id:'Quick Estimate memakai setelan awal. Sebelum bertindak atas angka ini, baca <a href="#/start/quickstart">panduan alur lengkap</a> dan validasi tiap tahap: tonase screening bukan Sumber Daya Mineral terklasifikasi.'},
       {t:'fig', src:'/docs/screenshots/docs/quick-05-phone-check.jpg',
-        en:'The same four steps on a 375 px phone: the rail stays one line and every target stays tappable.',
-        id:'Empat langkah yang sama di ponsel 375 px: rel tetap satu baris dan semua target tetap bisa disentuh.'}
+        en:'GeoSuite on a 375 px phone: compact header, one-tap Quick button and clean cards.',
+        id:'GeoSuite di ponsel 375 px: header ringkas, tombol Quick satu ketuk, dan kartu rapi.'}
     ]
   },
 
@@ -592,18 +599,18 @@ var DOCS = [
 
       {t:'h', en:'Practice datasets & real-mine case study', id:'Dataset latihan & studi kasus tambang nyata'},
       {t:'p',
-        en:'For a fast 5-minute start, load any of the four CC BY 4.0 synthetic packs in Core Import (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, or <code>known-answer</code>) from <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, or follow the <a href="https://geosuite.orebit.id/tutorials/">bilingual 5-minute quickstart</a>. Public verification benchmarks, including the Thalanga VMS case study, live at <a href="https://orebit.id/verification.html">orebit.id/verification</a>.',
-        id:'Untuk mulai cepat dalam 5 menit, muat salah satu dari empat paket sintetis CC BY 4.0 langsung di menu Impor Core (<code>02-nikel-laterit</code>, <code>01-emas-epitermal</code>, <code>03-timah-placer</code>, atau <code>known-answer</code>) dari <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, atau ikuti <a href="https://geosuite.orebit.id/tutorials/">panduan cepat 5 menit bilingual</a>. Benchmark verifikasi publik, termasuk studi kasus VMS Thalanga, tersedia di <a href="https://orebit.id/verification.html">orebit.id/verification</a>.'},
+        en:'Core includes a known-answer benchmark. Try the nickel, gold or tin drillholes from <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, or follow the <a href="https://geosuite.orebit.id/tutorials/">bilingual 5-minute quickstart</a>. Public verification benchmarks, including the Thalanga VMS case study, live at <a href="https://orebit.id/verification.html">orebit.id/verification</a>.',
+        id:'Core menyediakan benchmark dengan jawaban acuan. Coba data bor nikel, emas atau timah dari <a href="https://github.com/ghoziankarami/orebit-datasets">orebit-datasets</a>, atau ikuti <a href="https://geosuite.orebit.id/tutorials/">panduan cepat 5 menit bilingual</a>. Benchmark verifikasi publik, termasuk studi kasus VMS Thalanga, tersedia di <a href="https://orebit.id/verification.html">orebit.id/verification</a>.'},
 
       {t:'h', en:'Where to go next', id:'Selanjutnya ke mana'},
       {t:'cards', items:[
         {to:'start/data', en:'Prepare your CSV files', id:'Siapkan file CSV Anda',
          den:'The exact columns each of the four tables needs.', did:'Kolom persis yang dibutuhkan tiap dari empat tabel.'},
-        {to:'start/quick', en:'Quick Estimate in four steps', id:'Quick Estimate dalam empat langkah',
-         den:'Sample or your data to a first estimate, one button per screen.', did:'Sampel atau data Anda sampai estimasi pertama, satu tombol per layar.'},
+        {to:'start/quick', en:'Quick Estimate & Project Tree', id:'Quick Estimate & Pohon Proyek',
+         den:'Run all 12 steps in one click inside GeoSuite, then refine any stage in place.', did:'Jalankan 12 tahap dalam satu klik di GeoSuite, lalu sempurnakan tahap mana pun langsung.'},
         {to:'start/ai-mcp', en:'AI Assistant (1-Click Free / Ollama) & Local MCP', id:'AI Pendamping (Gratis 1-Klik / Ollama) & Local MCP',
          den:'Optional 1-click free AI chat, local Ollama, and desktop MCP guardrails.', did:'Chat AI gratis 1-klik opsional, Ollama lokal, dan pagar keamanan MCP desktop.'},
-        {to:'start/quickstart', en:'Detailed walkthrough (15 minutes)', id:'Panduan Detailed (15 menit)',
+        {to:'start/quickstart', en:'Full workflow walkthrough (15 minutes)', id:'Panduan alur lengkap (15 menit)',
          den:'Every stage, raw CSV to a grade-tonnage curve.', did:'Semua tahap, CSV mentah sampai kurva grade-tonnage.'},
         {to:'ref/domain-workflow', en:'Core Domain to Assay and Resource', id:'Core Domain ke Assay dan Resource',
          den:'Follow contacts, surface pairs or section lofts through review and handoff.', did:'Ikuti kontak, pasangan surface atau loft penampang hingga review dan serah-terima.'},
@@ -625,6 +632,9 @@ var DOCS = [
        en:'New to MCP? Follow the <a href="https://orebit.id/mcp.html">step-by-step MCP tutorial</a>: copy, paste, check that it works.',
        id:'Baru kenal MCP? Ikuti <a href="https://orebit.id/mcp.html">tutorial MCP langkah demi langkah</a>: salin, tempel, cek berhasil.'},
 
+      {t:'h',en:'Check the Desktop connection',id:'Periksa koneksi Desktop'},
+      {t:'p',en:'After updating Desktop, open a project and select <b>Profile → Local MCP server → Enable</b> again. Restart the MCP client. Ask it to list the stages with <code>ui_stages</code>. If it rejects dotted tool names such as <code>ui.stages</code>, check that the running EXE includes the tool-name fix. The original v3.4.0 build still advertises dotted names.',
+       id:'Setelah memperbarui Desktop, buka proyek dan pilih lagi <b>Profil → Local MCP server → Enable</b>. Mulai ulang klien MCP. Minta daftar tahap dengan <code>ui_stages</code>. Jika klien menolak nama seperti <code>ui.stages</code>, periksa versi EXE yang berjalan. Versi awal v3.4.0 masih memakai titik pada nama alat.'},
       {t:'note', k:'verify',
        en:'GeoSuite makes zero AI or MCP network calls at startup. You can run every module completely offline. See the full verification and guardrail notes at <a href="https://orebit.id/verification.html">orebit.id/verification.html</a>.',
        id:'GeoSuite tidak melakukan satu pun panggilan jaringan AI atau MCP saat dibuka. Seluruh modul bisa dijalankan sepenuhnya offline. Baca catatan verifikasi dan pagar keamanannya di <a href="https://orebit.id/verification.html">orebit.id/verification.html</a>.'},
@@ -686,8 +696,11 @@ var DOCS = [
 
       {t:'h', en:'Option C: Desktop Edition (Windows / macOS)', id:'Opsi C: Desktop Edition (Windows / macOS)'},
       {t:'p',
-        en:'One desktop app for Core, Assay and Resource: download Orebit-GeoSuite.exe (Windows) or Orebit-GeoSuite-macos.dmg (Mac) and compare SHA256SUMS.txt. Local calculations work offline; no licence key or e-mail required. On macOS, drag to Applications; the unsigned, unnotarised app needs right-click → Open on first launch. Node and Python are not required. Optional external services need internet. Use it where a browser is locked down or the connection is unreliable. Download from the <a href="https://github.com/ghoziankarami/geosuite/releases">releases page</a>.',
-        id:'Satu aplikasi desktop untuk Core, Assay dan Resource: unduh Orebit-GeoSuite.exe (Windows) atau Orebit-GeoSuite-macos.dmg (Mac), lalu cocokkan SHA256SUMS.txt. Perhitungan lokal bekerja offline; tanpa license key atau email. Di macOS, seret ke Applications; aplikasi belum ditandatangani/notarised sehingga perlu klik kanan → Open saat pertama dibuka. Node dan Python tidak diperlukan. Layanan luar yang opsional memerlukan internet. Pakai bila peramban dibatasi atau koneksinya tidak andal. Unduh dari <a href="https://github.com/ghoziankarami/geosuite/releases">halaman rilis</a>.'},
+        en:'One desktop app for Core, Assay and Resource: download Orebit-GeoSuite.exe (Windows) or Orebit-GeoSuite-macos.dmg (Mac) and check the SHA-256 digest under GitHub Release assets. Local calculations work offline; no licence key or e-mail required. On macOS, drag to Applications; the unsigned, unnotarised app needs right-click → Open on first launch. Node and Python are not required. Optional external services need internet. Use it where a browser is locked down or the connection is unreliable. Download from the <a href="https://github.com/ghoziankarami/geosuite/releases">releases page</a>.',
+        id:'Satu aplikasi desktop untuk Core, Assay dan Resource: unduh Orebit-GeoSuite.exe (Windows) atau Orebit-GeoSuite-macos.dmg (Mac), lalu cocokkan SHA-256 di bagian Assets pada GitHub Releases. Perhitungan lokal bekerja offline; tanpa license key atau email. Di macOS, seret ke Applications; aplikasi belum ditandatangani/notarised sehingga perlu klik kanan → Open saat pertama dibuka. Node dan Python tidak diperlukan. Layanan luar yang opsional memerlukan internet. Pakai bila peramban dibatasi atau koneksinya tidak andal. Unduh dari <a href="https://github.com/ghoziankarami/geosuite/releases">halaman rilis</a>.'},
+      {t:'p',
+       en:'On Windows, choose <b>Orebit-GeoSuite-Setup.exe</b> when available for a Start menu shortcut, or run the portable <b>Orebit-GeoSuite.exe</b> directly. Use <b>Save project</b> to export a .orebit file. The new Windows dialog starts in <b>Documents → Orebit → GeoSuite</b> for projects and PDFs. If you pick a different folder, look there. Automatic recovery stays on this computer.',
+       id:'Di Windows, pilih <b>Orebit-GeoSuite-Setup.exe</b> jika tersedia untuk membuat pintasan di menu Start, atau jalankan <b>Orebit-GeoSuite.exe</b> langsung tanpa instalasi. Gunakan <b>Simpan proyek</b> untuk membuat berkas .orebit. Dialog Windows yang baru membuka <b>Dokumen → Orebit → GeoSuite</b> untuk proyek dan PDF. Jika Anda memilih folder lain, berkas tersimpan di sana. Salinan pemulihan otomatis tetap di komputer ini.'},
       {t:'note', k:'info',
         en:'Windows SmartScreen may warn on first launch of a new download. Choose “More info” → “Run anyway”; but only for a file downloaded from the official releases page above. If you prefer no warning at all, Option B installs the same modules through the browser.',
         id:'Windows SmartScreen mungkin memberi peringatan saat unduhan baru pertama kali dijalankan. Pilih “More info” → “Run anyway”; tetapi hanya untuk file dari halaman rilis resmi di atas. Bila tidak ingin ada peringatan sama sekali, Opsi B memasang modul yang sama lewat peramban.'},
@@ -809,44 +822,44 @@ var DOCS = [
 
   {
     id:'quick',
-    en:'Quick Estimate in four steps', id_:'Quick Estimate dalam empat langkah',
+    en:'Quick Estimate & Project Tree', id_:'Quick Estimate & Pohon Proyek',
     lede:{
-      en:'The fastest way to a first screening estimate, on the web, the desktop app or your phone. Every setting stays reachable.',
-      id:'Cara tercepat menuju estimasi screening pertama, di web, aplikasi desktop atau ponsel. Semua pengaturan tetap terjangkau.'
+      en:'One unified workspace in GeoSuite: run 12 steps in one click, inspect 3D Studio, and open any stage from the tree.',
+      id:'Satu ruang kerja terpadu di GeoSuite: jalankan 12 tahap satu klik, periksa Studio 3D, dan buka tahap mana pun dari pohon.'
     },
     blocks:[
       {t:'p',
-        en:'GeoSuite opens in <b>Quick</b> mode: four steps, one main button per screen. <b>Detailed</b> (switch at the top right) shows all seven stages and every tool. Both work on the same data, and you can switch at any time.',
-        id:'GeoSuite terbuka dalam mode <b>Quick</b>: empat langkah, satu tombol utama per layar. <b>Detailed</b> (saklar di kanan atas) menampilkan ketujuh tahap dan semua alat. Keduanya memakai data yang sama, dan Anda bisa berpindah kapan saja.'},
+        en:'<b>GeoSuite.html</b> unifies Core, Assay and Resource in one window. Start with <b>Quick Estimate</b> on Project Dashboard while every stage stays reachable in the searchable left tree.',
+        id:'<b>GeoSuite.html</b> menyatukan Core, Assay, dan Resource dalam satu jendela. Mulai dengan <b>Quick Estimate</b> di Project Dashboard sementara tiap tahap tetap ada di pohon kiri.'},
       {t:'steps', items:[
-        {en:'<b>Add data.</b> Press <b>Estimate with the sample</b> to try the built-in sample, or <b>Import your data</b> to load your collar, survey, assay and geology CSVs.',
-         id:'<b>Tambah data.</b> Tekan <b>Estimasi dengan sampel</b> untuk mencoba sampel bawaan, atau <b>Impor data Anda</b> untuk memuat CSV collar, survey, assay dan geologi.'},
-        {en:'<b>Check.</b> GeoSuite reads each table and validates it. If something blocks the estimate, the check names it and takes you to the fix. Nothing is changed for you.',
-         id:'<b>Periksa.</b> GeoSuite membaca dan memvalidasi tiap tabel. Bila ada yang memblokir estimasi, pemeriksaan menyebutkannya dan membawa Anda ke perbaikannya. Tidak ada yang diubah tanpa Anda.'},
-        {en:'<b>Estimate.</b> Review the settings the estimate will use (element, population, model, grid, density, search). Change any of them with <b>Setup</b>, then press <b>Estimate</b>.',
-         id:'<b>Estimasi.</b> Tinjau pengaturan yang akan dipakai (unsur, populasi, model, grid, densitas, search). Ubah lewat <b>Setup</b>, lalu tekan <b>Estimasi</b>.'},
-        {en:'<b>Result.</b> Read the volume, grade and contained metal, the coverage and the grade-tonnage curve. Export the PDF, save the project, or <b>Refine in detailed workflow</b>.',
-         id:'<b>Hasil.</b> Baca volume, kadar dan logam terkandung, cakupan dan kurva grade-tonnage. Ekspor PDF, simpan proyek, atau <b>Lanjutkan di alur Detailed</b>.'}
+        {en:'<b>Load data.</b> Use the built-in nickel sample, or open <b>Core → Import</b> to load your CSVs or a practice pack.',
+         id:'<b>Muat data.</b> Pakai contoh nikel bawaan, atau buka <b>Core → Import</b> untuk memuat CSV Anda atau paket latihan.'},
+        {en:'<b>Validate.</b> Open <b>Core → Validation</b> to fix blockers directly in the table or column mapper.',
+         id:'<b>Validasi.</b> Buka <b>Core → Validation</b> untuk memperbaiki pemblokir langsung di tabel atau pemetaan kolom.'},
+        {en:'<b>Run Quick Estimate.</b> Click <b>Quick Estimate</b> (<b>Quick</b> on mobile) to run all 12 steps with a progress bar and Stop button.',
+         id:'<b>Jalankan Quick Estimate.</b> Klik <b>Quick Estimate</b> (<b>Quick</b> di ponsel) untuk menjalankan 12 tahap dengan progres dan tombol Stop.'},
+        {en:'<b>Inspect 3D &amp; export.</b> Review 5 layers in <b>3D Studio</b>, edit in split view, then export PDF or save <b>.orebit</b>.',
+         id:'<b>Tinjau 3D &amp; ekspor.</b> Periksa 5 lapis di <b>Studio 3D</b>, edit tampilan terbagi, lalu ekspor PDF atau simpan <b>.orebit</b>.'}
       ]},
       {t:'h', en:'Your work is kept', id:'Pekerjaan Anda tersimpan'},
       {t:'p',
-        en:'Moving between stages or modules keeps your work: Assay treatments and domain decisions come back when you return with the same data, Resource keeps its settings and variogram, and returning to Resource with the same data and settings recalculates the same estimate. If grade values changed (for example after a top-cut), the settings stay and the variogram is fitted again. <b>Save project</b> keeps everything, including the estimation settings, in one file.',
-        id:'Berpindah antar tahap atau modul tidak menghilangkan pekerjaan: perlakuan dan keputusan domain di Assay kembali saat Anda kembali dengan data yang sama, Resource menyimpan pengaturan dan variogramnya, dan kembali ke Resource dengan data dan pengaturan yang sama menghitung ulang estimasi yang sama. Bila nilai kadar berubah (misalnya setelah top-cut), pengaturan tetap dan variogram di-fit ulang. <b>Simpan proyek</b> menyimpan semuanya, termasuk pengaturan estimasi, dalam satu file.'},
+        en:'Moving between stages keeps your work: Assay treatments and domains return with the same data, Resource keeps settings and variograms, and <b>Save project</b> stores everything in one <b>.orebit</b> file.',
+        id:'Berpindah tahap tidak menghapus pekerjaan: perlakuan dan domain Assay tetap tersimpan, Resource menyimpan setelan dan variogram, dan <b>Simpan proyek</b> menyimpan semuanya dalam satu file <b>.orebit</b>.'},
       {t:'h', en:'Practice data', id:'Data latihan'},
       {t:'p',
-        en:'The built-in sample opens valid. To learn the Validation tools, open <b>Validation</b> in Core and press <b>Load practice data</b>: a copy of the sample with known defects to find and fix. <b>Back to the clean sample</b> restores it.',
-        id:'Sampel bawaan terbuka dalam keadaan valid. Untuk belajar alat Validasi, buka <b>Validasi</b> di Core dan tekan <b>Muat data latihan</b>: salinan sampel dengan cacat yang bisa dicari dan diperbaiki. <b>Kembali ke sampel bersih</b> mengembalikannya.'},
+        en:'The built-in sample opens valid. To practice Validation, open <b>Core → Validation</b> and press <b>Load practice data</b>; press <b>Back to the clean sample</b> to restore it.',
+        id:'Sampel bawaan terbuka valid. Untuk berlatih Validasi, buka <b>Core → Validation</b> lalu tekan <b>Muat data latihan</b>; tekan <b>Kembali ke sampel bersih</b> untuk memulihkannya.'},
       {t:'note', k:'warn',
-        en:'A Quick result is a screening estimate, not a Mineral Resource under KCMI, JORC or SNI. A named geologist must review domain, density and continuity before any report.',
-        id:'Hasil Quick adalah estimasi screening, bukan Sumber Daya Mineral menurut KCMI, JORC atau SNI. Geologis yang bertanggung jawab harus meninjau domain, densitas dan kontinuitas sebelum laporan apa pun.'}
+        en:'Quick Estimate is a screening result, not a Mineral Resource under KCMI, JORC or SNI. A named geologist must review domain, density and continuity before reporting.',
+        id:'Quick Estimate adalah hasil screening, bukan Sumber Daya Mineral menurut KCMI, JORC atau SNI. Geologis penanggung jawab harus meninjau domain, densitas, dan kontinuitas sebelum pelaporan.'}
     ]
   },
   {
     id:'quickstart',
-    en:'Detailed walkthrough (15 minutes)', id_:'Panduan Detailed (15 menit)',
+    en:'Full workflow walkthrough (15 minutes)', id_:'Panduan alur lengkap (15 menit)',
     lede:{
-      en:'Raw drillhole CSVs to a grade-tonnage curve, in one sitting. Use the sample dataset the first time.',
-      id:'Dari CSV lubang bor mentah ke kurva grade-tonnage, dalam sekali duduk. Pakai dataset contoh untuk percobaan pertama.'
+      en:'Raw drillhole CSVs to a grade-tonnage curve and 3D Studio inspection, step by step inside GeoSuite.',
+      id:'Dari CSV lubang bor mentah ke kurva grade-tonnage dan inspeksi Studio 3D, langkah demi langkah di dalam GeoSuite.'
     },
     blocks:[
       {t:'note', k:'info',
@@ -1482,7 +1495,7 @@ var DOCS = [
           ['8','Swath',{en:'Swath plots comparing sample and block means in slices along each axis.',id:'Plot swath yang membandingkan rata-rata sampel dan blok dalam irisan sepanjang tiap sumbu.'}],
           ['9',{en:'Preliminary Confidence (screening)',id:'Preliminary Confidence (screening)'},{en:'Three-criterion confidence screen and optional cut-off. Not a classification; see the reference page.',id:'Penyaring keyakinan tiga kriteria dan cut-off opsional. Bukan klasifikasi; lihat halaman referensinya.'}],
           ['10','Grade-Tonnage',{en:'Tonnes and grade against cut-off, optionally filtered to the higher-confidence blocks.',id:'Ton dan kadar terhadap cut-off, opsional difilter ke blok berkeyakinan lebih tinggi.'}],
-          ['11','3D View',{en:'Interactive 3D block model, coloured by grade or by confidence class.',id:'Model blok 3D interaktif, diwarnai menurut kadar atau kelas keyakinan.'}],
+          ['11','3D Studio (3D View)',{en:'Interactive 5-layer 3D scene (drillholes, surfaces, domain solids, block model, variogram ellipsoid) with section slicing and split-view editing.',id:'Adegan 3D 5 lapis interaktif (lubang bor, permukaan, solid domain, model blok, elipsoid variogram) dengan irisan penampang dan edit tampilan terbagi.'}],
           ['12',{en:'Handoff Report',id:'Handoff Report'},{en:'PDF report structured against KCMI 2017 Section 1 headings.',id:'Laporan PDF terstruktur mengikuti judul KCMI 2017 Bagian 1.'}]
         ]}
     ]
@@ -2119,6 +2132,12 @@ var DOCS = [
             id:'Seberapa besar selisih sampel-vs-blok sebelum sebuah irisan ditandai. Ini mengubah penandaannya, bukan perbandingan dasarnya.'}]
         ]},
 
+      {t:'h',en:'Preview a loft or variogram in 3D',id:'Pratinjau loft atau variogram di 3D'},
+      {t:'p',en:'When the split editor is available, draft vertices appear in yellow. Close each ring and review the solid before accepting it. For a variogram, apply the model and inspect its range and orientation. A preview does not rerun estimation.',
+       id:'Di editor dua panel, titik draf tampil kuning. Tutup tiap cincin dan periksa solid sebelum menyetujuinya. Untuk variogram, terapkan model lalu periksa jangkauan dan orientasinya. Pratinjau tidak menjalankan ulang estimasi.'},
+      {t:'h',en:'Recover an older Desktop project',id:'Pulihkan proyek Desktop lama'},
+      {t:'p',en:'If an origin recovery notice appears, save any open project as <b>.orebit</b>. Close the other GeoSuite windows and reopen Desktop. If the project is missing, import your saved file in Core. Keep the original until you have checked the tables.',
+       id:'Jika muncul pesan pemulihan, simpan proyek yang terbuka sebagai <b>.orebit</b>. Tutup jendela GeoSuite lain dan buka kembali Desktop. Jika proyek belum muncul, impor salinan tadi di Core. Simpan berkas asli sampai isi tabel selesai diperiksa.'},
       {t:'h', en:'Reporting: Grade-Tonnage (10), 3D View (11), Handoff (12)', id:'Pelaporan: Grade-Tonnage (10), 3D View (11), Handoff (12)'},
       {t:'table',
         head:[{en:'Control',id:'Kendali'}, {en:'Default',id:'Default'}, {en:'Effect on your result',id:'Efek pada hasil Anda'}],

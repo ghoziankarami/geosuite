@@ -206,6 +206,8 @@ def build_single() -> Path:
         if icon.is_file():
             args += ["--icon", str(icon)]
         args += ["--add-data", f"{index}{sep}."]
+        args += ["--add-data", f"{ROOT / 'dist' / 'pwa'}{sep}pwa"]
+        args += ["--add-data", f"{ROOT / 'dist' / 'manifest.webmanifest'}{sep}."]
         for target in staged:
             if target is not index:
                 args += ["--add-data", f"{target}{sep}."]

@@ -131,6 +131,31 @@ try:
    check(r.evaluate("document.getElementById('resourceReportBasisSummary').textContent.includes(t('res.reportInsight.noCutoffBasis'))&&document.getElementById('resourceReportScopeSummary').textContent.includes(t('res.reportPreflight.perBlockDensity'))"),f'Resource {width}px {lang}: density basis and missing-cutoff basis are explicit without invented measurements')
    check(r.evaluate("[window._gtCurveSnapshot.min,window._gtCurveSnapshot.max,window._gtCurveSnapshot.steps,window._gtCurveSnapshot.useClass]")==[1,4,7,False],f'Resource {width}px {lang}: locale/viewport redraw preserves the exact active grade-tonnage scope')
   r.set_viewport_size({'width':1400,'height':1000});r.evaluate("applyLanguage('en');showTab(12)")
+  # Unified Desktop injects the native bridge in the top window only.
+  host=b.new_page()
+  host.goto(f'http://127.0.0.1:{server.server_port}/GeoSuite.html')
+  host.evaluate("""() => {window.pywebview={api:{save_file:async(name,b64,mime)=>{
+    window.receipt=[name,atob(b64).slice(0,5),mime];return window.result;
+  }}};OrebitShell.navigate('res.more.handoff')}""")
+  frame=host.frame_locator('#engine-resource')
+  frame.locator('#pdf-export-btn').wait_for()
+  for result,expected in [('saved.pdf',True),(None,False),('ERROR: disk full','ERROR: disk full')]:
+   host.evaluate('result=>window.result=result',result)
+   actual=frame.locator('body').evaluate("""async e=>{
+     const w=e.ownerDocument.defaultView;
+     try{return await w.OrebitScreeningReport.save(new w.jspdf.jsPDF(),'Resource','test.pdf')}
+     catch(err){return err.message}
+   }""")
+   check(actual==expected and host.evaluate('window.receipt')==['test.pdf','%PDF-','application/pdf'],'Desktop parent PDF bridge: '+str(result))
+  for result in ['mine.orebit', None, 'ERROR: disk full']:
+   host.evaluate('result=>window.result=result',result)
+   saved=frame.locator('body').evaluate('''e=>e.ownerDocument.defaultView.downloadFile("mine.orebit","mine1","application/json")''')
+   check(saved==(result=='mine.orebit') and host.evaluate('window.receipt')==['mine.orebit','mine1','application/json'],'Desktop parent project bridge: '+str(result))
+  host.close()
+  r.locator('#reportCutoff').fill('0')
+  check(r.evaluate("setupState.reportCutoff===0 && document.querySelector('#resourceReportSelectionSummary').textContent.includes('0')"),'Zero cutoff updates preview before blur')
+  r.locator('#reportCutoff').fill('')
+  check(r.evaluate("document.querySelector('#pdf-export-btn').getBoundingClientRect().top < 300"),'PDF action is near the report heading')
   r.locator('#reportCutoffNote').fill('<img src=x onerror=alert(1)> literal reason')
   r.locator('#reportCutoffNote').press('Tab')
   check('<img src=x onerror=alert(1)>' in r.locator('#resourceReportBasisSummary').inner_text() and r.locator('#resourceReportBasisSummary img').count()==0,'Preflight renders analyst rationale as literal text without injecting markup')

@@ -302,13 +302,18 @@ class FileAPI:
             elif ext == ".orebit":
                 filetypes = [("Orebit project", "*.orebit")] + filetypes
 
-            path = filedialog.asksaveasfilename(
-                initialfile=safe_name,
-                filetypes=filetypes,
-                defaultextension=ext,
-                title=f"Save {safe_name}",
-            )
-            root.destroy()
+            try:
+                path = filedialog.asksaveasfilename(
+                    initialfile=safe_name,
+                    initialdir=_project_directory()
+                    if ext in (".orebit", ".pdf")
+                    else None,
+                    filetypes=filetypes,
+                    defaultextension=ext,
+                    title=f"Save {safe_name}",
+                )
+            finally:
+                root.destroy()
 
             if not path:
                 return None
@@ -319,6 +324,23 @@ class FileAPI:
             return path
         except Exception as e:
             return f"ERROR: {e}"
+
+
+def _project_directory():
+    """Match the installer shortcut, including redirected Windows Documents."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    try:
+        documents = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents) != 0:
+            return None
+        directory = os.path.join(documents.value, "Orebit", "GeoSuite")
+        os.makedirs(directory, exist_ok=True)
+        return directory
+    except OSError:
+        return None
 
 
 def _webview_storage_path():
@@ -476,6 +498,18 @@ class _SlidingWindowLimiter:
             self._hits.clear()
 
 
+_MCP_TOOL_NAME_INVALID = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def _mcp_tool_name(command_name):
+    """MCP-safe tool name for a page command (``project.summary`` -> ``project_summary``).
+
+    Claude clients only accept tool names matching ``^[A-Za-z0-9_-]{1,64}$`` and reject the
+    whole tool list otherwise, so dotted command names never reach the agent.
+    """
+    return _MCP_TOOL_NAME_INVALID.sub("_", command_name)[:64]
+
+
 def _command_to_mcp_tool(spec):
     """Map one OrebitCommands.list() descriptor to an MCP tool entry."""
     properties = {}
@@ -507,7 +541,7 @@ def _command_to_mcp_tool(spec):
     if required:
         schema["required"] = required
     return {
-        "name": spec["name"],
+        "name": _mcp_tool_name(spec["name"]),
         "description": desc,
         "inputSchema": schema,
         "annotations": {
@@ -724,11 +758,15 @@ def _make_mcp_handler(controller):
                         },
                     )
                     return
-                tools = [
-                    _command_to_mcp_tool(c)
+                specs = [
+                    c
                     for c in cmds
                     if isinstance(c, dict) and isinstance(c.get("name"), str)
                 ]
+                controller.tool_names = {
+                    _mcp_tool_name(c["name"]): c["name"] for c in specs
+                }
+                tools = [_command_to_mcp_tool(c) for c in specs]
                 self._send_json(
                     200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
                 )
@@ -769,7 +807,7 @@ def _make_mcp_handler(controller):
                     return
                 ok_res, cmd_result, err = controller.dispatch_bridge(
                     "call",
-                    name=tool_name.strip(),
+                    name=controller.resolve_tool_name(tool_name.strip()),
                     arguments=tool_args,
                     timeout=controller.call_timeout,
                 )
@@ -846,6 +884,8 @@ class MCPController:
         self.list_timeout = float(list_timeout)
         self.call_timeout = float(call_timeout)
         self.poll_timeout = float(poll_timeout)
+        # MCP-safe tool name -> page command name, refreshed on every tools/list.
+        self.tool_names = {}
         self._clients = {}
         self._active_client_id = None
         self._pending = {}
@@ -1039,6 +1079,24 @@ class MCPController:
                 self._select_client_locked()
             self._cond.notify_all()
 
+    def resolve_tool_name(self, name):
+        """Page command name for an MCP tool name.
+
+        Dotted page names are still accepted as-is. An MCP-safe name the cache does not know
+        (agent called before tools/list, or the page changed) refreshes the list once.
+        """
+        if name in self.tool_names:
+            return self.tool_names[name]
+        if not _MCP_TOOL_NAME_INVALID.search(name):
+            ok_res, cmds, _err = self.dispatch_bridge("list", timeout=self.list_timeout)
+            if ok_res and isinstance(cmds, list):
+                self.tool_names = {
+                    _mcp_tool_name(c["name"]): c["name"]
+                    for c in cmds
+                    if isinstance(c, dict) and isinstance(c.get("name"), str)
+                }
+        return self.tool_names.get(name, name)
+
     def dispatch_bridge(self, job_type, name=None, arguments=None, timeout=None):
         if job_type not in ("list", "call"):
             return False, None, "Unsupported bridge job"
@@ -1195,8 +1253,21 @@ MIGRATION_IMPORT_JS = b"""<script>(()=>{
   const dis=el.querySelector('[data-recovery-dismiss]');
   if(dis){dis.addEventListener('click',()=>{issues.length=0;el.remove();});}
  }
- window.addEventListener('message',ev=>{
+ window.addEventListener('message',async ev=>{
   const item=expectedOrigins.get(ev.origin);
+  if(item && ev.source===item.frame?.contentWindow && ev.data?.type==='orebit-legacy-snapshot'){
+   // WebView2 can block cross-origin fetch. Keep the POST on the launcher's origin.
+   try{
+    const response=await fetch('/__migrate',{method:'POST',headers:{'Content-Type':'application/json'},body:ev.data.body});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const result=await response.json();
+    if(!result.ok)throw Error(result.error||'Migration refused');
+    pull();
+   }catch(error){
+    issues.push({module:item.module,role:'failed',error:error.message});renderRecovery();
+   }
+   return;
+  }
   if(!item||!ev.data||ev.data.type!=='orebit-legacy-migration')return;
   if(ev.data.ok){pull();}
   else{
@@ -1215,7 +1286,7 @@ MIGRATION_IMPORT_JS = b"""<script>(()=>{
      sessionStorage.setItem('orebit_legacy_iframes_started','1');
      for(const item of rec.legacyUrls){
       const f=document.createElement('iframe');
-      f.src=item.url;f.style.display='none';f.setAttribute('aria-hidden','true');f.tabIndex=-1;
+      item.frame=f;f.src=item.url;f.style.display='none';f.setAttribute('aria-hidden','true');f.tabIndex=-1;
       f.addEventListener('error',()=>{issues.push({module:item.module||'Legacy',role:'failed',error:'iframe load failed'});renderRecovery();});
       document.body.appendChild(f);
      }
@@ -1352,9 +1423,14 @@ def legacy_migration_page(target_port):
     req.onupgradeneeded = () => resolve();
   });
   try {
+    const snapshot = JSON.stringify({localStorage: localStorageData, projects});
+    if (window.parent !== window) {
+      window.parent.postMessage({type:'orebit-legacy-snapshot',body:snapshot}, 'http://127.0.0.1:__TARGET_PORT__');
+      return;
+    }
     const res = await fetch('http://127.0.0.1:__TARGET_PORT__/__migrate', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({localStorage: localStorageData, projects})
+      body: snapshot
     });
     const body = await res.json();
     out.textContent = body.ok

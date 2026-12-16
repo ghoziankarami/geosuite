@@ -17,7 +17,14 @@ an account, a licence key, or a VPS.
 
 ## Windows executables
 
-Since v3.2.4, download **one** `Orebit-GeoSuite.exe` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest). Core, Assay and Resource share one window. Node and Python are not required.
+Choose one file from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest). Both include Core, Assay and Resource in one window.
+
+- **Orebit-GeoSuite-Setup.exe** installs for the current Windows user. Open **GeoSuite Projects** in Start to find your exported files.
+- **Orebit-GeoSuite.exe** runs directly without installation. Use this portable version when Setup is unavailable.
+
+**Save project** writes a .orebit file. The Windows save dialog for projects and PDFs starts in Documents → Orebit → GeoSuite. You can choose another folder. Automatic recovery uses the local WebView profile on this PC. Export your project before switching PCs. Uninstalling leaves exported files in place.
+
+Check the file you downloaded, using its actual name.
 
 ```powershell
 Get-FileHash .\Orebit-GeoSuite.exe -Algorithm SHA256

@@ -786,7 +786,11 @@
       }
     }
     if(!resource()&&window.OrebitCoreScope.record()){const scope=node('section',null,'workflow-insight');scope.dataset.coreAnalysisScope='';scope.append(node('p',window.OrebitCoreScope.describe()),button(window.__t('core.scope.clear'),'inspect',()=>{window.OrebitCoreScope.clear();navigate(7);}));card.append(scope);}
-    compact(card);panel.prepend(card);if(viewerBar)panel.prepend(viewerBar);sync();stageBar(resource()?'resource':'core',stages,n,panel,card);
+    compact(card);
+    const report=panel.querySelector('.report-layout');
+    if(report && (!document.documentElement.classList.contains('orebit-embed') || innerWidth < 820)) report.after(card);
+    else panel.prepend(card);
+    if(viewerBar)panel.prepend(viewerBar);sync();stageBar(resource()?'resource':'core',stages,n,panel,card);
     // Moving an owner's real action also blurs it; retain native focus only
     // when that same control is still visible in the active panel.
     const focusRetained=document.activeElement===document.body&&focusedBeforeRefresh?.isConnected&&

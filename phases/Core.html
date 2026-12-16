@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Core — GeoSuite v3.4.0
+Orebit Core — GeoSuite v3.4.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: core-v3.4.0-source
+Build: core-v3.4.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="core-v3.4.0-source";</script>
+<script>window.OREBIT_BUILD_ID="core-v3.4.1-source";</script>
+
+
 
 
 
@@ -30,7 +32,7 @@ Terms: https://geosuite.orebit.id/terms
 
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.4.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.4.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Core">
 <meta name="product-stage" content="Core">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -49,6 +51,7 @@ Terms: https://geosuite.orebit.id/terms
 <style>
 /* @orebit-inline: shared/ui/action-roles.css */
 /* @orebit-inline: shared/ui/workflow.css */
+/* @orebit-inline: shared/ui/core-workflow.css */
 /* @orebit-inline: shared/plots/plot-theme.css */
 </style>
 </head>
@@ -762,46 +765,6 @@ async function dbDelete(name) {
     tx.onerror = () => reject(tx.error);
   });
 }
-
-// ============= FILE DOWNLOAD =============
-
-async function orebitSaveFile(filename, content, mime) {
-  filename = filename || 'download.txt';
-  let b64 = null, raw = null;
-  if (typeof content === 'string' && content.startsWith('data:')) {
-    const comma = content.indexOf(',');
-    const meta = comma >= 0 ? content.slice(0, comma) : '';
-    const payload = comma >= 0 ? content.slice(comma + 1) : content;
-    if (/;base64/i.test(meta)) { b64 = payload; }
-    else { raw = decodeURIComponent(payload); }
-    if (!mime) { const mm = meta.match(/^data:([^;,]+)/); if (mm) mime = mm[1]; }
-  } else { raw = content; }
-  try {
-    const api = window.pywebview && window.pywebview.api;
-    if (api && typeof api.save_file === 'function') {
-      const b64out = b64 || btoa(unescape(encodeURIComponent(raw == null ? '' : raw)));
-      const res = await api.save_file(filename, b64out, mime || 'application/octet-stream');
-      if (res && typeof res === 'string' && res.startsWith('ERROR')) {
-        console.warn('[orebit] save_file bridge error:', res);
-      } else if (res) {
-        if (typeof toast === 'function') { try { toast((t('core.onKey.saved')) + res.split(/[\\/]/).pop(), 'good'); } catch (e) {} }
-        return true;
-      } else { return false; }
-    }
-  } catch (e) { console.warn('[orebit] pywebview save_file failed, browser fallback:', e); }
-  const blob = b64 != null
-    ? (function(){ const bin = atob(b64); const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return new Blob([arr], { type: mime || 'application/octet-stream' }); })()
-    : new Blob([raw == null ? '' : raw], { type: mime || 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-  return true;
-}
-
 
 // Helper: prepend watermark header to CSV exports per v2.9.1 branding plan
 function addCSVWatermark(csvContent) {
@@ -10761,7 +10724,7 @@ document.addEventListener('keydown', (e) => {
     if (userInput === null) return; // user cancelled
     const baseInput = userInput.trim().split(/[\\/]/).pop().replace(/\.\./g, '_') || defaultName;
     const fileName = baseInput.endsWith('.orebit') ? baseInput : baseInput + '.orebit';
-    downloadFile(fileName, json, 'application/json');
+    if (!await downloadFile(fileName, json, 'application/json') || orebitFileApi()) return;
     toast(t('core.exportBundle.toast').replace('{file}', fileName).replace('{size}', (json.length / 1024).toFixed(0)), 'good');
   }
 

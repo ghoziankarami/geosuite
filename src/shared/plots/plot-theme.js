@@ -40,12 +40,12 @@ function plotTheme() {
   const grid = _plotToken('--border', '#e2e8f0');
   const line = _plotToken('--border-strong', '#cbd5e1');
   const axis = () => ({ gridcolor: grid, gridwidth: 1, zerolinecolor: line, zerolinewidth: 1.5,
-    linecolor: line, tickcolor: line, tickfont: { size: 11, color: mute }, automargin: true });
+    linecolor: line, tickcolor: line, tickfont: { size: 12, color: mute }, automargin: true });
   return {
     paper_bgcolor: 'rgba(0,0,0,0)',
     plot_bgcolor: 'rgba(0,0,0,0)',
     font: { color: fg, family: font, size: 12.5 },
-    margin: { l: 64, r: 24, t: 28, b: 56 },
+    margin: { l: 54, r: 18, t: 22, b: 46 },
     colorway: plotPalette(),
     xaxis: axis(),
     yaxis: axis(),

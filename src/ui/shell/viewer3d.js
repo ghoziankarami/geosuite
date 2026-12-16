@@ -206,9 +206,9 @@ function tr(key) { return dict(lang())[key] || DICTS.en[key] || key; }
 // Scene Tree copy kept apart from the toolbar dictionary so WP-92 layers can
 // grow without editing the WP-87 keys the existing studio tests rely on.
 var LAYER_TEXTS={
-keys:"scene dh surf dom blk aniso collapse add close colorBy litho grade domain traceWidth assayBars dhOnTop collarMarks collarOnly opacity wire accepted draft notEstimated showWire readdTitle addTitle addDh addSurf addDom addBlk addVar emptyLayers restore mobileNote cutoff palette layersBtn section strike secLine corridor secStep secLen snap2d labels inspector nbCheck anisoVario anisoSearch anisoAxes runClass".split(" "),
-en:"Scene Layers · Live Sync|Drillholes|Surfaces & Topo|3D Domain Solids|Block Model|Variogram & Ellipsoid|Collapse or expand all layers|+ Add|Close layers panel|Color by|Lithology (Codebook)|Assay Grade|Domain|Trace width|Assay Bar Graph|On top of blocks|Collar points & EOH|Collar points only|Opacity|Wire|Accepted|Draft|Not estimated yet|Edge wireframe|Re-add Removed Layer|Add Data · Synced to Core & Resource|+ Drillholes (Collar / Survey / Assay / Litho)|+ Import Surface / Topography (DXF TIN)|+ Create / Edit 3D Domain Solid|+ Generate / Update Block Model|+ Inspect Variogram & Search Ellipsoid|All layers are removed from the 3D scene. Your Core and Resource source data is untouched.|Restore Default Layers|Mobile Field Viewer (Lite): pinch-zoom the 3D canvas. Full layer controls stay available on desktop.|Cutoff|Palette|Layers|Section|Azimuth|Section line|Width (\u00B1)|Spacing|Length|Snap 2D \u27C2|Labels \u25BE|Object Inspector|Neighborhood check|Variogram range|Search ellipsoid|Variogram & search ellipsoid|Run Classification".split("|"),
-id:"Lapisan Scene · Sinkron|Lubang bor|Permukaan & Topo|Solid Domain 3D|Model Blok|Variogram & Ellipsoid|Lipat atau buka semua lapisan|+ Tambah|Tutup panel lapisan|Warna berdasarkan|Litologi (Codebook)|Kadar Assay|Domain|Lebar jejak|Grafik Batang Assay|Di atas model blok|Titik collar & EOH|Hanya titik collar|Opasitas|Kawat|Diterima|Draf|Belum diestimasi|Wireframe tepi|Pulihkan lapisan|Tambah Data · Tersinkron Core & Resource|+ Lubang Bor (Collar / Survey / Assay / Litologi)|+ Impor Permukaan / Topografi (DXF TIN)|+ Buat / Ubah Solid Domain 3D|+ Buat / Perbarui Model Blok|+ Periksa Variogram & Ellipsoid Pencarian|Semua lapisan dilepas dari scene 3D. Data sumber Core dan Resource tetap utuh.|Pulihkan Lapisan Default|Penampil Lapangan Mobile (Lite): cubit-zoom kanvas 3D. Kontrol lapisan lengkap tersedia di desktop.|Cutoff|Palet|Lapisan|Penampang|Azimut|Garis penampang|Lebar (\u00B1)|Spasi|Panjang|Kunci 2D \u27C2|Label \u25BE|Inspektur Objek|Cek ketetanggaan|Rentang variogram|Ellipsoid pencarian|Ellipsoid variogram & pencarian|Jalankan Klasifikasi".split("|")
+keys:"scene dh surf dom blk aniso collapse add close colorBy litho grade domain traceWidth assayBars dhOnTop collarMarks collarOnly opacity wire accepted draft notEstimated showWire readdTitle addTitle addDh addSurf addDom addBlk addVar emptyLayers restore mobileNote cutoff palette layersBtn section strike secLine corridor secStep secLen snap2d labels inspector nbCheck anisoVario anisoSearch anisoAxes runClass editModel editSolid editSurface".split(" "),
+en:"Scene Layers · Live Sync|Drillholes|Surfaces & Topo|3D Domain Solids|Block Model|Variogram & Ellipsoid|Collapse or expand all layers|+ Add|Close layers panel|Color by|Lithology (Codebook)|Assay Grade|Domain|Trace width|Assay Bar Graph|On top of blocks|Collar points & EOH|Collar points only|Opacity|Wire|Accepted|Draft|Not estimated yet|Edge wireframe|Re-add Removed Layer|Add Data · Synced to Core & Resource|+ Drillholes (Collar / Survey / Assay / Litho)|+ Import Surface / Topography (DXF TIN)|+ Create / Edit 3D Domain Solid|+ Generate / Update Block Model|+ Inspect Variogram & Search Ellipsoid|All layers are removed from the 3D scene. Your Core and Resource source data is untouched.|Restore Default Layers|Mobile Field Viewer (Lite): pinch-zoom the 3D canvas. Full layer controls stay available on desktop.|Cutoff|Palette|Layers|Section|Azimuth|Section line|Width (\u00B1)|Spacing|Length|Snap 2D \u27C2|Labels \u25BE|Object Inspector|Neighborhood check|Variogram range|Search ellipsoid|Variogram & search ellipsoid|Run Classification|Edit variogram|Edit solid|Edit surface".split("|"),
+id:"Lapisan Scene · Sinkron|Lubang bor|Permukaan & Topo|Solid Domain 3D|Model Blok|Variogram & Ellipsoid|Lipat atau buka semua lapisan|+ Tambah|Tutup panel lapisan|Warna berdasarkan|Litologi (Codebook)|Kadar Assay|Domain|Lebar jejak|Grafik Batang Assay|Di atas model blok|Titik collar & EOH|Hanya titik collar|Opasitas|Kawat|Diterima|Draf|Belum diestimasi|Wireframe tepi|Pulihkan lapisan|Tambah Data · Tersinkron Core & Resource|+ Lubang Bor (Collar / Survey / Assay / Litologi)|+ Impor Permukaan / Topografi (DXF TIN)|+ Buat / Ubah Solid Domain 3D|+ Buat / Perbarui Model Blok|+ Periksa Variogram & Ellipsoid Pencarian|Semua lapisan dilepas dari scene 3D. Data sumber Core dan Resource tetap utuh.|Pulihkan Lapisan Default|Penampil Lapangan Mobile (Lite): cubit-zoom kanvas 3D. Kontrol lapisan lengkap tersedia di desktop.|Cutoff|Palet|Lapisan|Penampang|Azimut|Garis penampang|Lebar (\u00B1)|Spasi|Panjang|Kunci 2D \u27C2|Label \u25BE|Inspektur Objek|Cek ketetanggaan|Rentang variogram|Ellipsoid pencarian|Ellipsoid variogram & pencarian|Jalankan Klasifikasi|Edit variogram|Edit solid|Edit permukaan".split("|")
 };
 var LDICTS={en:{},id:{}};
 FE(LAYER_TEXTS.keys,(k,i)=>{LDICTS.en[k]=LAYER_TEXTS.en[i];LDICTS.id[k]=LAYER_TEXTS.id[i];});
@@ -344,7 +344,12 @@ lEm=DV("empty-layers");lEm.id="layersEmptyState";SA(lEm,"role","status");
 AP(lEm,DV(null,lt("emptyLayers")));
 var rB=BT(lt("restore"),"btn-sm btn-primary",restoreAllLayers);rB.style.justifyContent="center";AP(lEm,rB);AP(lBd,lEm);
 var fns={dh:bDB,surf:bSB,dom:bDmB,blk:bBB,aniso:bABd};
-FE(S.allOrder,k=>{var c=mLC(k);AP(lBd,c.card);fns[k](c.body);});
+FE(S.allOrder,k=>{var c=mLC(k);AP(lBd,c.card);var edit={aniso:["editModel",4,"#varRange"],surf:["editSurface",1],dom:["editSolid",2]}[k];
+if(edit){
+var item=ADD_MENU_ITEMS[edit[1]],btn=BT(lt(edit[0]),"dock-add",()=>jTo(item[0],edit[2]||item[1]));
+SA(btn,"data-edit",edit[0]);AP(c.body,btn);
+}
+fns[k](c.body);});
 bAM(p);AP(p,lDk);if(root.innerWidth<=820)lDk.hidden=true;rLC();
 }
 
@@ -409,6 +414,7 @@ function tAM(){if(!aPp)return;if(!aPp.hidden){cAM(true);return;}rRL();aPp.hidden
 // ready. DXF terrain lives behind Core 04's solid step, so reveal it first.
 function rOT(d,sel){
 if(!d)return null;
+if(sel==="#varRange"){var model=d.getElementById("variogramModelCustom");if(model)model.open=true;}
 if(sel==="#domainSurfaceFile"){var st=d.querySelector('[data-domain-step="solid"]');if(st)try{st.click();}catch(e){}var dt=d.getElementById("domainSurfaceImport");if(dt)dt.open=true;}
 return d.querySelector(sel);
 }
@@ -439,7 +445,52 @@ if(Date.now()<=dl)root.setTimeout(step,40);
 }
 root.setTimeout(step,0);
 }
-function jTo(nodeId,target){cAM(false);try{if(SH()&&SH().navigate)SH().navigate(nodeId);}catch(e){}fOT(nodeId,target);}
+var liveTimer,restoreDock;
+function endSplit(){
+clearInterval(liveTimer);liveTimer=null;
+if(restoreDock){HD(lDk,0);sDkSync();restoreDock=false;}
+}
+function jTo(nodeId,target){
+cAM(false);restoreDock=lDk&&!lDk.hidden;HD(lDk,1);sDkSync();
+SH().navigate(nodeId,{split:true});fOT(nodeId,target);
+clearInterval(liveTimer);
+var rev,model,blocks;
+if(nodeId==="res.variogram"){S.picked=null;uIn();focusAnisotropy();}
+liveTimer=setInterval(()=>{
+if(!Q("shell").classList.contains("split")){clearInterval(liveTimer);return;}
+if(nodeId.startsWith("core.")){
+var api=cAp(),next=api&&api.interpretationRevision();
+if(!api||next===rev)return;
+rev=next;
+if(!view||S.mode==="empty"){open();return;}
+view.core=rCr(view.snap);if(view.core)eCB(view.core.codebook,view.core.lithology);rCL();
+}else{
+if(view?.snap&&fWn()?.__resourceResultSnapshot!==view.snap){
+dNd(view.mesh);view.mesh=null;view.snap=null;view.data=null;view.scaleInfo=null;
+S.renderedBlocks=S.totalBlocks=S.blockCount=S.faceCount=0;S.coreOnly=true;S.picked=null;uIn();
+HD(tEl,1);uLg();TC(hEl,lt("notEstimated"));touch();
+}
+if(nodeId==="res.block"&&view){
+var rows=fWn()?.orebitBlockPreview?.();
+if(rows!==blocks){
+blocks=rows;dNd(view.preview);
+if(rows!==view.snap?.blocks){
+if(view.mesh)view.mesh.visible=false;
+view.scaleInfo=null;uLg();HD(tEl,1);
+if(rows?.length){
+view.preview=fWn().orebitBlockPoints(view.THREE,view.origin,sPt,aPl());
+LG.blk.add(view.preview);setLayerVisible("blk",true);
+TC(hEl,rows.length+" · "+(doc.documentElement.lang==="id"?"Pusat blok · belum diestimasi":"Block centres · unestimated"));
+}
+touch();
+}
+}
+}
+var d=JSON.stringify(aDt());
+if(d!==model){model=d;rAn();}
+}
+},250);
+}
 
 // ---- WP-93 Cross-Section, Labels, Layer 5 --------------------------------
 function Q(i){return doc?doc.getElementById(i):null}
@@ -845,6 +896,7 @@ function bLn(){if(lBd2||!doc)return;lBd2=true;ON(doc,"orebit-shell-lang",rLb);}
 function rLb(){
 if(!doc)return;
 FE(QA("#studio3dPanel [data-s3d-i18n]"),n=>{TC(n,(n.getAttribute("data-s3d-prefix")||"")+tr(n.getAttribute("data-s3d-i18n")))});
+FE(QA("[data-edit]"),b=>TC(b,lt(GA(b,"data-edit"))));
 FE(QA("#addDataPopover [data-add-key]"),b=>{TC(b,lt(GA(b,"data-add-key")))});
 if(aPp){SA(aPp,"aria-label",lt("addTitle"));TC(aPp.firstElementChild,lt("addTitle"));}
 if(lDk){var h=lDk.querySelector(".dock-hdr > span"),a=Q("btnLayerAdd");if(h)TC(h,lt("scene"));if(a)TC(a,lt("add"));}
@@ -973,6 +1025,15 @@ function dSt(c,core){var h=((core&&core.summaries)||[]).filter(s=>s.code===c)[0]
 function bDM(T,core,o){
 var g=new T.Group();LG.dom=g;view.group.add(g);view.domainMaterials={};view.domainMeshes={};view.domainEdges=[];S.domainCount=0;
 var cp=aPl();
+if(Q("shell").classList.contains("split")){
+var lines=cWn()?.orebitLoftLines?.()||[];
+FE(lines,line=>{
+var points=line.map(([x,y,z])=>V3(T,...sPt({x,y,z},o)));
+var geom=new T.BufferGeometry().setFromPoints(points);
+g.add(new T.Line(geom,LB(T,{color:0xffcf40,depthTest:false})));
+g.add(new T.Points(geom,new T.PointsMaterial({color:0xffcf40,size:5,sizeAttenuation:false,depthTest:false})));
+});
+}
 ((core&&core.solids)||[]).forEach(s=>{
 if(!s||!s.mesh||!s.mesh.v||!s.mesh.f)return;
 var b=geo.buildTinBuffers(s.mesh.v,s.mesh.f,o);if(!b.faceCount)return;
@@ -1098,7 +1159,7 @@ ON(cv,"click",ev=>{
 if(!view)return;var ray=RC(ev.clientX,ev.clientY);if(!ray)return;
 var dh=pDh(ray);
 if(dh){var s=dh.seg;S.picked={kind:"interval",hole:s.hole,from:s.from,to:s.to,code:dh.code,key:dh.key,val:dh.val,unit:dh.unit,easting:(s.a.x+s.b.x)/2,northing:(s.a.y+s.b.y)/2,rl:(s.a.z+s.b.z)/2};uIn();return;}
-if(!view.mesh||!LV.blk||RM.blk)return;
+if(!view.mesh?.visible||!LV.blk||RM.blk)return;
 var hit=vHit(ray.intersectObject(view.mesh,false));if(hit&&view.data)inspectBlock(view.data.faceToBlock[M.floor(hit.faceIndex/2)]);
 });
 if(root.ResizeObserver){view.ro=new root.ResizeObserver(resize);view.ro.observe(stE);}
@@ -1300,7 +1361,7 @@ if(dh){
 parts=[dh.seg.hole,fmt(dh.seg.from)+"\u2013"+fmt(dh.seg.to)+" m"];
 if(dh.code)parts.push(dh.code);
 if(iN(dh.val))parts.push((dh.key?dh.key+" ":"")+fG(dh.val)+(dh.unit?" "+dh.unit:""));
-}else if(v.mesh&&v.data&&LV.blk&&!RM.blk){
+}else if(v.mesh&&v.mesh.visible&&v.data&&LV.blk&&!RM.blk){
 var hit=vHit(ray.intersectObject(v.mesh,false)),b=hit&&v.snap.blocks[v.data.faceToBlock[M.floor(hit.faceIndex/2)]];
 if(b){
 var i=v.data.faceToBlock[M.floor(hit.faceIndex/2)],res=v.snap.results||{};
@@ -1366,6 +1427,8 @@ return true;
 function lTh(){var sh=SH();return sh&&sh.loadThree?sh.loadThree().then(T=>T||root.THREE||null,()=>root.THREE||null):Promise.resolve(root.THREE||null);}
 function fallback(){S.mode="fallback";S.open=false;eLp();var p=panel();if(p)p.hidden=true;try{if(SH()&&SH().showClassic3D)SH().showClassic3D();}catch(e){}}
 function open(){
+var previous=liveTimer&&view?.cam;
+if(!Q("shell").classList.contains("split"))endSplit();
 var p=panel();if(!p||!doc)return Promise.resolve(false);
 S.open=true;p.hidden=false;eLp();
 var now=view&&view.mesh?rSn():null;
@@ -1377,11 +1440,11 @@ rCL();rBd();S.mode="ready";sLp();return Promise.resolve(true);
 var token=++bTk;
 return Promise.resolve(boot(p,token)).then(ok=>{
 if(token!==bTk)return false;if(!ok){S.open=false;return false;}
-if(view){view.cam.tTheta=0.65;view.cam.tPhi=0.92;fRd();}return true;
+if(previous&&view){view.cam=previous;uCm();touch();}else if(view){view.cam.tTheta=0.65;view.cam.tPhi=0.92;fRd();}return true;
 });
 }
 
-function close(){bTk++;S.open=false;S.mode="none";eLp();HD(tEl,1);var p=panel();if(p)p.hidden=true;}
+function close(){endSplit();bTk++;S.open=false;S.mode="none";eLp();HD(tEl,1);var p=panel();if(p)p.hidden=true;}
 function setPreset(n){
 if(!view)return;
 if(n==="fit"&&view.secOn&&view.secCamera){GP().set(0,0,0);view.secCamera.zoom=1;resize();return;}

@@ -139,6 +139,7 @@ function openModalDialog(container, options = {}) {
 
 // Embedded browsers may reject native prompts; retain explicit rename/cancel there.
 function promptBundleFilename(defaultName) {
+  if (typeof orebitFileApi === 'function' && orebitFileApi()) return defaultName;
   try { return window.prompt('Export bundle as:', defaultName); } catch (e) {}
   return new Promise(resolve => {
     const id=document.documentElement.lang==='id', overlay=document.createElement('div');

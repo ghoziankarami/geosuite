@@ -34,6 +34,53 @@ function fmtNum(v, sig) {
   return n.toFixed(decimals).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 }
 
+// The desktop shell owns the bridge. Cross-origin web embeds have no access.
+function orebitFileApi() {
+  try {
+    const api = window.pywebview?.api || window.parent?.pywebview?.api;
+    return typeof api?.save_file === 'function' ? api : null;
+  } catch { return null; }
+}
+
+async function orebitSaveFile(filename, content, mime) {
+  filename = filename || 'download.txt';
+  let b64 = null, raw = null;
+  if (typeof content === 'string' && content.startsWith('data:')) {
+    const comma = content.indexOf(',');
+    const meta = comma >= 0 ? content.slice(0, comma) : '';
+    const payload = comma >= 0 ? content.slice(comma + 1) : content;
+    if (/;base64/i.test(meta)) { b64 = payload; }
+    else { raw = decodeURIComponent(payload); }
+    if (!mime) { const mm = meta.match(/^data:([^;,]+)/); if (mm) mime = mm[1]; }
+  } else { raw = content; }
+  try {
+    const api = orebitFileApi();
+    if (api) {
+      const b64out = b64 || btoa(unescape(encodeURIComponent(raw == null ? '' : raw)));
+      const res = await api.save_file(filename, b64out, mime || 'application/octet-stream');
+      if (!res) return false;
+      if (String(res).startsWith('ERROR:')) throw Error(res);
+      if (typeof toast === 'function') toast(t('flow.savedPath').replace('{path}', () => res), 'good');
+      return true;
+    }
+  } catch (e) {
+    console.warn('[orebit] Desktop save failed', e);
+    if (typeof toast === 'function') toast(t('flow.saveFailed'), 'bad');
+    return false;
+  }
+  const blob = b64 != null
+    ? (function(){ const bin = atob(b64); const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return new Blob([arr], { type: mime || 'application/octet-stream' }); })()
+    : new Blob([raw == null ? '' : raw], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
 function downloadFile(filename, content, mime) {
   // OrebitHandoff.capture() runs an existing export and takes the file it
   // produces instead of saving it (module-to-module handoff, below).
@@ -41,15 +88,15 @@ function downloadFile(filename, content, mime) {
     window.__orebitCaptureDownload(filename, content, mime);
     return true;
   }
-  const _r = orebitSaveFile(filename, content, mime);
-  try {
-    if (typeof window._recordExport === 'function') {
-      if (!window._orebitSkipRecord) {
-        window._recordExport('FILE', 'Export: ' + filename, { filename: filename, mime: mime, content: content });
-      }
+  const record = !window._orebitSkipRecord && window._recordExport;
+  return orebitSaveFile(filename, content, mime).then(saved => {
+    if (saved && typeof record === 'function') {
+      try {
+        record.call(window, 'FILE', 'Export: ' + filename, { filename, mime, content });
+      } catch (e) { console.warn('recordExport', e); }
     }
-  } catch (e) { console.warn('recordExport', e); }
-  return _r;
+    return saved;
+  });
 }
 
 function _blobToB64(blob) {

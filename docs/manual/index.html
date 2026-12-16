@@ -2948,7 +2948,7 @@ var DOCS = [
           '</tbody></table></div>';
 
       case 'fig':
-        return '<figure class="shot"><img src="' + b.src + '" alt="' + esc(tx(b)) +
+        return '<figure class="shot"><img src="' + b.src + (b.src.indexOf('?') < 0 ? '?v=' + VERSION : '') + '" alt="' + esc(tx(b)) +
                '" loading="lazy"><figcaption>' + tx(b) + '</figcaption></figure>';
 
       case 'cards':

@@ -225,6 +225,25 @@ def cross_origin_migration(wrapper):
 def main():
     wrapper = load_wrapper()
 
+    if os.name != 'nt':
+        with wrapper._ExclusiveServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandler) as first:
+            address = first.server_address
+            with socket.create_connection(address, timeout=2) as client:
+                peer, _ = first.socket.accept()
+                with peer:
+                    peer.shutdown(socket.SHUT_WR)
+                    check(client.recv(1) == b'', 'server closes first so its port enters TIME_WAIT')
+                client.shutdown(socket.SHUT_WR)
+        with wrapper._ExclusiveServer(address, http.server.SimpleHTTPRequestHandler) as reopened:
+            check(reopened.server_address == address, 'reopen reuses the same origin after a clean shutdown')
+            try:
+                duplicate = wrapper._ExclusiveServer(address, http.server.SimpleHTTPRequestHandler)
+            except OSError:
+                check(True, 'a genuinely live listener remains exclusive')
+            else:
+                duplicate.server_close()
+                check(False, 'a genuinely live listener remains exclusive')
+
     native_projects = [{'name': 'current', 'data': {'rows': [1, 2]}},
                        {'name': 'assay', 'data': {'rows': [3, 4]}}]
     merged = wrapper.merge_legacy({}, {'projects': native_projects})

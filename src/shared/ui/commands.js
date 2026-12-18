@@ -1344,7 +1344,7 @@
       type: type === 'bar' ? 'bar' : 'scatter',
       mode: type === 'scatter' ? 'markers' : (type === 'line' ? 'lines+markers' : undefined),
       name: typeof args.yLabel === 'string' && args.yLabel.trim() ? args.yLabel.trim() : 'Series 1',
-      marker: { color: '#0d9488' }
+      marker: { color: '#08665a' }
     }];
     const layout = {
       title: { text: title, font: { size: 15 } },
@@ -1362,7 +1362,7 @@
         mode: 'lines+markers',
         yaxis: 'y2',
         name: typeof args.y2Label === 'string' && args.y2Label.trim() ? args.y2Label.trim() : 'Series 2',
-        marker: { color: '#d97706' }
+        marker: { color: '#985322' }
       });
       layout.yaxis2 = { title: typeof args.y2Label === 'string' ? args.y2Label : '', overlaying: 'y', side: 'right' };
     }

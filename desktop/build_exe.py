@@ -205,6 +205,11 @@ def build_single() -> Path:
         icon = HERE / ("orebit.ico" if os.name == "nt" else "orebit.icns")
         if icon.is_file():
             args += ["--icon", str(icon)]
+        identity = (
+            os.environ.get("MACOS_SIGN_IDENTITY") if sys.platform == "darwin" else None
+        )
+        if identity:
+            args += ["--codesign-identity", identity]
         args += ["--add-data", f"{index}{sep}."]
         args += ["--add-data", f"{ROOT / 'dist' / 'pwa'}{sep}pwa"]
         args += ["--add-data", f"{ROOT / 'dist' / 'manifest.webmanifest'}{sep}."]
@@ -227,6 +232,10 @@ def build_single() -> Path:
     built = _select_built(OUT, exe)
     if built.suffix == ".app":
         _stamp_macos_version(built)
+        # The version stamp changes Info.plist, so seal the bundle again.
+        signing = ["--options", "runtime", "--timestamp"] if identity else []
+        run(["codesign", "--force", *signing, "--sign", identity or "-", str(built)])
+        run(["codesign", "--verify", "--deep", "--strict", str(built)])
     print(f"  {built.name}: {built.stat().st_size:,} bytes\n", flush=True)
     return built
 

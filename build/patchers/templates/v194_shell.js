@@ -899,21 +899,21 @@
         sec.appendChild(mkField('orebitMcpUrl', mcpTr('urlLabel', 'Endpoint (127.0.0.1 only)', 'Endpoint (hanya 127.0.0.1)'), mcpState.url, 'url', false));
         sec.appendChild(mkField('orebitMcpToken', mcpTr('tokenLabel', 'One-time Bearer token', 'Token Bearer sekali pakai'), mcpState.token || '', 'token', true));
         if (mcpState.token) {{
-          var toolCount = (window.OrebitCommands && typeof window.OrebitCommands.list === 'function')
-            ? window.OrebitCommands.list().length : 0;
+          var toolCount = (window.__orebitDesktopCommands || window.OrebitCommands)?.list().length || 0;
           var readyEl = document.createElement('p');
           readyEl.id = 'orebitMcpToolsReady';
           readyEl.className = 'orebit-mcp-tools-ready';
           readyEl.textContent = mcpTr(
             'toolsReady',
-            '{{count}} GeoSuite tools ready · 1. Copy command/JSON 2. Paste in Claude 3. Ask Claude',
-            '{{count}} alat GeoSuite siap · 1. Salin perintah/JSON 2. Tempel di Claude 3. Tanya Claude'
+            '{{count}} GeoSuite tools ready. Paste the command in Terminal.',
+            '{{count}} alat GeoSuite siap. Tempel perintah di Terminal.'
           ).replace('{{count}}', String(toolCount));
           sec.appendChild(readyEl);
 
           var connectWrap = document.createElement('div');
           connectWrap.className = 'orebit-mcp-connect-acts';
-          var cliCmd = 'claude mcp remove --scope user orebit-geosuite\nclaude mcp add --scope user --transport http orebit-geosuite ' + mcpState.url + ' --header "Authorization: Bearer ' + mcpState.token + '"';
+          var bridgeArgs = ' -- uv run --no-project --quiet "$HOME/.orebit/geosuite-mcp-bridge.py"';
+          var cliCmd = 'claude mcp add --scope user orebit-geosuite' + bridgeArgs;
           var jsonCfg = JSON.stringify({{ mcpServers: {{ 'orebit-geosuite': {{ url: mcpState.url, headers: {{ Authorization: 'Bearer ' + mcpState.token }} }} }} }});
           var mkCopyAction = function(id, tag, key, enLabel, idLabel, val) {{
             var btn = document.createElement('button');
@@ -925,6 +925,7 @@
             return btn;
           }};
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeCode', 'claude-code', 'copyClaudeCode', 'Copy Claude Code CLI', 'Salin CLI Claude Code', cliCmd));
+          connectWrap.appendChild(mkCopyAction('orebitMcpCopyCodex', 'codex', 'copyCodex', 'Copy Codex CLI', 'Salin CLI Codex', 'codex mcp add orebit-geosuite' + bridgeArgs));
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeJson', 'claude-json', 'copyClaudeJson', 'Copy Cursor JSON', 'Salin JSON Cursor', jsonCfg));
           sec.appendChild(connectWrap);
         }}
@@ -939,7 +940,7 @@
       var hint = document.createElement('p');
       hint.className = 'orebit-mcp-hint';
       hint.textContent = mcpState.enabled
-        ? mcpTr('onHint', 'Loopback only. Actions that change data or expose raw rows still wait for your in-app confirmation.', 'Hanya loopback. Aksi yang mengubah data atau membuka baris mentah tetap menunggu konfirmasi di aplikasi.')
+        ? mcpTr('onHint', 'Local only. Confirm data access and PDF sharing in the app.', 'Hanya lokal. Konfirmasi akses data dan berbagi PDF di aplikasi.')
         : mcpTr('offHint', 'Off by default. Lets local desktop AI clients on this machine list and run OrebitCommands.', 'Mati secara default. Klien AI desktop lokal di perangkat ini dapat melihat dan menjalankan OrebitCommands.');
       sec.appendChild(hint);
       var chatSwitchBtn = document.createElement('button');
@@ -954,6 +955,7 @@
       sec.appendChild(chatSwitchBtn);
       menu.replaceChildren(sec);
       var focusId = mcpState.copied === 'claude-code' ? 'orebitMcpCopyClaudeCode'
+        : mcpState.copied === 'codex' ? 'orebitMcpCopyCodex'
         : mcpState.copied === 'claude-json' ? 'orebitMcpCopyClaudeJson' : null;
       var focusNode = focusId ? sec.querySelector('#' + focusId) : null;
       (focusNode || toggleBtn).focus({{ preventScroll: true }});
@@ -1624,6 +1626,7 @@
   function startMcpBridge() {{
     if (_mcpRunning || !isDesktopRuntime() || !_mcpBridge || !_mcpBridge.bridgeId || typeof window.OrebitCommands !== 'object') return;
     _mcpRunning = true;
+    const commands = window.__orebitDesktopCommands || window.OrebitCommands;
     if (!_mcpClientId) {{
       _mcpClientId = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
@@ -1652,10 +1655,10 @@
           var job = data.job;
           if (job && job.id) {{
             if (job.type === 'list') {{
-              try {{ sendReply(job.id, true, window.OrebitCommands.list()); }}
+              try {{ sendReply(job.id, true, commands.list()); }}
               catch (err) {{ sendReply(job.id, false, null, (err && err.message) || 'list failed'); }}
             }} else if (job.type === 'call') {{
-              Promise.resolve(window.OrebitCommands.run(job.name, job.arguments || {{}}))
+              Promise.resolve(commands.run(job.name, job.arguments || {{}}))
                 .then(function(out) {{ sendReply(job.id, true, out); }})
                 .catch(function(err) {{ sendReply(job.id, false, null, (err && err.message) || 'run failed'); }});
             }} else {{

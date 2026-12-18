@@ -36,7 +36,7 @@
       studioBtn: "3D Studio",
       studioBadge: "layers",
       ovTitle: "GeoSuite Project Dashboard",
-      ovSub: "Click Quick Estimate to run Core → Assay → Resource and generate live tonnage, grade, contained metal, and Grade–Tonnage numbers in one step.",
+      ovSub: "Run Quick Estimate for tonnage, grade, and contained metal.",
       ovRunQuick: "▶ Run Quick Estimate",
       ovOpenReport: "Validation & Report →",
       ovOpen3d: "Open 3D Block View →",
@@ -82,7 +82,7 @@
       studioBtn: "Studio 3D",
       studioBadge: "lapisan",
       ovTitle: "Dasbor Proyek GeoSuite",
-      ovSub: "Klik Estimasi Cepat untuk menjalankan Core → Assay → Resource dan langsung menghasilkan tonase, kadar, logam terkandung, serta kurva Kadar–Tonase.",
+      ovSub: "Jalankan Estimasi Cepat untuk melihat tonase, kadar, dan logam.",
       ovRunQuick: "▶ Jalankan Estimasi Cepat",
       ovOpenReport: "Validasi & Laporan →",
       ovOpen3d: "Buka Tampilan Blok 3D →",
@@ -158,13 +158,13 @@
     });
   });
 
-  var $ = function (id) { return document.getElementById(id); };
+  var $=function(id){return document.getElementById(id);};
   // BUG-5: the pristine header badge (an inline SVG) captured before any
   // initials overwrite it, so clearing the profile can restore the icon.
   var defaultProfileIcon = null;
-  function t(key) { return I18N[state.lang][key]; }
-  function nodeLabel(id) { return I18N[state.lang].nodes[id] || id; }
-  function isMobile() { return window.innerWidth <= 960; }
+  function t(key){return I18N[state.lang][key];}
+  function nodeLabel(id){return I18N[state.lang].nodes[id]||id;}
+  function isMobile(){return window.innerWidth<=960;}
 
   // Android hardware/gesture Back: an open transient shell layer (popover ->
   // drawer -> dashboard) keeps one synthetic history entry, so popstate closes
@@ -185,42 +185,20 @@
     try { window.history.pushState({ orebitLayer: openLayers.length }, "", window.location.href); }
     catch (e) { guardPushed = false; }
   }
-  function trackLayerClose(name) {
-    var at = openLayers.indexOf(name);
-    if (at !== -1) openLayers.splice(at, 1);
-  }
-  function topLayerName() {
-    var order = ["helpPopover", "profilePopover", "drawer", "overview"];
-    for (var i = 0; i < order.length; i++) {
-      if (openLayers.indexOf(order[i]) !== -1) return order[i];
-    }
-    return null;
-  }
-  function closeTopLayer() {
-    var name = topLayerName();
-    if (name === "helpPopover" || name === "profilePopover") closeMenus();
-    else if (name === "drawer") closeDrawer();
-    else if (name === "overview") setOverview(false);
-  }
+  function trackLayerClose(name) { var at = openLayers.indexOf(name); if (at !== -1) openLayers.splice(at, 1); }
+  function topLayerName(){var order=["helpPopover","profilePopover","drawer","overview"];for(var i=0;i<order.length;i++)if(openLayers.indexOf(order[i])!==-1)return order[i];return null;}
+  function closeTopLayer(){var name=topLayerName();if(name==="helpPopover"||name==="profilePopover")closeMenus();else if(name==="drawer")closeDrawer();else if(name==="overview")setOverview(false);}
 
-  function persist(key, value) {
-    try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ }
-  }
-  function restore(key, fallback) {
-    try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
-  }
+  function persist(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  function restore(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
 
-  function validEvent(event) {
-    if (event.origin !== window.location.origin || !event.data || event.data.proto !== PROTO) return false;
-    return ENGINES.some(function (e) { return state.frames[e] && state.frames[e].contentWindow === event.source; });
-  }
+  function validEvent(event) { return event.origin === window.location.origin && !!event.data && event.data.proto === PROTO && ENGINES.some(function (e) { return state.frames[e] && state.frames[e].contentWindow === event.source; }); }
 
   function postTo(engine, type, payload) {
     var frame = state.frames[engine];
     if (!frame || !frame.contentWindow) return;
-    try {
-      frame.contentWindow.postMessage({ proto: PROTO, id: engine + "-" + Date.now(), type: type, payload: payload || {} }, window.location.origin);
-    } catch (e) { /* frame not ready */ }
+    try { frame.contentWindow.postMessage({ proto: PROTO, id: engine + "-" + Date.now(), type: type, payload: payload || {} }, window.location.origin); }
+    catch (e) {}
   }
 
   // Request/reply over the same protocol. The bridge echoes payload.requestId
@@ -890,7 +868,7 @@
     }
   }
 
-  function tx(id, en) { return state.lang === "id" ? id : en; }
+  function tx(id,en){return state.lang==="id"?id:en;}
   function renderHelpMenu() {
     var pop = $("helpPopover");
     if (!pop) return;
@@ -1176,17 +1154,7 @@
     if ($("btnAiChat")) $("btnAiChat").addEventListener("click", toggleAiChat);
     if ($("btnOverview")) $("btnOverview").addEventListener("click", function () { setOverview(!state.overviewOpen); });
     if ($("navStudio3d")) $("navStudio3d").addEventListener("click", function () { navigate("res.view3d"); });
-    if ($("btnMobileQuick")) {
-      $("btnMobileQuick").addEventListener("click", function () {
-        var runner = window.OrebitQuickRunner;
-        if (!runner) return;
-        var mode = runner.state().mode;
-        if (mode === "running") runner.stop();
-        else if (mode === "paused") runner.resume();
-        else if (mode === "failed") runner.retry();
-        else runner.start();
-      });
-    }
+    $("btnMobileQuick").onclick = () => $("btnQuickRun").click();
     if ($("btnExitFullscreen")) $("btnExitFullscreen").addEventListener("click", function () { setFullscreen(false); });
 
     $("btnHelp").addEventListener("click", function (ev) {
@@ -1289,10 +1257,7 @@
 
   function debounce(fn, wait) {
     var timer = null;
-    return function () {
-      clearTimeout(timer);
-      timer = setTimeout(fn, wait);
-    };
+    return function () { clearTimeout(timer); timer = setTimeout(fn, wait); };
   }
 
   // Read-only surface for the Quick runner: it owns the run state machine while
@@ -1372,7 +1337,10 @@
       if (i) i.textContent = icon;
       if (title) btn.title = title;
       var mobile = $("btnMobileQuick");
-      if (mobile) mobile.hidden = mode === "running";
+      if (mobile) {
+        mobile.hidden = mode === "running";
+        mobile.textContent = label;
+      }
     }
   };
   // quick-runner.js inlines after this file, so it subscribes to the events it
@@ -1391,6 +1359,22 @@
     return "en";
   }
 
+  function showMobileStart() {
+    const d = $("mobileStart"), key = "orebit-mobile-start-seen";
+    if (!matchMedia("(max-width:600px)").matches || restore(key, "") || !d.showModal) return;
+    const [quick, studio, later] = d.querySelectorAll("button");
+    d.querySelector("h2").textContent = tx("Mulai: Cepat / Studio 3D", "Start: Quick / 3D Studio");
+    quick.textContent = tx("Estimasi Cepat", "Quick Estimate");
+    studio.textContent = tx("Studio 3D", "3D Studio");
+    later.textContent = tx("Nanti", "Later");
+    d.onclose = () => {
+      persist(key, "1");
+      if (d.returnValue === "quick") $("btnQuickRun").click();
+      if (d.returnValue === "studio") navigate("res.view3d");
+    };
+    d.showModal();
+  }
+
   function boot() {
     var pristineBadge = $("profileBadge");
     if (pristineBadge && pristineBadge.firstChild) defaultProfileIcon = pristineBadge.firstChild.cloneNode(true);
@@ -1406,6 +1390,7 @@
     activateFrame("core");
     postTo("core", "shell:navigate", { tab: NODES[state.activeNode].tab });
     document.dispatchEvent(new CustomEvent("orebit-shell-ready"));
+    showMobileStart();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

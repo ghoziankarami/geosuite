@@ -1,6 +1,6 @@
-# Quickstart: GeoSuite v3.4.0 in 60 seconds
+# Quickstart: GeoSuite v3.5.0 in 60 seconds
 
-This guide is for **GeoSuite v3.4.0**, the Unified Workspace & 3D Studio release. Estimates run locally. If you use cloud AI, review the context sent to your provider.
+This guide is for **GeoSuite v3.5.0**, with MCP chart sharing and mobile Quick Estimate. Estimates run locally. If you use cloud AI, review the context sent to your provider.
 
 The main door is now **`GeoSuite.html`**: one window with a Project Dashboard, a searchable project tree, one-click Quick Estimate, and the 5-layer 3D Studio. The standalone `Core.html`, `Assay.html` and `Resource.html` pages still exist for a single stage at a time.
 

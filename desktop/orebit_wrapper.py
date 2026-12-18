@@ -394,11 +394,12 @@ MODULE_PORTS = {"Core": 18767, "Assay": 18768, "Resource": 18769}
 
 
 class _ExclusiveServer(ThreadingHTTPServer):
-    # HTTPServer defaults to SO_REUSEADDR. On Windows this can allow two EXEs
-    # to bind the same port and route a WebView to the wrong module.
+    # POSIX can reopen after TIME_WAIT without sharing a live listener.
+    # On Windows SO_REUSEADDR can let two EXEs bind the same port.
     # ThreadingHTTPServer allows concurrent long-poll MCP bridge requests
     # without blocking normal page loads or confirmation replies.
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
     daemon_threads = True
 
 
@@ -441,7 +442,8 @@ def reply(msg):
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": (msg.get("params") or {}).get("protocolVersion", "2024-11-05"),
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "orebit-geosuite", "version": "1.0.0"}}}
+            "instructions": "Use plot_capture for the active chart or plot_custom for supplied series. Show returned PNG images inline when supported. To share a report, call report_sharePdf if listed and wait for in-app confirmation. Preserve the PDF attachment.",
+                            "serverInfo": {"name": "orebit-geosuite", "version": "1.0.0"}}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
     try:
@@ -728,6 +730,7 @@ def _make_mcp_handler(controller):
                         "result": {
                             "protocolVersion": MCP_PROTOCOL_VERSION,
                             "capabilities": {"tools": {"listChanged": False}},
+                            "instructions": "Use plot_capture for the active chart or plot_custom for supplied series. Show returned PNG images inline when supported. To share a report, call report_sharePdf if listed and wait for in-app confirmation. Preserve the PDF attachment.",
                             "serverInfo": {
                                 "name": MCP_SERVER_NAME,
                                 "version": MCP_SERVER_VERSION,
@@ -824,18 +827,56 @@ def _make_mcp_handler(controller):
                         },
                     )
                     return
+                attachment = cmd_result.pop("_mcp_attachment", None)
+                content = [
+                    {"type": "text", "text": json.dumps(cmd_result, ensure_ascii=False)}
+                ]
+                if cmd_result.get("ok") and isinstance(attachment, dict):
+                    data, mime, name = (
+                        attachment.get(k) for k in ("data", "mime", "name")
+                    )
+                    if (
+                        mime in ("image/png", "application/pdf")
+                        and isinstance(data, str)
+                        and len(data) <= 6 * 1024 * 1024
+                    ):
+                        try:
+                            raw = base64.b64decode(data, validate=True)
+                        except ValueError:
+                            raw = b""
+                        if mime == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                            content.insert(
+                                0, {"type": "image", "mimeType": mime, "data": data}
+                            )
+                        elif (
+                            mime == "application/pdf"
+                            and raw.startswith(b"%PDF-")
+                            and isinstance(name, str)
+                            and re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.pdf", name)
+                        ):
+                            content.append(
+                                {
+                                    "type": "resource",
+                                    "resource": {
+                                        "uri": "orebit://report/" + name,
+                                        "mimeType": mime,
+                                        "blob": data,
+                                    },
+                                }
+                            )
+                    if len(content) == 1:
+                        cmd_result = {
+                            "ok": False,
+                            "reason": "Attachment is invalid or exceeds the MCP transfer limit. Save it from the app.",
+                        }
+                        content = [{"type": "text", "text": cmd_result["reason"]}]
                 self._send_json(
                     200,
                     {
                         "jsonrpc": "2.0",
                         "id": req_id,
                         "result": {
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": json.dumps(cmd_result, ensure_ascii=False),
-                                }
-                            ],
+                            "content": content,
                             "structuredContent": cmd_result,
                             "isError": not bool(cmd_result.get("ok")),
                         },
@@ -1159,6 +1200,48 @@ def _json_for_script(value):
     )
 
 
+_DESKTOP_MCP_COMMANDS_JS = b"""
+window.__orebitDesktopCommands = {
+  list() {
+    const commands = window.OrebitCommands.list();
+    if (typeof resourceEstimateHeadline === "function") commands.push({
+      name: "report.sharePdf", kind: "act", params: {},
+      title: "After in-app confirmation, share the Resource screening PDF with this MCP client"
+    });
+    return commands;
+  },
+  async run(name, args) {
+    const limit = 6 * 1024 * 1024;
+    if (name === "report.sharePdf") {
+      const head = typeof resourceEstimateHeadline === "function" && resourceEstimateHeadline();
+      if (!head || head.stale) return {ok: false, reason: "Finish or refresh the Resource estimate first."};
+      if (Object.keys(args || {}).length) return {ok: false, reason: "This command takes no arguments."};
+      const prompt = document.documentElement.lang === "id"
+        ? "Kirim PDF screening Resource ke chat MCP yang meminta?"
+        : "Send the Resource screening PDF to the requesting MCP chat?";
+      const id = document.documentElement.lang === "id";
+      if (!(await window.orebitConfirm(prompt, {okText: id ? "Kirim PDF" : "Share PDF", cancelText: id ? "Batal" : "Cancel"})))
+        return {ok: false, reason: "PDF sharing was cancelled."};
+      const attachment = await exportPDF({share: true});
+      if (!attachment || attachment.data.length > limit)
+        return {ok: false, reason: "PDF unavailable or too large for MCP. Use Export PDF in Resource."};
+      return {ok: true, data: {filename: attachment.name}, _mcp_attachment: attachment};
+    }
+    const result = await window.OrebitCommands.run(name, args);
+    if (name === "estimate.result" && result.data?.headline?.cv) {
+      const metrics = resourceEstimateHeadline()?.cv?.metrics;
+      if (metrics) Object.assign(result.data.headline.cv, {rmse: metrics.rmse, mae: metrics.mae, r2: metrics.r2});
+    }
+    if (!result.data?.imageKey) return result;
+    const plot = window.__orebitChatCapturedPlots?.[result.data.imageKey];
+    if (!plot?.startsWith("data:image/png;base64,") || plot.length > limit)
+      return {ok: false, reason: "PNG unavailable or too large for MCP. Use the plot in GeoSuite."};
+    return {...result, _mcp_attachment: {mime: "image/png", data: plot.split(",", 2)[1]}};
+  }
+};
+"""
+
+
 def inject_runtime(html, single=False, recovery=None, mcp_bridge=None):
     """Insert the desktop marker (and optional default profile) into a page.
 
@@ -1178,6 +1261,7 @@ def inject_runtime(html, single=False, recovery=None, mcp_bridge=None):
             b"window.__OREBIT_MCP_BRIDGE__="
             + _json_for_script(mcp_bridge).encode("utf-8")
             + b";"
+            + _DESKTOP_MCP_COMMANDS_JS
         )
     script += b"</script>"
     if recovery:
@@ -1643,7 +1727,12 @@ def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controlle
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("requires application/json")
                 length = int(self.headers.get("Content-Length") or 0)
-                if length <= 0 or length > _MCP_BRIDGE_MAX_BODY:
+                limit = (
+                    8 * 1024 * 1024
+                    if path == "/__mcp/bridge/reply"
+                    else _MCP_BRIDGE_MAX_BODY
+                )
+                if length <= 0 or length > limit:
                     raise ValueError("invalid payload size")
                 raw = self.rfile.read(length)
                 if len(raw) != length:

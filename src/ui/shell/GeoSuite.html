@@ -107,9 +107,7 @@
 
       <footer class="bottom-bar">
         <button type="button" id="btnBack" disabled>← Back</button>
-        <button type="button" class="btn-primary" id="btnMobileQuick" aria-label="Run Quick Estimate">
-          <span aria-hidden="true">▶</span><span>Quick</span>
-        </button>
+        <button type="button" class="btn-primary" id="btnMobileQuick">Quick Estimate</button>
         <div class="bb-center" id="bbStatus">Ready</div>
         <button type="button" class="btn-primary" id="btnNext">Continue →</button>
       </footer>
@@ -119,6 +117,14 @@
 
   <div class="popover menu-pop" id="helpPopover" role="menu" aria-label="Help & Documentation"></div>
   <div class="popover menu-pop" id="profilePopover" role="menu" aria-label="Profile & Project"></div>
+  <dialog id="mobileStart" aria-label="GeoSuite">
+    <form method="dialog">
+      <h2></h2>
+      <button class="btn-primary" value="quick"></button>
+      <button value="studio"></button>
+      <button value="later"></button>
+    </form>
+  </dialog>
 </div>
 <script>/* @orebit-inline: ui/shell/shell.js */</script>
 <script>/* @orebit-inline: ui/shell/quick-runner.js */</script>

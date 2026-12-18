@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | Web or installed web app | A current browser; internet for initial loading | [Open GeoSuite](https://geosuite.orebit.id/GeoSuite.html) |
 | Windows executable | Windows 10/11; no Node or Python | [Public releases](https://github.com/ghoziankarami/geosuite/releases/latest) |
-| macOS desktop | No Node or Python; unsigned app | [DMG and checksums](https://github.com/ghoziankarami/geosuite/releases/latest) |
+| macOS desktop | No Node or Python | [DMG and checksums](https://github.com/ghoziankarami/geosuite/releases/latest) |
 | Local source build | Node.js 18+ and Python 3.9+; Windows, macOS or Linux | Commands below |
 
 An executable is one distribution of GeoSuite. The GPL-3.0 source is also
@@ -42,7 +42,7 @@ Download `Orebit-GeoSuite-macos.dmg` from the same release:
 shasum -a 256 Orebit-GeoSuite-macos.dmg
 ```
 
-Compare the hash with the SHA-256 digest next to the DMG under **Assets** on GitHub Releases. If it matches, open the DMG and drag GeoSuite to Applications. The app is unsigned and not notarised: on first launch use **right-click → Open**. macOS may ask for local-network access because the app serves itself on `127.0.0.1`. Core, Assay and Resource share one window. Node and Python are not required. Keep project backups when updating.
+Compare the hash with the SHA-256 digest next to the DMG under **Assets** on GitHub Releases. If it matches, open the DMG and drag GeoSuite to Applications. macOS may ask for local-network access because the app serves itself on `127.0.0.1`. Core, Assay and Resource share one window. Node and Python are not required. Keep project backups when updating.
 
 ## Build and run locally / Jalankan dari kode sumber
 

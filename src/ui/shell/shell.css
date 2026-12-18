@@ -666,6 +666,8 @@ button:focus-visible, input:focus-visible {
   white-space: nowrap;
 }
 #btnMobileQuick { display: none; }
+#mobileStart { padding: 1rem; border: 0; border-radius: 10px; background: var(--bg-elev); }
+#mobileStart button { min-height: 44px; width: 100%; }
 
 .backdrop {
   display: none;

@@ -1,6 +1,6 @@
-# Mulai cepat: GeoSuite v3.4.0 dalam 60 detik
+# Mulai cepat: GeoSuite v3.5.0 dalam 60 detik
 
-Panduan ini untuk **GeoSuite v3.4.0**, rilis Unified Workspace & 3D Studio. Estimasi berjalan di perangkat Anda. Jika memakai AI cloud, periksa konteks yang dikirim ke penyedia AI.
+Panduan ini untuk **GeoSuite v3.5.0**, dengan grafik MCP dan Quick Estimate di ponsel. Estimasi berjalan di perangkat Anda. Jika memakai AI cloud, periksa konteks yang dikirim ke penyedia AI.
 
 Pintu utama sekarang **`GeoSuite.html`**: satu jendela dengan Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate satu klik, dan 3D Studio lima lapis. Halaman `Core.html`, `Assay.html` dan `Resource.html` tetap ada bila Anda ingin membuka satu tahap saja.
 

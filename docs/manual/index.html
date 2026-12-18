@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Orebit GeoSuite documentation; task-based guides, parameter reference and troubleshooting for drillhole preparation, exploratory analysis and mineral resource estimation. Offline-capable single file.">
-<title>Orebit GeoSuite Docs · v3.4.1</title>
+<title>Orebit GeoSuite Docs · v3.5.0</title>
 <link rel="canonical" href="https://geosuite.orebit.id/docs/">
 <meta name="theme-color" content="#f9faf6">
 <!-- version-sync-guard consumer: keep this meta as the single version anchor for this page -->
-<meta name="docs-version" content="v3.4.1">
+<meta name="docs-version" content="v3.5.0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Orebit">
 <meta property="og:url" content="https://geosuite.orebit.id/docs/">
@@ -386,7 +386,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
 <a href="/docs/" aria-current="page"><span data-ob-l="en">Docs</span><span data-ob-l="id">Panduan</span></a>
 </nav>
 <div class="ob-controls"><!-- ob:slot-controls -->
-  <span class="ver-pill" id="verPill">v3.4.1</span>
+  <span class="ver-pill" id="verPill">v3.5.0</span>
   <button class="searchbtn" id="searchBtn" aria-label="Search / Cari dokumentasi">
     <span aria-hidden="true">⌕</span>
     <span class="lbl l-en">Search</span>
@@ -451,7 +451,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
   </div>
   <div class="foot-bot">
     © Orebit.id 2026 · <span class="l-en">GPL-3.0 · Source available</span><span class="l-id">GPL-3.0 · Kode sumber tersedia</span> ·
-    <span style="color:var(--teal); font-weight:600;">v3.4.1</span>
+    <span style="color:var(--teal); font-weight:600;">v3.5.0</span>
   </div>
 </footer>
 
@@ -478,7 +478,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
    A cell/label written as a plain string is language-neutral
    (parameter names, units, numbers) and is rendered as-is.
 ================================================================== */
-var VERSION = 'v3.4.1';
+var VERSION = 'v3.5.0';
 
 var DOCS = [
 /* ================================================================
@@ -632,6 +632,9 @@ var DOCS = [
        en:'New to MCP? Follow the <a href="https://orebit.id/mcp.html">step-by-step MCP tutorial</a>: copy, paste, check that it works.',
        id:'Baru kenal MCP? Ikuti <a href="https://orebit.id/mcp.html">tutorial MCP langkah demi langkah</a>: salin, tempel, cek berhasil.'},
 
+      {t:'h',en:'Read a Resource result in chat',id:'Baca hasil Resource di chat'},
+      {t:'p',en:'Open a completed estimate in Desktop. Keep one project window active. Ask “Use estimate_result to summarize block count and grade.” For the synthetic Lamonto example we obtained 3,374 blocks averaging 0.724% Ni. <a href="https://orebit.id/mcp.html#lamonto">See the prompts and file options</a>.',
+       id:'Buka estimasi yang sudah selesai di Desktop. Biarkan satu jendela proyek aktif. Ketik “Gunakan estimate_result untuk merangkum jumlah blok dan kadar.” Contoh sintetis Lamonto menghasilkan 3.374 blok dengan rata-rata 0,724% Ni. <a href="https://orebit.id/mcp.html#lamonto">Lihat prompt dan cara membuka file</a>.'},
       {t:'h',en:'Check the Desktop connection',id:'Periksa koneksi Desktop'},
       {t:'p',en:'After updating Desktop, open a project and select <b>Profile → Local MCP server → Enable</b> again. Restart the MCP client. Ask it to list the stages with <code>ui_stages</code>. If it rejects dotted tool names such as <code>ui.stages</code>, check that the running EXE includes the tool-name fix. The original v3.4.0 build still advertises dotted names.',
        id:'Setelah memperbarui Desktop, buka proyek dan pilih lagi <b>Profil → Local MCP server → Enable</b>. Mulai ulang klien MCP. Minta daftar tahap dengan <code>ui_stages</code>. Jika klien menolak nama seperti <code>ui.stages</code>, periksa versi EXE yang berjalan. Versi awal v3.4.0 masih memakai titik pada nama alat.'},
@@ -696,11 +699,11 @@ var DOCS = [
 
       {t:'h', en:'Option C: Desktop Edition (Windows / macOS)', id:'Opsi C: Desktop Edition (Windows / macOS)'},
       {t:'p',
-        en:'One desktop app for Core, Assay and Resource: download Orebit-GeoSuite.exe (Windows) or Orebit-GeoSuite-macos.dmg (Mac) and check the SHA-256 digest under GitHub Release assets. Local calculations work offline; no licence key or e-mail required. On macOS, drag to Applications; the unsigned, unnotarised app needs right-click → Open on first launch. Node and Python are not required. Optional external services need internet. Use it where a browser is locked down or the connection is unreliable. Download from the <a href="https://github.com/ghoziankarami/geosuite/releases">releases page</a>.',
-        id:'Satu aplikasi desktop untuk Core, Assay dan Resource: unduh Orebit-GeoSuite.exe (Windows) atau Orebit-GeoSuite-macos.dmg (Mac), lalu cocokkan SHA-256 di bagian Assets pada GitHub Releases. Perhitungan lokal bekerja offline; tanpa license key atau email. Di macOS, seret ke Applications; aplikasi belum ditandatangani/notarised sehingga perlu klik kanan → Open saat pertama dibuka. Node dan Python tidak diperlukan. Layanan luar yang opsional memerlukan internet. Pakai bila peramban dibatasi atau koneksinya tidak andal. Unduh dari <a href="https://github.com/ghoziankarami/geosuite/releases">halaman rilis</a>.'},
+        en:'One desktop app for Core, Assay and Resource: download Orebit-GeoSuite.exe (Windows) or Orebit-GeoSuite-macos.dmg (Mac) and check the SHA-256 digest under GitHub Release assets. Local calculations work offline; no licence key or e-mail required. On macOS, drag to Applications. Stop if macOS reports damage or cannot verify the developer. Check for a newer verified release. Node and Python are not required. Optional external services need internet. Use it where a browser is locked down or the connection is unreliable. Download from the <a href="https://github.com/ghoziankarami/geosuite/releases">releases page</a>.',
+        id:'Satu aplikasi desktop untuk Core, Assay dan Resource: unduh Orebit-GeoSuite.exe (Windows) atau Orebit-GeoSuite-macos.dmg (Mac), lalu cocokkan SHA-256 di bagian Assets pada GitHub Releases. Perhitungan lokal bekerja offline; tanpa license key atau email. Di macOS, seret ke Applications. Jika macOS melaporkan kerusakan atau tidak dapat memverifikasi pengembang, hentikan instalasi dan periksa rilis terverifikasi terbaru. Node dan Python tidak diperlukan. Layanan luar yang opsional memerlukan internet. Pakai bila peramban dibatasi atau koneksinya tidak andal. Unduh dari <a href="https://github.com/ghoziankarami/geosuite/releases">halaman rilis</a>.'},
       {t:'p',
-       en:'On Windows, choose <b>Orebit-GeoSuite-Setup.exe</b> when available for a Start menu shortcut, or run the portable <b>Orebit-GeoSuite.exe</b> directly. Use <b>Save project</b> to export a .orebit file. The new Windows dialog starts in <b>Documents → Orebit → GeoSuite</b> for projects and PDFs. If you pick a different folder, look there. Automatic recovery stays on this computer.',
-       id:'Di Windows, pilih <b>Orebit-GeoSuite-Setup.exe</b> jika tersedia untuk membuat pintasan di menu Start, atau jalankan <b>Orebit-GeoSuite.exe</b> langsung tanpa instalasi. Gunakan <b>Simpan proyek</b> untuk membuat berkas .orebit. Dialog Windows yang baru membuka <b>Dokumen → Orebit → GeoSuite</b> untuk proyek dan PDF. Jika Anda memilih folder lain, berkas tersimpan di sana. Salinan pemulihan otomatis tetap di komputer ini.'},
+       en:'On Windows, choose <a href="https://github.com/ghoziankarami/geosuite/releases/latest/download/Orebit-GeoSuite-Setup.exe">Orebit-GeoSuite-Setup.exe</a> for a Start menu shortcut, or run the portable <b>Orebit-GeoSuite.exe</b> directly. Use <b>Save project</b> to export a .orebit file. The new Windows dialog starts in <b>Documents → Orebit → GeoSuite</b> for projects and PDFs. If you pick a different folder, look there. Automatic recovery stays on this computer.',
+       id:'Di Windows, pilih <a href="https://github.com/ghoziankarami/geosuite/releases/latest/download/Orebit-GeoSuite-Setup.exe">Orebit-GeoSuite-Setup.exe</a> untuk membuat pintasan di menu Start, atau jalankan <b>Orebit-GeoSuite.exe</b> langsung tanpa instalasi. Gunakan <b>Simpan proyek</b> untuk membuat berkas .orebit. Dialog Windows yang baru membuka <b>Dokumen → Orebit → GeoSuite</b> untuk proyek dan PDF. Jika Anda memilih folder lain, berkas tersimpan di sana. Salinan pemulihan otomatis tetap di komputer ini.'},
       {t:'note', k:'info',
         en:'Windows SmartScreen may warn on first launch of a new download. Choose “More info” → “Run anyway”; but only for a file downloaded from the official releases page above. If you prefer no warning at all, Option B installs the same modules through the browser.',
         id:'Windows SmartScreen mungkin memberi peringatan saat unduhan baru pertama kali dijalankan. Pilih “More info” → “Run anyway”; tetapi hanya untuk file dari halaman rilis resmi di atas. Bila tidak ingin ada peringatan sama sekali, Opsi B memasang modul yang sama lewat peramban.'},

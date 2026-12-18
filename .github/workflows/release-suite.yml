@@ -85,6 +85,43 @@ jobs:
           fi
           python -m pip check
 
+      - name: Set up Developer ID signing and notarization
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERTIFICATE:?Set the base64 Developer ID Application .p12 secret}"
+          : "${MACOS_CERTIFICATE_PASSWORD:?Set the Developer ID .p12 password secret}"
+          : "${APPLE_ID:?Set the Apple account secret}"
+          : "${APPLE_TEAM_ID:?Set the Apple team ID secret}"
+          : "${APPLE_APP_PASSWORD:?Set the app-specific password secret}"
+          keychain="$RUNNER_TEMP/orebit-signing.keychain-db"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          certificate="$(mktemp "$RUNNER_TEMP/orebit-signing.XXXXXX")"
+          trap 'rm -f "$certificate"' EXIT
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$certificate"
+          security import "$certificate" -f pkcs12 -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ && !found {print $2; found=1}')"
+          : "${identity:?No valid Developer ID Application identity}"
+          xcrun notarytool store-credentials orebit-release --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          {
+            echo "MACOS_SIGN_IDENTITY=$identity"
+            echo "MACOS_NOTARY_PROFILE=orebit-release"
+            echo "MACOS_NOTARY_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
       - name: Build the single artifact
         shell: bash
         run: |
@@ -107,7 +144,14 @@ jobs:
           hdiutil create -quiet -volname "Orebit GeoSuite" -srcfolder dmg-root \
             -ov -format UDZO Orebit-GeoSuite-macos.dmg
           rm -rf dmg-root
-          ls -l Orebit-GeoSuite-macos.dmg
+          dmg=Orebit-GeoSuite-macos.dmg
+          codesign --sign "$MACOS_SIGN_IDENTITY" --timestamp "$dmg"
+          xcrun notarytool submit "$dmg" --wait --keychain-profile "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_NOTARY_KEYCHAIN"
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature "$dmg"
+          spctl --assess --type execute Orebit-GeoSuite.app
+          ls -l "$dmg"
 
       - name: Windows version resource matches the tag (authoritative)
         if: runner.os == 'Windows'

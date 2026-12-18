@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Resource — GeoSuite v3.4.1
+Orebit Resource — GeoSuite v3.5.0
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
-Build: resource-v3.4.1-source
+Build: resource-v3.5.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="resource-v3.4.1-source";</script>
+<script>window.OREBIT_BUILD_ID="resource-v3.5.0-source";</script>
 
 
 
@@ -32,7 +32,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.4.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.5.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Resource">
 <meta name="product-stage" content="Resource">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -11368,7 +11368,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  </table>
  </div>
 
- <!-- SPRINT 5: Grade range per class -->
  <div class="card" style="margin-top:14px;">
  <h3>${t('res.renderKCMIReport.gradeRangePerPreliminaryConfidence')}</h3>
  <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('res.renderKCMIReport.perClassGradeDistributionMin')}</p>
@@ -11388,7 +11387,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  </table>
  </div>
 
- <!-- SPRINT 5: Cut-off sensitivity -->
  ${cutoffResults.length > 0 ? `<div class="card" style="margin-top:14px;">
  <h3>${t('res.cutoffSensitivity.title').replace('{elem}', escapeHtml(elLab))}</h3>
  <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('res.renderKCMIReport.tonnageVsCutOffGrade')}</p>
@@ -11404,7 +11402,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;">${t('res.renderKCMIReport.5EvenlySpacedStepsFrom')}</p>
  </div>` : ''}
 
- <!-- SPRINT 5: Bulk density detail -->
  <div class="card" style="margin-top:14px;">
  <h3>${t('res.renderKCMIReport.bulkDensity2')}</h3>
  <table class="thin">
@@ -11418,7 +11415,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  <p style="font-size:11px;color:var(--fg-mute);margin-top:6px;">${t('res.renderKCMIReport.perKcmi363')}</p>
  </div>
 
- <!-- SPRINT 5: Variogram summary (auto-filled) -->
  <div class="card" style="margin-top:14px;">
  <h3>${t('res.renderKCMIReport.variogramSummary')}</h3>
  <table class="thin">
@@ -11435,7 +11431,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  </table>
  </div>
 
- <!-- SPRINT 5: Pipeline completeness checklist -->
  <div class="card" style="margin-top:14px;">
  <h3>${t('res.renderKCMIReport.kcmiSection1SamplingData')}</h3>
  <p style="font-size:12px;color:var(--fg-mute);margin-bottom:8px;">${t('res.handoffChecklist.autoPopulated').replace('{auto}', autoCount).replace('{total}', pipelineChecks.length)}</p>
@@ -11476,7 +11471,6 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  ${t('res.renderKCMIReport.3dTraceStrStringFile')}
  </p>
  </div>
- <!-- NEXT STEPS — Free-tool handoff guide (honest scope) -->
  <div class="next-steps-panel">
  <h3> For Advanced Analysis — Free Tools Handoff</h3>
  <p class="ns-intro">
@@ -11686,7 +11680,7 @@ function resourceReportSummary(cutoff, useClass) {
    metalTonnes:summary.meanGrade==null?null:containedMetalTonnes(summary.mt,summary.meanGrade,setupState.element,summary.volMm3)};
 }
 
-async function exportPDF() {
+async function exportPDF(options) {
  validateResourceCalculationContext();
  if (typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return;
 if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return; }
@@ -12306,6 +12300,7 @@ if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
    OrebitScreeningReport.recordAudit('Resource',auditRows);
  }
  const _pdfName = `Resource-Estimation-Report-${escapeHtml(today)}.pdf`;
+    if (options?.share) return { name: _pdfName, mime: 'application/pdf', data: pdf.output('datauristring').split(',', 2)[1] };
     const _pdfSaved = await OrebitScreeningReport.save(pdf,'Resource',_pdfName);
     if (_pdfSaved !== false) maybeShowSupportMoment();
  } catch (err) {

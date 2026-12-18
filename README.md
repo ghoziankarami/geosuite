@@ -25,7 +25,18 @@ variogram dan estimasi (Resource). Di v3.4.0 semuanya terbuka dari satu jendela
 `GeoSuite.html`: Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate
 satu klik, dan 3D Studio lima lapis. Gratis, tanpa akun, bisa offline.
 
-**Optional AI Chat & Local MCP:** Connect 1-click free OpenRouter or local Ollama inside any module, or connect Claude, Cursor, or Codex to GeoSuite Desktop over local loopback MCP. Approvals, top-cuts, and exports always wait for your click. Setup guide: [orebit.id/mcp.html](https://orebit.id/mcp.html).
+**Optional AI Chat & Local MCP:** Connect 1-click free OpenRouter or local Ollama inside any module, or connect Claude, Cursor, or Codex to GeoSuite Desktop over local loopback MCP. Open a completed Resource estimate, enable Local MCP and ask “Use estimate_result to summarize block count and grade.” Check tools/list for plot_capture (PNG) and report_sharePdf (Resource PDF with confirmation). Client previews vary. [Try Lamonto](https://orebit.id/mcp.html#lamonto). Setup guide: [orebit.id/mcp.html](https://orebit.id/mcp.html).
+
+### Compare the same chart across Orebit clients
+
+Select a server listing `plot_custom`. Use this example with the three largest Lamonto candidate counts from GeoAtlas.
+
+```json
+{"title":"Lamonto","type":"bar","x":["siliciclastic","carbonate","unconsolidated"],"y":[15,3,3]}
+```
+
+The result is PNG image content. Use equal-length arrays of up to 500 values. Other chart types are `line` and `scatter`. Optional fields are `xLabel`, `yLabel`, `y2` and `y2Label`. The optional second series must have the same length as `x`.
+
 
 ![GeoSuite Core dashboard with the synthetic nickel sample](docs/assets/core-dashboard-hosted-20261029.jpg)
 
@@ -35,11 +46,11 @@ satu klik, dan 3D Studio lima lapis. Gratis, tanpa akun, bisa offline.
 | --- | --- |
 | **Any browser** | Open [geosuite.orebit.id/GeoSuite.html](https://geosuite.orebit.id/GeoSuite.html). Nothing to install. The standalone `Core.html`, `Assay.html` and `Resource.html` pages stay available. |
 | **Windows 10/11** | Choose `Orebit-GeoSuite-Setup.exe` (install) or `Orebit-GeoSuite.exe` (portable) from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest); the unified window and all three modules share it. See [Windows executables](docs/INSTALLATION.md#windows-executables). |
-| **macOS desktop** | Download `Orebit-GeoSuite-macos.dmg` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest), drag to Applications, then right-click → Open on first launch. See [macOS](docs/INSTALLATION.md#macos-desktop). |
+| **macOS desktop** | Download `Orebit-GeoSuite-macos.dmg` from the [latest release](https://github.com/ghoziankarami/geosuite/releases/latest), then drag GeoSuite to Applications. See [macOS](docs/INSTALLATION.md#macos-desktop). |
 | **Installed web app — macOS, Linux, ChromeOS** | Open GeoSuite in Chrome/Edge and choose **Install app**; in Safari use **File → Add to Dock**. Runs offline after the shell and its modules are opened once. |
 | **From source** | Node.js 18+ and Python 3.9+, then [run from source](#run-from-source). |
 
-Desktop builds are unsigned; the macOS app is not notarised. Compare each file with its SHA-256 digest under **Assets** on the same GitHub release. See [installation instructions](docs/INSTALLATION.md).
+Stop if macOS reports damage or cannot verify the developer. Check for a newer verified release. Compare each file with its SHA-256 digest under **Assets** on the same GitHub release. See [installation instructions](docs/INSTALLATION.md).
 
 [GeoSuite manual](https://geosuite.orebit.id/docs/) · [Quick Estimate tutorial](https://geosuite.orebit.id/tutorials/en/00-quickstart.html) · [Panduan Bahasa Indonesia](https://geosuite.orebit.id/tutorials/id/00-quickstart.html) · [Practice datasets](https://github.com/ghoziankarami/orebit-datasets) · [FAQ](https://orebit.id/docs.html#faq) · [Orebit Explain](https://orebit.id/explain/) · [Wiki](https://blog.orebit.id/)
 **Code → Download ZIP** is the source code, not the executables.

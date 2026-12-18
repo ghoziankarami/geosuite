@@ -110,7 +110,7 @@
     Object.assign(loft,{selection:null,error:null,tool:'navigate'});
     Object.assign(contact,{result:null,error:null});Object.assign(solid,{result:null,error:null,accepted:null});clearReview();
   }
-  let workspaceSource = -1, cachedScene = null, renderJob=0, webgl=null, fallback3d=false;
+  let workspaceSource = -1, cachedScene = null, renderJob=0, webgl=null, fallback3d=false, plot3dBusy=false, plot3dQueued=false;
   let cachedPlanGroups=null;
   const drawnPaths=new WeakMap();
   const $ = id => document.getElementById(id);
@@ -504,6 +504,21 @@
     }catch{webgl=false;}
     return webgl;
   }
+  // Plotly's gl3d selects line traces with an empty dataCoordinate; with snapToData the scene
+  // then copies it into the spikes position and the next animation frame throws in uniform3fv.
+  // Drop only selections that cannot supply a 3D coordinate; valid marker/mesh hover stays.
+  function guard3dSelection(plot) {
+    const gp = plot && plot._fullLayout && plot._fullLayout.scene && plot._fullLayout.scene._scene && plot._fullLayout.scene._scene.glplot;
+    if (!gp || gp.__orebitSelectionGuard) return;
+    gp.__orebitSelectionGuard = true;
+    const original = gp.onselect;
+    gp.onselect = selection => {
+      if (selection && selection.object && !(selection.dataCoordinate && selection.dataCoordinate.length >= 3)) {
+        selection.object = null;
+      }
+      if (typeof original === 'function') original(selection);
+    };
+  }
   function render() {
     if (!$('domainViewerStatus')) return;
     redrawSection = null;
@@ -511,6 +526,7 @@
     if(selectedLayer&&(selectedLayer.source!==sourceRevision||selectedLayer.revision!==OrebitCoreDomain.interpretationRevision())){layerJob++;selectedLayer=null;}
     if(view.mode==='3d'&&!supports3D()){view.mode='section';fallback3d=true;layerJob++;selectedLayer=null;}
     else if(view.mode==='3d')fallback3d=false;
+    if(view.mode==='3d'&&plot3dBusy){plot3dQueued=true;return;}
     const fallback=$('domain3dFallback');if(fallback){fallback.hidden=!fallback3d;fallback.textContent=t('dom.noWebgl');}
     syncControls();
     domainTree();
@@ -575,11 +591,18 @@
         }
       }
       const m = Math.max(dx, dy);
-      Promise.resolve(Plotly.react(plot, traces, {...plotTheme(), height:Math.min(560,Math.max(320,plot.clientWidth)), margin:{l:plot.clientWidth<420?24:0,r:plot.clientWidth<420?24:0,t:0,b:plot.clientWidth<420?24:0},
+      const plotPromise = Promise.resolve(Plotly.react(plot, traces, {...plotTheme(), height:Math.min(560,Math.max(320,plot.clientWidth)), margin:{l:plot.clientWidth<420?24:0,r:plot.clientWidth<420?24:0,t:0,b:plot.clientWidth<420?24:0},
         scene:{uirevision:'domain-'+sourceRevision,...(plot.clientWidth<420?{camera:{eye:{x:1.8,y:1.8,z:1.4}}}:{}),aspectmode:'manual', aspectratio:{x:dx / m, y:dy / m, z:dz / m * view.ve},
-          xaxis:{title:'E − ' + fmt(origin[0])}, yaxis:{title:'N − ' + fmt(origin[1])}, zaxis:{title:tt('dom.axis.rl', {ve:view.ve})}}}, {displaylogo:false, responsive:true})).catch(()=>{
+          xaxis:{title:'E − ' + fmt(origin[0])}, yaxis:{title:'N − ' + fmt(origin[1])}, zaxis:{title:tt('dom.axis.rl', {ve:view.ve})}}}, {displaylogo:false, responsive:true}));
+      plot3dBusy=true;
+      guard3dSelection(plot);
+      plotPromise.then(()=>guard3dSelection(plot)).catch(()=>{
+        plot3dQueued=false;
         if(thisRender!==renderJob||sourceRevision!==OrebitCoreDomain.sourceRevision()||view.mode!=='3d'||$('domainViewer3d')!==plot)return;
         fallback3d=true;view.mode='section';layerJob++;selectedLayer=null;render();
+      }).finally(()=>{
+        plot3dBusy=false;
+        if(plot3dQueued){plot3dQueued=false;render();}
       });
     } else {
       plot.hidden = true; canvas.hidden = false;

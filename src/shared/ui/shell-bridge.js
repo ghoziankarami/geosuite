@@ -420,6 +420,7 @@
 
   function boot() {
     setup();
+    window.offerPractice?.(emitState);
     post('engine:ready', { engine: engineName(), activeTab: activeTab() });
     emitState();
   }

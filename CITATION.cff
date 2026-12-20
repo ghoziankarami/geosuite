@@ -8,7 +8,7 @@ authors:
     affiliation: Orebit
 version: "3.5.0"
 date-released: "2026-12-18"
-license: GPL-3.0-only
+license: AGPL-3.0-only
 repository-code: "https://github.com/ghoziankarami/geosuite"
 url: "https://geosuite.orebit.id"
 keywords:

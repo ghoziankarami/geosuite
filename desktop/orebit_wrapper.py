@@ -424,7 +424,7 @@ import json, os, sys, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONN = os.environ.get("GS_MCP_JSON") or os.path.join(HERE, "geosuite-mcp.json")
 OFF = ("GeoSuite Desktop is not reachable. Ask the user to open GeoSuite Desktop, open a project, "
-       "then profile menu > Local MCP server > Enable. Then retry.")
+       "then AI > Local MCP Server > Enable. Then retry.")
 
 
 def forward(msg):

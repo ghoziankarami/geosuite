@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Orebit (Ghozian Islam Karami). SPDX-License-Identifier: AGPL-3.0-only
 // Orebit GeoSuite service worker — makes the web build an installable,
 // fully offline app (macOS: Safari "Add to Dock" or Chrome/Edge "Install";
 // also Linux, ChromeOS, Windows). Source of truth: src/pwa/ (copied to dist/ by

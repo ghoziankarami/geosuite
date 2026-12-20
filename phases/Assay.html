@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
 Orebit Assay — GeoSuite v3.5.0
-Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
+Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
 Build: assay-v3.5.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
@@ -9119,7 +9119,7 @@ function renderAssayDashboard() {
         + window.__t('asy.dash.pendingTitle') + '</div>'
         + '<ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7;">'
         + items.map(it => '<li>' + window.__t(it.key)
-            + ' <a href="#" onclick="showTab(' + it.tab + ');return false;">→</a></li>').join('')
+            + ' <a href="#" onclick="showTab(' + it.tab + ');return false;" aria-label="' + window.__t(it.key).replace(/"/g, '&quot;') + '" style="display:inline-flex;align-items:center;justify-content:center;min-width:36px;padding:0 8px;">→</a></li>').join('')
         + '</ul>'
       : '<div style="font-size:12px;color:var(--fg-mute);">' + window.__t('asy.dash.pendingNone') + '</div>';
   }

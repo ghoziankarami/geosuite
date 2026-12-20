@@ -280,6 +280,10 @@ with tempfile.TemporaryDirectory() as temp:
             r.wait_for_function('() => !estimState._running')
             check(r.evaluate('estimState.results===window._acceptedBeforeCancel && estimState.done'), 'Cancelled estimation discards its partial arrays and preserves the last completed result')
             check(r.evaluate('window.__resourceResultSnapshot===window._snapshotBeforeCancel && resourceAcceptedSnapshot()===window._snapshotBeforeCancel'), 'Cancelled same-signature rerun leaves the accepted snapshot current')
+            r.evaluate('() => { blockState.size = blockState.size.slice(); blockState.origin = blockState.origin.slice(); }')
+            check(r.evaluate('resourceAcceptedSnapshot()===window._snapshotBeforeCancel'), 'Cloned identical grid size/origin arrays keep the accepted snapshot valid for 3D Studio and reports')
+            r.evaluate('() => { const prev = blockState.size; blockState.size = [prev[0]+1, prev[1], prev[2]]; }')
+            check(r.evaluate('resourceAcceptedSnapshot()===null'), 'Changed grid size values still invalidate the accepted snapshot')
             check(not r.evaluate('window._renderFailures||[]'),'compatibility scenarios contain no swallowed rendering errors')
             r.close()
 

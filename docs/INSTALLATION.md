@@ -10,7 +10,7 @@
 | macOS desktop | No Node or Python | [DMG and checksums](https://github.com/ghoziankarami/geosuite/releases/latest) |
 | Local source build | Node.js 18+ and Python 3.9+; Windows, macOS or Linux | Commands below |
 
-An executable is one distribution of GeoSuite. The GPL-3.0 source is also
+An executable is one distribution of GeoSuite. The AGPL-3.0 source is also
 available here: you can inspect, modify, build and redistribute it under the
 licence. A local web build does not require the maintainer's private repository,
 an account, a licence key, or a VPS.
@@ -63,10 +63,7 @@ Windows PowerShell uses the same build command, then:
 py -3 -m http.server 8767 --bind 127.0.0.1 -d dist
 ```
 
-Open **http://127.0.0.1:8767/Core.html**. Expect the Core dashboard, module/version
-and sample data. Use Import for your own CSVs, then follow the tutorial chooser
-below. Assay and Resource are at
-`/Assay.html` and `/Resource.html` on that same address. Keep the terminal open;
+Open **http://127.0.0.1:8767/GeoSuite.html** for the unified workspace (Quick Estimate, Project Dashboard, and 3D Studio), or open `/Core.html`, `/Assay.html`, and `/Resource.html` directly on that same address. Keep the terminal open;
 press **Ctrl+C** to stop it. There is no `npm install` step for the web build.
 
 Bahasa Indonesia: jalankan perintah di folder hasil ekstrak, lalu buka alamat

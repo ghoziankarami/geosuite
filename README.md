@@ -2,15 +2,12 @@
 
 [![CI](https://github.com/ghoziankarami/geosuite/actions/workflows/ci.yml/badge.svg)](https://github.com/ghoziankarami/geosuite/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ghoziankarami/geosuite)](https://github.com/ghoziankarami/geosuite/releases/latest)
-[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
+[![AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 Drillhole data to a screening block model, in one browser window, on Windows or on macOS.
 Free and open source. No account, licence key or paid tier. English and Bahasa Indonesia.
 
-**v3.4.0** is the Unified Workspace & 3D Studio release. Open **`GeoSuite.html`** and you get one
-window: a searchable project tree, a **Project Dashboard**, one-click **Quick Estimate**,
-and the **Unified 5-Layer 3D Studio**. Core, Assay and Resource still exist as standalone
-pages, but the unified shell is the main door.
+**v3.5.0** ships the Unified Workspace, **Quick Estimate**, **5-Layer 3D Studio**, practice datasets (epithermal gold, nickel laterite, alluvial tin in `kg/m³`), and local Desktop MCP (PNG charts & confirmed PDF export). Open **`GeoSuite.html`** and you get one window: a searchable project tree, a **Project Dashboard**, one-click **Quick Estimate**, and the **Unified 5-Layer 3D Studio**. Core, Assay and Resource still exist as standalone pages, but the unified shell is the main door.
 
 | Entry | What it does |
 | --- | --- |
@@ -21,9 +18,10 @@ pages, but the unified shell is the main door.
 
 **Bahasa Indonesia:** GeoSuite mengolah data bor sampai model blok screening:
 validasi dan desurvey (Core), solid domain geologi, statistik dan komposit (Assay),
-variogram dan estimasi (Resource). Di v3.4.0 semuanya terbuka dari satu jendela
+variogram dan estimasi (Resource). Di v3.5.0 semuanya terbuka dari satu jendela
 `GeoSuite.html`: Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate
-satu klik, dan 3D Studio lima lapis. Gratis, tanpa akun, bisa offline.
+satu klik, 3D Studio lima lapis, dataset latihan (emas, nikel, timah `kg/m³`),
+serta Desktop MCP lokal. Gratis, tanpa akun, bisa offline.
 
 **Optional AI Chat & Local MCP:** Connect 1-click free OpenRouter or local Ollama inside any module, or connect Claude, Cursor, or Codex to GeoSuite Desktop over local loopback MCP. Open a completed Resource estimate, enable Local MCP and ask “Use estimate_result to summarize block count and grade.” Check tools/list for plot_capture (PNG) and report_sharePdf (Resource PDF with confirmation). Client previews vary. [Try Lamonto](https://orebit.id/mcp.html#lamonto). Setup guide: [orebit.id/mcp.html](https://orebit.id/mcp.html).
 
@@ -38,7 +36,7 @@ Select a server listing `plot_custom`. Use this example with the three largest L
 The result is PNG image content. Use equal-length arrays of up to 500 values. Other chart types are `line` and `scatter`. Optional fields are `xLabel`, `yLabel`, `y2` and `y2Label`. The optional second series must have the same length as `x`.
 
 
-![GeoSuite Core dashboard with the synthetic nickel sample](docs/assets/core-dashboard-hosted-20261029.jpg)
+![Orebit GeoSuite Unified Workspace — Quick Estimate](docs/assets/geosuite-quick-estimate.webp)
 
 ## Install / Pasang
 
@@ -76,6 +74,8 @@ reconciliation, and the **Tin Placer** pack in Import is a one-click alluvial Sn
 [English quickstart](docs/vignettes/en/00-quickstart.md) walk through the practice packs.
 
 ## Unified 5-Layer 3D Studio
+
+![Orebit GeoSuite — Unified 5-Layer 3D Studio](docs/assets/geosuite-3d-studio.webp)
 
 `3D Studio` is the single 3D view in the unified shell. `14 3D Block View` in the Resource
 tree opens the same panel, focused on the block model, so there is never a second viewer.
@@ -194,8 +194,17 @@ sample is an assumption. Quick Estimate uses fixed defaults and is meant for a f
 not for a Resource statement. Optional Google Drive, basemaps and update checks contact
 external services; see the [privacy policy](https://geosuite.orebit.id/privacy/).
 
-## Licence
+## Licence and attribution
 
-[GPL-3.0-only](LICENSE). Sample data and bundled libraries keep their own licences;
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Cite with [CITATION.cff](CITATION.cff).
+Orebit GeoSuite is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`): you may use, study, modify and share it, and if you distribute a
+modified version or let users interact with one over a network, you must offer the
+complete corresponding source under the same licence. Keep the copyright notice,
+`LICENSE` and [NOTICE](NOTICE) in every copy. Releases up to and including `v3.5.0`
+were published under `GPL-3.0-only` and remain available under it.
+
+The names **"Orebit"** and **"GeoSuite"** and the Orebit logo are not licensed for
+forks, hosted rebrands or competing products — see [TRADEMARKS.md](TRADEMARKS.md).
+Sample data and bundled libraries keep their own licences; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Cite with [CITATION.cff](CITATION.cff).
 Contact: <contact@orebit.id>.

@@ -924,7 +924,7 @@
     if(new URLSearchParams(window.location.search).get('workflow')==='domain')window.showTab(14);
     else refresh(typeof currentTab==='number'?currentTab:1);
   }
-  function inspect(module,stage,origin) {origins.set(module+':'+stage,origin);navigate(stage);}
+  function inspect(module,stage,origin) {origins.set(module+':'+stage,origin);showTab(stage);}
   window.OrebitScreeningWorkflow={customize,decorateOptions,dashboard,domainLoop,links,related,sidebar,stageBar,mirror,compact,refresh,inspect,screenHelp,arriveAtTop:(id)=>{const p=document.getElementById(id||('tab'+current));if(p)arriveAtTop(p);},reset:()=>{failedAttempt=null;origins.clear();}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else setTimeout(boot,0);
 })();

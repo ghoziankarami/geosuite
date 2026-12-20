@@ -96,11 +96,10 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -euo pipefail
-          : "${MACOS_CERTIFICATE:?Set the base64 Developer ID Application .p12 secret}"
-          : "${MACOS_CERTIFICATE_PASSWORD:?Set the Developer ID .p12 password secret}"
-          : "${APPLE_ID:?Set the Apple account secret}"
-          : "${APPLE_TEAM_ID:?Set the Apple team ID secret}"
-          : "${APPLE_APP_PASSWORD:?Set the app-specific password secret}"
+          if [ -z "$MACOS_CERTIFICATE" ] || [ -z "$MACOS_CERTIFICATE_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "NOTICE: Apple Developer ID secrets not configured; building unsigned macOS DMG."
+            exit 0
+          fi
           keychain="$RUNNER_TEMP/orebit-signing.keychain-db"
           password="$(openssl rand -hex 32)"
           security create-keychain -p "$password" "$keychain"
@@ -145,12 +144,17 @@ jobs:
             -ov -format UDZO Orebit-GeoSuite-macos.dmg
           rm -rf dmg-root
           dmg=Orebit-GeoSuite-macos.dmg
-          codesign --sign "$MACOS_SIGN_IDENTITY" --timestamp "$dmg"
-          xcrun notarytool submit "$dmg" --wait --keychain-profile "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_NOTARY_KEYCHAIN"
-          xcrun stapler staple "$dmg"
-          xcrun stapler validate "$dmg"
-          spctl --assess --type open --context context:primary-signature "$dmg"
-          spctl --assess --type execute Orebit-GeoSuite.app
+          hdiutil verify "$dmg"
+          if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+            codesign --sign "$MACOS_SIGN_IDENTITY" --timestamp "$dmg"
+            xcrun notarytool submit "$dmg" --wait --keychain-profile "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_NOTARY_KEYCHAIN"
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature "$dmg"
+            spctl --assess --type execute Orebit-GeoSuite.app
+          else
+            echo "Unsigned DMG packaged (Gatekeeper: right-click -> Open on first launch)."
+          fi
           ls -l "$dmg"
 
       - name: Windows version resource matches the tag (authoritative)

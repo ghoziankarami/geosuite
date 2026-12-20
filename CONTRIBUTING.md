@@ -55,7 +55,7 @@ a particular editor, assistant or a maintainer infrastructure account.
 6. Never ship a price, trial or paywall — GeoSuite is free by design.
 7. Describe *why* in the commit message (`fix(assay): …`, `feat(resource): …`).
 
-By contributing you agree that your contribution is licensed under GPL-3.0.
+By contributing you agree that your contribution is licensed under AGPL-3.0-only.
 
 ## Code of conduct
 

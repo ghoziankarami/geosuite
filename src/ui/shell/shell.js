@@ -703,11 +703,11 @@
       mk("div", "ov-actions", null, heroActs)
     ]));
 
-    var kpis;
+    var kpis, volume = h && h.quantityUnit === "Mm³";
     if (h) {
       var mt = fmtMetal(h.metalTonnes), cvOk = est.cv && est.cv.ok;
       kpis = [
-        { hero: true, l: h.quantityUnit === "Mm3" ? tx("Volume Terestimasi", "Estimated Volume") : tx("Tonase Terestimasi", "Estimated Tonnage"), v: fmtNum(h.quantity, 2), u: h.quantityUnit || "Mt", s: h.estimatedBlocks.toLocaleString() + "/" + h.blocks.toLocaleString() + tx(" blok (", " blocks (") + fmtNum(h.coveragePct, 1) + "%)" },
+        { hero: true, l: volume ? tx("Volume Terestimasi", "Estimated Volume") : tx("Tonase Terestimasi", "Estimated Tonnage"), v: fmtNum(h.quantity, 2), u: h.quantityUnit || "Mt", s: h.estimatedBlocks.toLocaleString() + "/" + h.blocks.toLocaleString() + tx(" blok (", " blocks (") + fmtNum(h.coveragePct, 1) + "%)" },
         { hero: true, l: tx("Kadar Rata-Rata (OK)", "Mean OK Grade") + " · " + (h.elementLabel || h.element), v: fmtNum(h.grade, 2), u: h.unit || "", s: tx("Semua blok terestimasi (cutoff 0)", "All estimated blocks (zero cutoff)") },
         { l: tx("Logam Terkandung", "Contained Metal"), v: mt.val, u: mt.unit, s: h.densitySource === "sample" ? tx("Densitas: sampel bor", "Density: sample-assigned") : tx("Densitas: ", "Uniform density: ") + fmtNum(est.snap && est.snap.uniformDensity, 2) + " t/m³" },
         { l: tx("Validasi Silang (LOO)", "Cross-Validation (LOO)"), v: cvOk ? "R² " + fmtNum(cvOk.r2, 2) : "—", u: cvOk ? "OK" : "", s: cvOk ? "RMSE " + fmtNum(cvOk.rmse, 2) + " · IDW " + fmtNum(est.cv.idw && est.cv.idw.r2, 2) + " · NN " + fmtNum(est.cv.nn && est.cv.nn.r2, 2) + " (n=" + cvOk.n + ")" : t("ovOpenReport") }
@@ -728,12 +728,12 @@
 
     if (h) {
       var gtKids = [
-        mk("div", "ov-card-top", null, [mk("span", "ov-card-title", tx("Kurva Kadar–Tonase & Sensitivitas Cutoff", "Grade–Tonnage Curve & Cutoff Sensitivity")), navBtn(tx("Plot Interaktif →", "Interactive Plot →"), "res.more.gt")]),
+        mk("div", "ov-card-top", null, [mk("span", "ov-card-title", volume ? tx("Kurva Kadar–Volume & Sensitivitas Cutoff", "Grade–Volume Curve & Cutoff Sensitivity") : tx("Kurva Kadar–Tonase & Sensitivitas Cutoff", "Grade–Tonnage Curve & Cutoff Sensitivity")), navBtn(tx("Plot Interaktif →", "Interactive Plot →"), "res.more.gt")]),
         est.curve && est.chart ? est.chart(est.curve, h.unit, fmtNum, mk) : null
       ];
       if (est.cutRows && est.cutRows.length) {
         gtKids.push(mkTable(
-          ["Cutoff" + (h.unit ? " (" + h.unit + ")" : ""), (h.quantityUnit === "Mm3" ? "Volume" : tx("Tonase", "Tonnage")) + " (" + (h.quantityUnit || "Mt") + ")", tx("Kadar", "Grade") + (h.unit ? " (" + h.unit + ")" : ""), tx("Blok", "Blocks")],
+          ["Cutoff" + (h.unit ? " (" + h.unit + ")" : ""), (volume ? "Volume" : tx("Tonase", "Tonnage")) + " (" + (h.quantityUnit || "Mt") + ")", tx("Kadar", "Grade") + (h.unit ? " (" + h.unit + ")" : ""), tx("Blok", "Blocks")],
           est.cutRows.map(function (r) { return ["≥ " + fmtNum(r.cutoff, 2), fmtNum(r.tons, 2), r.meanG != null ? fmtNum(r.meanG, 2) : "—", r.blocks != null ? r.blocks.toLocaleString() : "—"]; }),
           1
         ));
@@ -973,9 +973,10 @@
   }
 
   function renderChrome() {
-    var tr = I18N[state.lang], setTxt = function (id, v) { if ($(id)) $(id).textContent = v; };
+    var tr = I18N[state.lang], tf = $("treeFilter"), setTxt = function (id, v) { if ($(id)) $(id).textContent = v; };
     document.documentElement.lang = state.lang;
-    $("treeFilter").placeholder = tr.filterPlaceholder;
+    tf.placeholder = tr.filterPlaceholder;
+    tf.setAttribute("aria-label", tr.filterPlaceholder);
     setTxt("overviewBtnLabel", tr.overviewBtn);
     setTxt("navStudio3dLabel", tr.studioBtn);
     setTxt("footLegend", tr.footLegend);
@@ -983,8 +984,8 @@
     $("btnLangEn").setAttribute("aria-pressed", String(state.lang === "en"));
     $("btnLangId").setAttribute("aria-pressed", String(state.lang === "id"));
     syncProfileHeader();
-    if ($("helpPopover") && $("helpPopover").classList.contains("visible")) renderHelpMenu();
-    if ($("profilePopover") && $("profilePopover").classList.contains("visible")) renderProfileMenu(false);
+    if ($("helpPopover").classList.contains("visible")) renderHelpMenu();
+    if ($("profilePopover").classList.contains("visible")) renderProfileMenu(false);
     renderDatasetChip();
     renderStageState(NODES[state.activeNode].engine);
     if (state.overviewOpen) renderOverview();
@@ -1390,7 +1391,7 @@
     activateFrame("core");
     postTo("core", "shell:navigate", { tab: NODES[state.activeNode].tab });
     document.dispatchEvent(new CustomEvent("orebit-shell-ready"));
-    showMobileStart();
+    if (!new URLSearchParams(location.search).has("dataset")) showMobileStart();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

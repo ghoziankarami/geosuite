@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
 Orebit Resource — GeoSuite v3.5.0
-Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
+Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
 Build: resource-v3.5.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
@@ -2289,8 +2289,9 @@ let resourceResultRevision=0;
 function resourceAcceptedSnapshot(){
  const snapshot=window.__resourceResultSnapshot;
  if(!snapshot)return null;
+ const eq=(a,b)=>a===b||(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]));
  if(!estimState.done||estimState.results!==snapshot.results||blockState.blocks!==snapshot.blocks||
-   blockState.size!==snapshot.gridSize||blockState.origin!==snapshot.gridOrigin||blockState.blockDensities!==snapshot.blockDensityVector||blockState.density!==snapshot.uniformDensity||
+   !eq(blockState.size,snapshot.gridSize)||!eq(blockState.origin,snapshot.gridOrigin)||blockState.blockDensities!==snapshot.blockDensityVector||blockState.density!==snapshot.uniformDensity||
    resourceCalculationSignature()!==snapshot.calculationSignature||window.__resourceBlockSupport!==snapshot.supportOwner){
   resourceMarkAcceptedResultStale(snapshot);
   window.__resourceResultSnapshot=null;window._resourceReportSnapshot=null;window.__resourceReportSelectionSnapshot=null;return null;
@@ -7842,7 +7843,7 @@ async function runEstimation() {
   calculationSignature:estimationSignature,results:estimState.results,blocks:blockState.blocks,supportOwner:estimationSupport,
   support:estimationSupport?.snapshot||null,model:JSON.parse(JSON.stringify(model)),search:JSON.parse(JSON.stringify(searchState)),
   element:setupState.element,domain:setupState.domain,gradeUnit:gradeUnitFor(setupState.element),densitySource:blockState.densitySource||null,
-  gridSize:blockState.size,gridOrigin:blockState.origin,blockDensityVector:blockState.blockDensities,uniformDensity:blockState.density});
+  gridSize:blockState.size?.slice()||null,gridOrigin:blockState.origin?.slice()||null,blockDensityVector:blockState.blockDensities,uniformDensity:blockState.density});
  if(typeof resourceControlDrafts!=='undefined')resourceControlDrafts.delete(10);
  if(typeof resourceCaptureAcceptedBaseline==='function')window.__resourceAcceptedBaseline=resourceCaptureAcceptedBaseline();
  window._resourceReportSnapshot=null;
@@ -8852,10 +8853,12 @@ function inspectResourceSummaryStage(stage, focusId=null, settingKey=null) {
  if(window.OrebitScreeningWorkflow?.inspect)window.OrebitScreeningWorkflow.inspect('resource',stage,1);
  else showTab(stage);
  if(focusId){
-  setTimeout(()=>{
+  // Focus after the stage arrival, before the user edits a different field.
+  requestAnimationFrame(()=>{
    const target=document.getElementById(focusId);
-   if(target&&document.getElementById('tab'+stage)?.classList.contains('active'))target.focus();
-  },60);
+   const panel=document.getElementById('tab'+stage);
+   if(target&&panel?.classList.contains('active')&&!panel.contains(document.activeElement?.closest('input,select,textarea,button')))target.focus();
+  });
  }
 }
 const _RES_STATUS_KEY={

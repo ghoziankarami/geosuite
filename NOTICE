@@ -1,0 +1,19 @@
+Orebit GeoSuite
+Copyright (c) 2026 Orebit (Ghozian Islam Karami)
+https://github.com/ghoziankarami/geosuite
+
+Orebit GeoSuite is licensed under the GNU Affero General Public License v3.0
+only (AGPL-3.0-only; see LICENSE). If you distribute GeoSuite or a modified
+version, or let users interact with a modified version over a network, you must
+offer the complete corresponding source under the same licence and keep the
+copyright notice above, the LICENSE text and this NOTICE.
+
+Releases up to and including v3.5.0 were published under the GNU General Public
+License v3.0 only (GPL-3.0-only) and remain available under it. Source published
+after the relicensing commit (2026-12-20) is AGPL-3.0-only.
+
+The names "Orebit" and "GeoSuite", and the Orebit logo, are not licensed for
+use as the name of a modified or competing product. See TRADEMARKS.md.
+
+Third-party libraries and bundled sample data keep their own licences; see
+THIRD_PARTY_NOTICES.md.

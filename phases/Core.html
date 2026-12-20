@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
 Orebit Core — GeoSuite v3.5.0
-Copyright (c) 2026 Orebit (Ghozian Islam Karami). GPL-3.0-only.
+Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
 Build: core-v3.5.0-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
@@ -1479,35 +1479,107 @@ function resetToSample(options = {}) {
   if (options.notify !== false) toast((t('core.resetToSample.resetThalangaVmsSample')) + STATE.collar.length + (t('core.resetToSample.holes')) + bdlMsg);
 }
 
+const practiceData = {
+  '01-emas-epitermal':['pongkor','Emas · Au g/t',103,828,11526,994,'AU_GPT'],
+  '02-nikel-laterit':['pomalaa','Nikel · Ni %',350,700,8278,1366,'NI_PCT'],
+  '03-timah-placer':['toboali','Timah aluvial · Sn kg/m³',500,1000,5990,1853,'SN_KGM3'],
+  'known-answer':['','Benchmark',25,50,25,25,'AU_GPT']
+};
+// SHA-256 of collar, survey, assay, litho in that order, separated by NUL.
+const practiceDigests = {
+  "01-emas-epitermal": "03474f5335d57a16cff23b2b52236db2100c8946f9dbca5d828aebb0ad0ac7a0", // pragma: allowlist secret
+  "02-nikel-laterit": "87c71316d86e59fbafd7c2f21424ddeb0493c11ab730c59ea83e50f4d1fce7f2", // pragma: allowlist secret
+  "03-timah-placer": "c8b1541de95132cff3289aad68824210e6b7176f9a25a70572235d4259a439d5", // pragma: allowlist secret
+  "known-answer": "7ae5d45a72ab9e53db1f3e4b42143851b2b588fd462614bcbad37b84d3758fcb" // pragma: allowlist secret
+};
+function canStartPractice(){
+  const domain=window.OrebitCoreDomain?.exportState();
+  return !STATE.currentProjectName && STATE.saveStatus==='idle' && !STATE.CHANGE_LOG.length &&
+    !STATE.manualGradeCols.size && !Object.keys(STATE.manualMap).length && !Object.keys(STATE.unitsLocked).length &&
+    STATE.crs==='EPSG:32751' && !domain?.domains?.length && !domain?.sections?.length &&
+    !STATE.desurvey && !STATE.merged && !UNDO.stack.length && !_lastUploadedFiles &&
+    ['collar','survey','assay','geology'].every(k=>STATE.isSample[k]&&!STATE.edits[k].size&&!STATE.newRows[k].length&&!STATE.deletedIdx[k].size);
+}
+function practiceBlockReason(){
+  const id=document.documentElement.lang==='id';
+  if(!canStartPractice())return id?'Proyek aktif dipertahankan. Buka latihan di jendela privat baru.':'Your project is unchanged. Open the exercise in a new private window.';
+  if(window._coreLengthUnit==='ft'||window._coreNumberFormatMode==='comma'||[window._userDelim,window._coreDelimiterOverride].some(v=>v&&v!=='auto'&&v!==','))
+    return id?'Pilih meter, titik desimal dan pemisah koma untuk data latihan.':'Select metres, a decimal point and a comma delimiter for practice data.';
+  return '';
+}
 async function loadOrebitDataset(slug) {
-  const ALLOWED = new Set(['02-nikel-laterit', '01-emas-epitermal', '03-timah-placer', 'known-answer']);
-  if (!ALLOWED.has(slug)) return false;
-  const tables = ['collar.csv', 'survey.csv', 'assay.csv', 'litho.csv'];
+  if (!Object.hasOwn(practiceData,slug)) return false;
+  const reason=practiceBlockReason();
+  if(reason){toast(reason,'warn');return false;}
+  const spec = practiceData[slug], seq = _coreUploadSeq;
+  const tables = ['collar.csv','survey.csv','assay.csv','litho.csv'];
+  const columns = ['XCOLLAR','AZ',spec[6],'LITH'];
   try {
-    const base = new URL('./datasets/' + slug + '/', location.href);
-    const files = [];
-    for (const name of tables) {
-      const res = await fetch(new URL(name, base).href, { credentials: 'omit', cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const text = await res.text();
-      if (!text.trim()) throw new Error('Empty ' + name);
-      files.push(new File([text], name, { type: 'text/csv' }));
+    const files = await Promise.all(tables.map(async (name,i) => {
+      const res = await fetch(new URL('./datasets/'+slug+'/'+name,location.href), {credentials:'omit',cache:'no-store'});
+      if (!res.ok || /html/i.test(res.headers.get('content-type')||'')) throw Error(name);
+      const text = await res.text(), lines = text.trim().split(/\r?\n/);
+      if (lines.length!==spec[2+i]+1 || !lines[0].startsWith('BHID,') || !lines[0].split(',').includes(columns[i])) throw Error(name);
+      return new File([text],name,{type:'text/csv'});
+    }));
+    const bytes=await new Blob([files[0],'\0',files[1],'\0',files[2],'\0',files[3]]).arrayBuffer();
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    if (Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==practiceDigests[slug]) return false;
+    const parsed=await Promise.all(files.map(readCSV));
+    if (seq!==_coreUploadSeq || practiceBlockReason()) return false;
+    for(const [i,{name,headers,rows,rejected}] of parsed.entries()){
+      const cls=['collar','survey','assay','geology'][i];
+      if(classifyTable(headers,name)!==cls || rows.length!==spec[i+2] || rejected.length) return false;
+      const {report}=_coreGateTable(cls,remapRows(rows,cls),rejected);
+      if(!report.ready || report.rejected.length) return false;
     }
-    if (typeof handleUpload === 'function') {
-      await handleUpload({ target: { files } });
-      return true;
-    }
-    return false;
+    const ok=await handleUpload({target:{files}},parsed);
+    if (!ok || !['collar','survey','assay','geology'].every((k,i)=>STATE[k].length===spec[2+i] && !STATE.isSample[k])) throw Error(slug);
+    return true;
   } catch (err) {
-    if (slug === '02-nikel-laterit') {
-      resetToSample({ practice: false });
-      return true;
-    }
     toast(t('core.imp.datasetOffline'), 'warn');
     return false;
   }
 }
 window.loadOrebitDataset = loadOrebitDataset;
+
+// Offer the exercise explicitly. Never start a calculation or overwrite a restored project on navigation.
+window.offerPractice = function(emitState){
+  if(parent===window||!document.referrer||new URL(document.referrer).origin!==location.origin)return;
+  const doc=parent.document, query=new URLSearchParams(parent.location.search);
+  const slug=query.get('dataset');
+  if (!slug) return;
+  const spec=Object.hasOwn(practiceData,slug) && practiceData[slug];
+  const valid=spec && spec[0] && spec[0]===query.get('site');
+  const dialog=doc.createElement('dialog');
+  dialog.id='practiceStart';
+  dialog.style.cssText='max-width:min(90vw,420px);padding:22px;border:0;border-radius:15px;line-height:1.5';
+  const title=doc.createElement('h2'), message=doc.createElement('p');
+  const start=doc.createElement('button'), cancel=doc.createElement('button');
+  title.textContent=valid?spec[1]:'Latihan tidak tersedia';
+  message.textContent=valid?spec[2]+' lubang bor sintetis · Orebit (CC BY 4.0). Data ini terpisah dari lokasi di peta.':'Periksa tautan lokasi dan dataset.';
+  start.textContent='Muat data latihan';start.className='btn-primary';start.hidden=!valid;
+  cancel.textContent='Buka GeoSuite biasa';
+  function clear(){const url=new URL(doc.URL);url.searchParams.delete('dataset');url.searchParams.delete('site');doc.defaultView.history.replaceState(null,'',url);}
+  cancel.onclick=()=>{clear();dialog.close();};
+  dialog.oncancel=e=>e.preventDefault();
+  start.onclick=async()=>{
+    if (!valid) return;
+    const reason=practiceBlockReason();
+    if(reason){message.textContent=reason;return;}
+    start.disabled=cancel.disabled=true;
+    message.textContent='Memeriksa empat tabel…';
+    const ok=await loadOrebitDataset(slug);
+    start.disabled=cancel.disabled=false;
+    if (!ok) {message.textContent='Data latihan gagal dimuat. Estimasi belum dijalankan.';return;}
+    emitState();
+    clear();
+    message.textContent=spec[2]+' lubang bor · '+spec[4]+' interval. Periksa data sebelum menjalankan Estimasi Cepat.';
+    cancel.hidden=true;start.textContent='Lihat data latihan';start.onclick=()=>dialog.close();
+  };
+  if (valid) dialog.append(title,message,start,cancel); else dialog.append(title,message,cancel);
+  doc.body.append(dialog);dialog.showModal();
+};
 
 // Sprint F: auto-fix BDL placeholder values + sanitize impossibly-large s_pct.
 // Order matters:
@@ -3486,7 +3558,7 @@ function applyCoreGateMapping(pfIdx) {
   toast(t('core.classifyPending.mappedRows').replace('{name}', pf.name).replace('{table}', cls).replace('{n}', gate.mapped.length), 'good');
 }
 
-function handleUpload(evt) {
+function handleUpload(evt, validatedPractice=null) {
   const files = [...evt.target.files];
   evt.target.value=''; // Permit reimport of corrected files with the same filenames.
   if (!files.length) return;
@@ -3497,7 +3569,8 @@ function handleUpload(evt) {
   _lastUploadedFiles = files;
   const status = document.getElementById('uploadStatus');
   status.innerHTML = `<div class="hint">${ICONS.clock} ${coreMsg('core.upload.reading', {n: files.length})}</div>`;
-  return Promise.all(files.map(f => readCSV(f))).then(parsed => {
+  const batch=validatedPractice ? Promise.resolve(validatedPractice) : Promise.all(files.map(f => readCSV(f)));
+  return batch.then(parsed => {
     if (uploadSeq !== _coreUploadSeq) return;
     const results = [];
     const usedTables = new Set();
@@ -3649,6 +3722,7 @@ function handleUpload(evt) {
       decEl.textContent = `· detected: ${d}`;
     }
     if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
+    return allReplaced;
   }).catch(err => {
     status.innerHTML = `<div class="hint bad">${ICONS.error} ${escapeHtml(coreMsg('core.upload.error', {message: err.message}))}</div>`;
   });

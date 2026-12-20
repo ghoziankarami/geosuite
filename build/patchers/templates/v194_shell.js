@@ -48,7 +48,7 @@
       'qs.title': QS_TITLE_EN, 'qs.body': QS_BODY_EN, 'qs.cta': QS_CTA_EN,
       'help.bubble.title': 'Need help?',
       'nav.hideSide': 'Hide sidebar', 'nav.showSide': 'Show sidebar',
-      'help.links': 'Orebit', 'help.source': 'Source code (GPL-3.0)', 'help.support': 'Support Orebit',
+      'help.links': 'Orebit', 'help.source': 'Source code (AGPL-3.0)', 'help.support': 'Support Orebit',
       'help.privacy': 'Privacy-first: data is processed only on your device.',
       'tab.dashboard': 'Dashboard', 'tab.import': 'Import', 'tab.collar': 'Collar',
       'tab.survey': 'Survey', 'tab.assay': 'Assay', 'tab.geology': 'Geology',
@@ -162,7 +162,7 @@
       'qs.title': QS_TITLE_ID, 'qs.body': QS_BODY_ID, 'qs.cta': QS_CTA_ID,
       'help.bubble.title': 'Butuh bantuan?',
       'nav.hideSide': 'Sembunyikan sidebar', 'nav.showSide': 'Tampilkan sidebar',
-      'help.links': 'Orebit', 'help.source': 'Kode sumber (GPL-3.0)', 'help.support': 'Dukung Orebit',
+      'help.links': 'Orebit', 'help.source': 'Kode sumber (AGPL-3.0)', 'help.support': 'Dukung Orebit',
       'help.privacy': 'Mengutamakan privasi: data diproses hanya di perangkat Anda.',
       'tab.dashboard': 'Dasbor', 'tab.import': 'Impor', 'tab.collar': 'Collar',
       'tab.survey': 'Survei', 'tab.assay': 'Assay', 'tab.geology': 'Geologi',
@@ -742,7 +742,7 @@
             + '</div>'
           + '<a role="menuitem" href="{GITHUB_RELEASES_URL}" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">⟳</span> ' + (isId ? 'Cek Pembaruan' : 'Check for Updates') + '</span></a>'
           + '<a role="menuitem" href="https://orebit.id" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">↗</span> orebit.id</span></a>'
-          + '<a role="menuitem" href="https://github.com/ghoziankarami/geosuite" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">⌘</span> ' + (isId ? 'Kode Sumber (GPL-3.0)' : 'Source Code (GPL-3.0)') + '</span></a>'
+          + '<a role="menuitem" href="https://github.com/ghoziankarami/geosuite" target="_blank" class="orebit-profile-act" style="text-decoration:none;color:inherit;" rel="noopener"><span><span aria-hidden="true">⌘</span> ' + (isId ? 'Kode Sumber (AGPL-3.0)' : 'Source Code (AGPL-3.0)') + '</span></a>'
           + '<div class="orebit-profile-upgrade" style="margin:6px 12px 4px;padding:0;text-align:left;"><a role="menuitem" href="{SUPPORT_URL}" target="_blank" rel="noopener" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#087e82;color:#fff;font-size:12px;font-weight:600;text-decoration:none;"><span aria-hidden="true">💚</span> ' + (isId ? 'Dukung Orebit' : 'Support Orebit') + '</a></div>'
           + '<div style="padding:4px 16px 8px;font-size:11px;color:var(--fg-mute,#64748b);">' + (isId ? 'Mengutamakan privasi: data diproses hanya di perangkat Anda.' : 'Privacy-first: data is processed only on your device.') + '</div>'
         + '</div>';

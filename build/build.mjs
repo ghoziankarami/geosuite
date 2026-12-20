@@ -102,6 +102,8 @@ function compactCss(buf) {
     else if (/\s/.test(ch)) space = true;
     else {
       flushSpace(ch);
+      // Omit only the final declaration separator, outside strings and comments.
+      if (ch === "}" && out.endsWith(";") && !out.endsWith("\\;")) out = out.slice(0, -1);
       out += ch; space = false;
     }
   }
@@ -110,11 +112,11 @@ function compactCss(buf) {
   return Buffer.from(out.trim());
 }
 
-if (compactCss(Buffer.from(`/* note */ .x { content: "a  b"; color: red; } /*! license */`)).toString() !==
-    `.x{content:"a  b";color:red;}/*! license */`)
+if (compactCss(Buffer.from(`/* note */ .x { content: "a  b;}"; color: red; } /*! license */`)).toString() !==
+    `.x{content:"a  b;}";color:red}/*! license */`)
   throw new Error("CSS compaction self-check failed");
 if (compactCss(Buffer.from(`.a :is(.b, .c) { color: red; }`)).toString() !==
-    `.a :is(.b,.c){color:red;}`)
+    `.a :is(.b,.c){color:red}`)
   throw new Error("CSS compaction descendant pseudo-selector check failed");
 if ((compactCss(Buffer.from(`.a {\n  --accent: #0d9488;\n  color: var(--accent, #0d9488);\n}`)).toString().match(/\n/g) || []).length !== 3)
   throw new Error("CSS compaction changed source line numbers");
@@ -347,3 +349,6 @@ if (!existsSync(VENDOR_DIR)) throw new Error(`Bundled vendor directory missing: 
 cpSync(VENDOR_DIR, path.join(DIST_DIR, "vendor"), { recursive: true, force: true });
 
 console.log(`\nBuilt ${phases.length} phase(s) into ${path.relative(ROOT, DIST_DIR)}${path.sep}`);
+
+const practice = path.join(ROOT, "sites/geosuite.orebit.id/datasets");
+if (existsSync(practice)) cpSync(practice, path.join(DIST_DIR, "datasets"), {recursive:true});

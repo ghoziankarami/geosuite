@@ -1,4 +1,20 @@
 """Visible journey-mode helpers for browser tests of detailed-stage tools."""
+import os
+import runpy
+from pathlib import Path
+
+
+def require_fresh_dist():
+    """Stop a test started by hand on an old dist/; its result would describe other code."""
+    guard = Path(__file__).resolve().parents[2] / 'ops/scripts/guards/check-dist-fresh.py'
+    if os.environ.get('OREBIT_TEST_DIST') or not guard.is_file():
+        return  # another build was chosen explicitly, or the public tree (no guard)
+    reason = runpy.run_path(str(guard))['stale_reason']()
+    if reason:
+        raise SystemExit(f'FATAL: {reason}')
+
+
+require_fresh_dist()
 
 
 def ensure_detailed_mode(page):

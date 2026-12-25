@@ -90,4 +90,15 @@ const pct=one('%'),ppm=one('ppm');
 near(pct.supported.tonnes,ppm.supported.tonnes,'changing only the declared unit leaves rock mass unchanged');
 near(pct.supported.volume,ppm.supported.volume,'changing only the declared unit leaves volume unchanged');
 assert.ok(pct.estimated.metalTonnes!==ppm.estimated.metalTonnes);checks++;
+// WP-139: coal energy units (kcal/kg & MJ/kg) keep rock mass, null metalTonnes, exact GJ, and propagate NaN on negative grades.
+const kcal=one('kcal/kg',5500,1.4);
+near(kcal.supported.tonnes,1400,'coal kcal/kg rock mass');
+assert.equal(kcal.estimated.metalTonnes,null);checks++;
+near(kcal.estimated.energyGJ,1400*5500*0.0041868,'coal kcal/kg energy GJ');
+const mj=one('MJ/kg',5500*0.0041868,1.4);
+assert.equal(mj.estimated.metalTonnes,null);checks++;
+near(mj.estimated.energyGJ,kcal.estimated.energyGJ,'coal MJ/kg matches kcal/kg energy GJ');
+const negCoal=one('kcal/kg',-100,1.4);
+assert.equal(negCoal.estimated.metalTonnes,null);checks++;
+assert.ok(Number.isNaN(negCoal.estimated.energyGJ),'negative coal calorific value preserves NaN instead of 0');checks++;
 console.log(`resource physical quantity oracle: ${checks} checks passed`);

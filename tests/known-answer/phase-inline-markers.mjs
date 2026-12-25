@@ -63,6 +63,7 @@ const PHASES_DIR = [path.join(REPO_ROOT, 'phases'), path.join(REPO_ROOT, 'exe-wr
 const BASELINE = {
   Core: [
     'shared/geostat/grade-units.js',
+    'shared/geostat/composites.js',
     'shared/geostat/desurvey.js',
     'shared/i18n/index.js',
     'shared/io/columns.js',
@@ -80,6 +81,7 @@ const BASELINE = {
   ],
   Assay: [
     'shared/geostat/grade-units.js',
+    'shared/geostat/composites.js',
     'shared/data/dataset.js',
     'shared/i18n/index.js',
     'shared/io/columns.js',

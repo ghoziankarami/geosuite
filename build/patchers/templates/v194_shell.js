@@ -20,7 +20,6 @@
 
   const PHASE_PILL = window.__OREBIT_RT__ ? 'Desktop Edition' : 'Web';
   const LABEL_EN = {label_en!r};
-  const LABEL_ID = {label_id!r};
   const TOUR_KEY = {tour_key!r};
   const QS_TITLE_EN = {qs_title_en!r};
   const QS_TITLE_ID = {qs_title_id!r};
@@ -34,7 +33,6 @@
       'nav.tour': 'Tour', 'nav.glossary': 'Glossary', 'nav.help': 'Help', 'nav.profile': 'Project & profile',
       'nav.ai': 'AI', 'nav.aiTitle': 'AI Chat & Connect Claude',
       'nav.theme': 'Theme', 'nav.lang': 'Language', 'nav.visit': 'orebit.id ↗', 'nav.analysis': 'Analysis', 'nav.results': 'Results', 'nav.workflow': 'Steps', 'nav.advanced': 'Advanced', 'nav.close': 'Close navigation',
-      'phase.label': LABEL_EN,
       'help.tour': 'Take the tour', 'help.glossary': 'Browse glossary',
       'help.help': 'Help & FAQ', 'help.theme': 'Toggle theme',
       'help.contactUs': 'Contact us',
@@ -148,7 +146,6 @@
       'nav.tour': 'Tour', 'nav.glossary': 'Glosarium', 'nav.help': 'Bantuan', 'nav.profile': 'Proyek & profil',
       'nav.ai': 'AI', 'nav.aiTitle': 'Obrolan AI & Konek Claude',
       'nav.theme': 'Tema', 'nav.lang': 'Bahasa', 'nav.visit': 'orebit.id ↗', 'nav.analysis': 'Analisis', 'nav.results': 'Hasil', 'nav.workflow': 'Alur', 'nav.advanced': 'Lanjutan', 'nav.close': 'Tutup navigasi',
-      'phase.label': LABEL_ID,
       'help.tour': 'Ikuti tour', 'help.glossary': 'Buka glosarium',
       'help.help': 'Bantuan & FAQ', 'help.theme': 'Ganti tema',
       'help.contactUs': 'Hubungi kami',
@@ -298,12 +295,6 @@
     if (railToggle && railToggle.__sync) railToggle.__sync();
     document.documentElement.setAttribute('lang', currentLang);
     updateLangToggle();
-    // Update header h1
-    const h1 = document.querySelector('header.orebit-header h1');
-    if (h1) {{
-      const txtNode = Array.from(h1.childNodes).find(n => n.nodeType === 3);
-      if (txtNode) txtNode.textContent = t('phase.label') + ' ';
-    }}
     if (typeof window.__orebitRefreshProfileMenu === 'function') {{
       try {{ window.__orebitRefreshProfileMenu(); }} catch (e) {{}}
     }}
@@ -651,7 +642,7 @@
     document.body.appendChild(backdrop);
     document.body.appendChild(menu);
 
-    let mcpState = {{ enabled: false, url: null, token: null, busy: false, error: '', copied: '' }};
+    let mcpState = {{ enabled: false, url: null, token: null, bridgePath: null, claudeDesktopConfig: null, busy: false, error: '', copied: '' }};
     let profileView = 'menu';
     let menuOpener = av;
 
@@ -691,6 +682,8 @@
       mcpState.enabled = !!(data && data.enabled);
       mcpState.url = (data && data.url) || null;
       mcpState.token = (data && data.token) || null;
+      mcpState.bridgePath = (data && data.bridgePath) || null;
+      mcpState.claudeDesktopConfig = (data && data.claudeDesktopConfig) || null;
       mcpState.error = (data && data.error) || '';
       if (mcpState.enabled) startMcpBridge(); else stopMcpBridge();
       syncAiHeaderBtn();
@@ -915,6 +908,7 @@
           var bridgeArgs = ' -- uv run --no-project --quiet "$HOME/.orebit/geosuite-mcp-bridge.py"';
           var cliCmd = 'claude mcp add --scope user orebit-geosuite' + bridgeArgs;
           var jsonCfg = JSON.stringify({{ mcpServers: {{ 'orebit-geosuite': {{ url: mcpState.url, headers: {{ Authorization: 'Bearer ' + mcpState.token }} }} }} }});
+          var cdCfg = JSON.stringify(mcpState.claudeDesktopConfig || {{ mcpServers: {{ 'orebit-geosuite': {{ command: 'uv', args: ['run', '--no-project', '--quiet', mcpState.bridgePath || '$HOME/.orebit/geosuite-mcp-bridge.py'] }} }} }}, null, 2);
           var mkCopyAction = function(id, tag, key, enLabel, idLabel, val) {{
             var btn = document.createElement('button');
             btn.type = 'button';
@@ -925,6 +919,7 @@
             return btn;
           }};
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeCode', 'claude-code', 'copyClaudeCode', 'Copy Claude Code CLI', 'Salin CLI Claude Code', cliCmd));
+          connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeDesktop', 'claude-desktop', 'copyClaudeDesktop', 'Copy Claude Desktop JSON', 'Salin JSON Claude Desktop', cdCfg));
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyCodex', 'codex', 'copyCodex', 'Copy Codex CLI', 'Salin CLI Codex', 'codex mcp add orebit-geosuite' + bridgeArgs));
           connectWrap.appendChild(mkCopyAction('orebitMcpCopyClaudeJson', 'claude-json', 'copyClaudeJson', 'Copy Cursor JSON', 'Salin JSON Cursor', jsonCfg));
           sec.appendChild(connectWrap);
@@ -955,6 +950,7 @@
       sec.appendChild(chatSwitchBtn);
       menu.replaceChildren(sec);
       var focusId = mcpState.copied === 'claude-code' ? 'orebitMcpCopyClaudeCode'
+        : mcpState.copied === 'claude-desktop' ? 'orebitMcpCopyClaudeDesktop'
         : mcpState.copied === 'codex' ? 'orebitMcpCopyCodex'
         : mcpState.copied === 'claude-json' ? 'orebitMcpCopyClaudeJson' : null;
       var focusNode = focusId ? sec.querySelector('#' + focusId) : null;

@@ -952,12 +952,17 @@ def test_one_snapshot_parity(tmpdir):
             dismiss.click()
         with pymupdf.open(pdf_path) as pdf:
             pdf_text = " ".join(page.get_text() for page in pdf)
-        # The PDF prints each quantity at display precision (243,000 t; 0.243 Mt; 6.18 g/t; 1.5 t).
+        # The PDF prints each quantity at 3-significant-digit display precision.
         # Compare against the same rounding of the independent oracle, never a looser number.
+        from decimal import Decimal, ROUND_HALF_UP
+        def _sig3(v):
+            d = Decimal(str(v))
+            if d == 0: return 0.0
+            return float(d.quantize(Decimal(1).scaleb(d.adjusted() - 2), rounding=ROUND_HALF_UP))
         check(f"The exported PDF prints the same tonnage, grade and metal from the snapshot "
               f"({tonnes} t / {grade} / {metal} t)",
-              _present(pdf_text, round(tonnes)) and _present(pdf_text, round(mt, 3))
-              and _present(pdf_text, round(grade, 2)) and _present(pdf_text, round(metal, 1)))
+              _present(pdf_text, _sig3(tonnes)) and _present(pdf_text, _sig3(mt))
+              and _present(pdf_text, _sig3(grade)) and _present(pdf_text, _sig3(metal)))
 
         page.evaluate("window.OrebitJourney && window.OrebitJourney.setMode('detailed')")
         page.wait_for_timeout(400)
@@ -965,7 +970,7 @@ def test_one_snapshot_parity(tmpdir):
         page.wait_for_timeout(800)
         insight = page.locator(".panel.active .workflow-insight p").first.inner_text()
         insight_mt = _displayed(insight, r"([\d,]+\.?\d*) Mt")
-        insight_metal = _displayed(insight, r"([\d,]+) t contained metal")
+        insight_metal = _displayed(insight, r"([\d,]+\.?\d*) t contained metal")
         check(f"Detailed mode states the same tonnage as quick mode ({mt} Mt): {insight!r}",
               insight_mt is not None and abs(insight_mt - mt) <= 5e-4)
         check(f"Detailed mode states the same contained metal ({metal} t): {insight!r}",

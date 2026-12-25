@@ -212,8 +212,16 @@ def main():
                   aligned:blockState.blocks.every(b=>['cx','cy','cz'].every((k,a)=>Math.abs((b[k]-blockState.origin[a])/blockState.size[a]-.5-Math.round((b[k]-blockState.origin[a])/blockState.size[a]-.5))<1e-8)),
                   unchanged:window.__largeExtentRaw===JSON.stringify(DATA.rows),unit:gradeUnitFor(setupState.element),failures:__largeExtentFailures
                 })""")
-                dims = [math.ceil((hi-lo)/size)+1 for (lo,hi),size in zip(bounds,[75,75,8])]
-                check(grid["dims"] == dims and grid["origin"] == [a[0] for a in bounds] and grid["size"] == [75,75,8] and 0 < grid["count"] <= math.prod(dims) and grid["aligned"], "Generate Grid executes the existing owner with the chosen dimensions, origin and cell centres")
+                # WP-148: sparse xyz grids anchor Z to collar-to-toe interval bounds
+                # (1m vertical composites: midz in [-29.5, -0.5] -> Z in [-30.0, 0.0], no extra overflow layer).
+                z_bounds = [bounds[2][0] - 0.5, bounds[2][1] + 0.5]
+                dims = [
+                    math.ceil((bounds[0][1] - bounds[0][0]) / 75) + 1,
+                    math.ceil((bounds[1][1] - bounds[1][0]) / 75) + 1,
+                    max(1, math.ceil((z_bounds[1] - z_bounds[0]) / 8)),
+                ]
+                expected_origin = [bounds[0][0], bounds[1][0], z_bounds[0]]
+                check(grid["dims"] == dims and grid["origin"] == expected_origin and grid["size"] == [75,75,8] and 0 < grid["count"] <= math.prod(dims) and grid["aligned"], "Generate Grid executes the existing owner with the chosen dimensions, origin and cell centres")
                 check(grid["unchanged"] and grid["unit"] == "g/t" and not grid["failures"] and not page.audit_errors, "grid generation retains all raw grades/coordinates and units without hidden failures")
                 page.evaluate("() => { window.__resourceBeforeRepeat=DATA; window.__resourceOldGrid=blockState.blocks; }")
                 nav(page, 2)

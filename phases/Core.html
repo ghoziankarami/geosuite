@@ -493,6 +493,7 @@ const SAMPLE_SOURCE_DATA = {...SAMPLE_DATA, ...SAMPLE_SOURCE_TABLES};
 /* @orebit-inline: shared/io/parse.js */
 /* @orebit-inline: shared/io/grades.js */
 /* @orebit-inline: shared/geostat/grade-units.js */
+/* @orebit-inline: shared/geostat/composites.js */
 /* @orebit-inline: shared/io/columns.js */
 /* @orebit-inline: shared/io/import.js */
 /* @orebit-inline: shared/ui/column-mapper.js */
@@ -2828,9 +2829,11 @@ function renderRow(tableName, row, idx, kind, displayCols, requiredCols, cellIss
     return `<td class="${cellCls}" tabindex="${window.OrebitCoreRepair?.cellFocused(tableName,idx,col)||col===displayCols[0]?0:-1}" data-col="${escapeHtml(col)}" ${title} onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();editCell(this, '${tableName}', ${idx}, this.dataset.col, ${isNew});}" onclick="editCell(this, '${tableName}', ${idx}, this.dataset.col, ${isNew})">${escapeHtml(display)}</td>`;
   }).join('');
 
+  const rowLabel = row.hole_id ? `${idx + 1} (${row.hole_id})` : `${idx + 1}`;
+  const delLabel = t('core.renderRow.deleteRow').replace('{row}', () => rowLabel);
   const action = isDeleted
     ? `<button class="btn small secondary" aria-label="${escapeHtml(t('core.undoLast.undoDeleteRow'))}" title="${escapeHtml(t('core.undoLast.undoDeleteRow'))}" onclick="undeleteRow('${tableName}', ${idx})">↺</button>`
-    : `<button class="btn small danger" onclick="deleteRow('${tableName}', ${idx}, ${isNew})">${ICONS.trash}</button>`;
+    : `<button class="btn small danger" aria-label="${escapeHtml(delLabel)}" title="${escapeHtml(delLabel)}" onclick="deleteRow('${tableName}', ${idx}, ${isNew})">${ICONS.trash}</button>`;
 
   return `<tr class="${cls}" data-idx="${idx}"><td>${idx + 1}</td>${cells}<td class="row-actions">${action}</td></tr>`;
 }
@@ -5580,7 +5583,7 @@ function renderValidation() {
           customdata: pts.map(p => p.hid),
           text: showMapLabels ? pts.map(p => p.hid) : undefined,
           textposition: pts.map((_, i) => ['top center','top right','top left','bottom center','bottom right','bottom left'][i % 6]),
-          textfont: { size: 9, color: mapInk },
+          textfont: { size: 10, color: mapInk },
           mode: showMapLabels ? 'markers+text' : 'markers',
           type: 'scatter',
           name: `${prospect} (${pts.length})`,
@@ -5662,7 +5665,7 @@ function renderValidation() {
           customdata: informedPoints.map(p => p.hid),
           text: showMapLabels ? informedPoints.map(p => p.hid) : undefined,
           textposition: informedPoints.map((_, i) => ['top center','top right','top left','bottom center','bottom right','bottom left'][i % 6]),
-          textfont: { size: 9, color: mapInk },
+          textfont: { size: 10, color: mapInk },
           mode: showMapLabels ? 'markers+text' : 'markers',
           type: 'scatter',
           name: `avg ${colLabel}`,
@@ -5722,7 +5725,7 @@ function renderValidation() {
           customdata: pts.map(p => p.hid),
           text: showMapLabels ? pts.map(p => p.hid) : undefined,
           textposition: pts.map((_, i) => ['top center','top right','top left','bottom center','bottom right','bottom left'][i % 6]),
-          textfont: { size: 9, color: mapInk },
+          textfont: { size: 10, color: mapInk },
           mode: showMapLabels ? 'markers+text' : 'markers',
           type: 'scatter',
           name: STATUS_LABEL[st],
@@ -6222,7 +6225,7 @@ function renderStripLog() {
         </div>
       </div>
       <p style="font-size:12px;color:var(--fg-mute);">${t('core.sl.depthAxisHint')}</p>
-      <div id="stripLogPlot"></div>
+      <div class="strip-log-scroll"><div id="stripLogPlot"></div></div>
     </div>
   `;
 
@@ -6320,7 +6323,13 @@ function drawStripLog(holeId, gradeCols) {
   const annotations = [];
 
   // For each track, generate xaxis ID (xaxis, xaxis2, xaxis3, ...) and a corresponding shared y axis (we use yaxis for all)
-  const layout = { ...plotTheme(), height: 780, showlegend: false };
+  const plotHost = document.getElementById('stripLogPlot');
+  const containerW = plotHost?.parentElement?.clientWidth || plotHost?.clientWidth || 0;
+  const minPlotW = tracks.reduce((sum, tr) => sum + (tr.kind === 'curve' ? 96 : tr.kind === 'litho' || tr.kind === 'extra-text' ? 92 : 78), 0) + 64;
+  const needScroll = containerW > 0 && containerW < minPlotW;
+  if (plotHost) plotHost.style.width = needScroll ? `${minPlotW}px` : '';
+  const layout = { ...plotTheme(), height: needScroll ? (plotHost?.clientHeight || 520) : 780, showlegend: false };
+  if (needScroll) layout.width = minPlotW;
   // t:88 (was 60) keeps the top-anchored track titles clear of Plotly's
   // modebar, which floats at the top-right of the container and used to sit
   // on top of the right-most track's title. 2026-09-07.
@@ -6341,7 +6350,7 @@ function drawStripLog(holeId, gradeCols) {
       showgrid: false, zeroline: false,
       showticklabels: t.kind === 'curve',
       nticks: t.kind === 'curve' ? 3 : undefined,
-      tickfont: { size: 9 },
+      tickfont: { size: 10 },
     };
     if (t.kind === 'depth') {
       // Tick labels via separate y-axis trace
@@ -6486,7 +6495,7 @@ function drawStripLog(holeId, gradeCols) {
           x: 0.5, y: (minDepth + maxDepth) / 2,
           text: 'all samples<br>below detection',
           showarrow: false,
-          font: { size: 9, color: 'var(--fg-mute)' },
+          font: { size: 10, color: 'var(--fg-mute)' },
           align: 'center',
         });
         layout[axName].range = [0, 1];
@@ -6531,7 +6540,7 @@ function drawStripLog(holeId, gradeCols) {
           xref: i === 0 ? 'x' : `x${i+1}`, yref: 'y',
           x: p99, y: minDepth + (maxDepth - minDepth) * 0.02,
           text: `p99=${p99.toFixed(p99 < 1 ? 2 : 1)}`,
-          showarrow: false, font: { size: 8, color: plotColor('threshold') },
+          showarrow: false, font: { size: 10, color: plotColor('threshold') },
           xanchor: 'left',
         });
       }
@@ -6569,7 +6578,7 @@ function drawStripLog(holeId, gradeCols) {
         annotations.push({
           xref, yref: 'y', x: 0.5, y: (minDepth + maxDepth) / 2,
           text: window.__t(t.table === 'geology' ? 'core.renderStripLog.noGeologyLoggedHole' : 'core.renderStripLog.noAssayDataHole'), showarrow: false,
-          font: { size: 9, color: 'var(--fg-mute)' }, align: 'center',
+          font: { size: 10, color: 'var(--fg-mute)' }, align: 'center',
         });
         traces.push({ x: [0.5], y: [minDepth], xaxis: axN, yaxis: 'y', type: 'scatter', mode: 'markers', marker: { opacity: 0 }, hoverinfo: 'skip', showlegend: false });
         return;
@@ -6579,7 +6588,7 @@ function drawStripLog(holeId, gradeCols) {
         annotations.push({
           xref, yref: 'y', x: 0.5, y: (minDepth + maxDepth) / 2,
           text: window.__t('core.sl.noTrackValues'), showarrow: false,
-          font: { size: 9, color: 'var(--fg-mute)' }, align: 'center',
+          font: { size: 10, color: 'var(--fg-mute)' }, align: 'center',
         });
       }
       sourceRows.forEach(r => {
@@ -6599,7 +6608,7 @@ function drawStripLog(holeId, gradeCols) {
           const txt = String(v).length > 14 ? String(v).slice(0, 13) + '…' : String(v);
           annotations.push({
             xref, yref: 'y', x: 0.5, y: (f + to) / 2, text: txt,
-            showarrow: false, font: { size: 9, color: 'var(--fg)' }, align: 'center',
+            showarrow: false, font: { size: 10, color: 'var(--fg)' }, align: 'center',
           });
         }
       });
@@ -6988,7 +6997,7 @@ function drawSection(azDeg) {
       zeroline: false, tickformat: ',.0f',
       dtick: dtickX, showticklabels: true, ticks: 'outside', ticklen: 4,
       tickangle: aRange > 300 ? -45 : 0,
-      tickfont: { size: aRange > 500 ? 9 : 11 },
+      tickfont: { size: aRange > 500 ? 10 : 11 },
     },
     yaxis: {
       ...plotTheme().yaxis,
@@ -7124,7 +7133,7 @@ function drawSectionOverview(azDeg) {
     // Scale bar label
     { x: barX0 + barLen / 2, y: barY - padding * 0.25, xref: 'x', yref: 'y',
       text: `<b>${barLen >= 1000 ? (barLen/1000) + ' km' : barLen + ' m'}</b>`,
-      showarrow: false, font: { size: 9, color: 'var(--fg)' },
+      showarrow: false, font: { size: 10, color: 'var(--fg)' },
     },
     // Section index marker
     { x: 0.99, y: 0.99, xref: 'paper', yref: 'paper',
@@ -7139,11 +7148,11 @@ function drawSectionOverview(azDeg) {
     ...plotTheme(), height: 280,
     margin: { l: 56, r: 10, t: 20, b: 35 },
     xaxis: { ...plotMapAxes().xaxis,
-      title: { text: 'X (E)', font: { size: 10 } }, tickfont: { ...plotTheme().xaxis.tickfont, size: 9 },
+      title: { text: 'X (E)', font: { size: 10 } }, tickfont: { ...plotTheme().xaxis.tickfont, size: 10 },
       range: [xMin - padding, xMax + padding],
     },
     yaxis: { ...plotMapAxes().yaxis,
-      title: { text: 'Y (N)', font: { size: 10 } }, tickfont: { ...plotTheme().yaxis.tickfont, size: 9 },
+      title: { text: 'Y (N)', font: { size: 10 } }, tickfont: { ...plotTheme().yaxis.tickfont, size: 10 },
       range: [yMin - padding, yMax + padding],
     },
     shapes,
@@ -7691,7 +7700,7 @@ function render3DTraces() {
     y: holes.map(([, h]) => +h.collar.y),
     z: holes.map(([, h]) => +h.collar.z),
     text: holes.map(([hid]) => hid),
-    textposition: 'top center', textfont: { size: 9 },
+    textposition: 'top center', textfont: { size: 10 },
     // Small and muted on purpose. At size 3.5 solid black these read as the
     // subject of the plot rather than a reference mark: on a 711-hole field
     // the collars merged into one dark mass and hid the very traces they sit
@@ -7760,7 +7769,7 @@ function render3DTraces() {
     const shortTicks = markerTrace.marker.colorbar.ticktext.map(l =>
       meta.unit ? l.replace(new RegExp('\\s*' + meta.unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '') : l);
     Object.assign(markerTrace.marker.colorbar, narrow
-      ? { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.22, yanchor: 'top', len: 0.94, thickness: 10, tickfont: { size: 9 }, ticktext: shortTicks }
+      ? { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.22, yanchor: 'top', len: 0.94, thickness: 10, tickfont: { size: 10 }, ticktext: shortTicks }
       : { thickness: 12, len: 0.85, tickfont: { size: 10 }, ticktext: shortTicks });
   }
   // Reserve real margin for whichever colorbar orientation is in play —
@@ -8137,105 +8146,8 @@ function fmt(v, d = 2) {
 
 // === MODULE: composite.js ===
 // ============= COMPOSITE INTERVALS =============
-// Length-weighted composite of assay intervals.
-// Sprint 1, v2.3 — Composite tab (Tab 12).
-
-// Pure length-weighted composite for a single [start,end) depth bin --
-// takes just the rows for one hole, not STATE. Signature matches
-// _meta/tests/known-answer/geostat-extracted.js's hand-copied reference
-// (already covered by known-answer-geostat.mjs), which this now actually is.
-function lengthWeightedComposite(rows, start, end, gradeCols) {
-  let totalWeight = 0;
-  const gradeSums = {};
-  const gradeWeights = {}; // per-column sampled length (excludes null/missing sub-intervals)
-  gradeCols.forEach(c => { gradeSums[c] = 0; gradeWeights[c] = 0; });
-  let bestLith = null, bestOverlap = 0;
-  let midxSum = 0, midySum = 0, midzSum = 0, xyzWeight = 0;
-
-  rows.forEach(r => {
-    const rf = cellNumber(r.from_m), rt = cellNumber(r.to_m);
-    const overlapStart = Math.max(start, rf);
-    const overlapEnd = Math.min(end, rt);
-    const overlap = overlapEnd - overlapStart;
-    if (!(overlap > 0)) return; // also skips a row without a readable from/to
-
-    totalWeight += overlap;
-    gradeCols.forEach(c => {
-      const v = cellNumber(r[c]);
-      if (isFinite(v)) { gradeSums[c] += v * overlap; gradeWeights[c] += overlap; }
-    });
-
-    // Lithology from interval with longest overlap
-    if (overlap > bestOverlap) {
-      bestOverlap = overlap;
-      bestLith = r.lithology || null;
-    }
-
-    // Weighted XYZ
-    const mx = cellNumber(r.midx), my = cellNumber(r.midy), mz = cellNumber(r.midz);
-    if (isFinite(mx) && isFinite(my) && isFinite(mz)) {
-      midxSum += mx * overlap;
-      midySum += my * overlap;
-      midzSum += mz * overlap;
-      xyzWeight += overlap;
-    }
-  });
-
-  if (totalWeight <= 0) return null;
-
-  const compRow = {
-    from_m: start,
-    to_m: end,
-    midx: xyzWeight > 0 ? midxSum / xyzWeight : null,
-    midy: xyzWeight > 0 ? midySum / xyzWeight : null,
-    midz: xyzWeight > 0 ? midzSum / xyzWeight : null,
-    lithology: bestLith,
-  };
-  // Length-weight each grade by its OWN sampled length so unsampled/null
-  // sub-intervals do not dilute the composited grade (per-column recovery).
-  let minRecovery = 1;
-  gradeCols.forEach(c => {
-    const w = gradeWeights[c];
-    compRow[c] = w > 0 ? gradeSums[c] / w : null;
-    const rec = totalWeight > 0 ? w / totalWeight : 0;
-    if (compRow[c] != null && rec < minRecovery) minRecovery = rec;
-  });
-  compRow.recovery_pct = Math.round(minRecovery * 1000) / 10; // % of composite that was sampled
-  return compRow;
-}
-
-function computeComposites(compLen, selectedGradeCols) {
-  if (!STATE.merged) computeMerge();
-  const m = STATE.merged;
-  if (!m || !m.length) return [];
-
-  const gradeCols = selectedGradeCols || getActualGradeColumns();
-  const results = [];
-
-  // Group by hole_id
-  const byHole = Object.create(null);
-  m.forEach(r => {
-    if (!r.hole_id) return;
-    (byHole[r.hole_id] = byHole[r.hole_id] || []).push(r);
-  });
-
-  Object.entries(byHole).forEach(([holeId, rows]) => {
-    rows.sort((a, b) => Number(a.from_m) - Number(b.from_m));
-    const maxDepth = rows.reduce((mx, r) => { const t = Number(r.to_m); return isFinite(t) && t > mx ? t : mx; }, 0);
-    if (!(maxDepth > 0)) return;
-
-    // Create composite boundaries: 0, compLen, 2*compLen, ...
-    for (let start = 0; start < maxDepth; start += compLen) {
-      const end = Math.min(start + compLen, maxDepth);
-      if (end - start < 0.001) continue;
-      const compRow = lengthWeightedComposite(rows, start, end, gradeCols);
-      if (!compRow) continue;
-      results.push({ hole_id: holeId, ...compRow });
-    }
-  });
-
-  return results;
-}
+// lengthWeightedComposite() and computeComposites() are inlined from
+// src/shared/geostat/composites.js above.
 
 function renderComposite() {
   const container = document.getElementById('compositePanel');
@@ -10405,9 +10317,8 @@ document.addEventListener('keydown', (e) => {
     return lines.join('\n');
   }
 
-  /* ---- Build project bundle object from current STATE ---- */
-  function buildBundle(name) {
-    const now = new Date().toISOString();
+  /* ---- Register Core payload collector for shared buildBundle() ---- */
+  registerBundleSource('Core', () => {
     // P2-ready merged data: assay joined with desurveyed XYZ + geology (lithology/weathering).
     // This is the canonical handoff payload — Assay imports merged_csv, NOT raw assay rows.
     let merged_csv = '';
@@ -10436,71 +10347,69 @@ document.addEventListener('keydown', (e) => {
       merged_csv = lines.join('\n');
     } catch (e) { console.warn('[buildBundle] merged_csv failed', e); }
     return {
-      schema: 'orebit-project',
-      schemaVersion: 3,
       sourcePhase: 'Core',
+      schemaVersion: 3,
       version: 1,
-      name: name || 'Untitled Project',
-      created: now,
-      modified: now,
-      phase1: {
-        source_rows: Object.fromEntries(['collar','survey','assay','geology'].map(table => [table,projectTableRows(table)])),
-        collar_csv:   tableToCSV('collar'),
-        survey_csv:   tableToCSV('survey'),
-                assay_csv:   tableToCSV('assay'),
-        composite_csv: (() => {
-          // Task-fix: composited intervals as SEPARATE field (additive,
-          // non-breaking). Assay can prefer this when present.
-          // Stale-input guard: compLength edited without re-Compute →
-          // recompute here so the export ALWAYS matches what the UI shows.
-          {
-            const uiLen = Number((document.getElementById('compLen') || {}).value);
-            const uiCols = [...document.querySelectorAll('.comp-grade-cb:checked')].map(cb => cb.value);
-            const stale = uiLen > 0 && (uiLen !== STATE._compLen ||
-                            JSON.stringify(uiCols) !== JSON.stringify(STATE._compCols));
-            if (stale && typeof computeComposites === 'function') {
-              STATE.composite = computeComposites(uiLen, uiCols);
-              STATE._compLen  = uiLen;
-              STATE._compCols = uiCols;
-              if (typeof logPipeline === 'function') logPipeline('Compositing', `${uiLen}m regular composites (auto-refreshed at export)`);
+      fields: {
+        phase1: {
+          source_rows: Object.fromEntries(['collar','survey','assay','geology'].map(table => [table,projectTableRows(table)])),
+          collar_csv:   tableToCSV('collar'),
+          survey_csv:   tableToCSV('survey'),
+                  assay_csv:   tableToCSV('assay'),
+          composite_csv: (() => {
+            // Task-fix: composited intervals as SEPARATE field (additive,
+            // non-breaking). Assay can prefer this when present.
+            // Stale-input guard: compLength edited without re-Compute →
+            // recompute here so the export ALWAYS matches what the UI shows.
+            {
+              const uiLen = Number((document.getElementById('compLen') || {}).value);
+              const uiCols = [...document.querySelectorAll('.comp-grade-cb:checked')].map(cb => cb.value);
+              const stale = uiLen > 0 && (uiLen !== STATE._compLen ||
+                              JSON.stringify(uiCols) !== JSON.stringify(STATE._compCols));
+              if (stale && typeof computeComposites === 'function') {
+                STATE.composite = computeComposites(uiLen, uiCols);
+                STATE._compLen  = uiLen;
+                STATE._compCols = uiCols;
+                if (typeof logPipeline === 'function') logPipeline('Compositing', `${uiLen}m regular composites (auto-refreshed at export)`);
+              }
             }
-          }
-          if (STATE.composite && STATE.composite.length && STATE._compLen > 0) {
-            const baseCols = ['hole_id','from_m','to_m','midx','midy','midz','lithology','recovery_pct'];
-            const outCols  = [...baseCols, ...(STATE._compCols || [])];
-            const lines    = ['# units: ' + (STATE._compCols || []).map(c=>`${c}=${_exportUnit(c)}`).join(', '), outCols.map(csvHeaderCell).join(',')];
-            STATE.composite.forEach(r => {
-              lines.push(outCols.map(c => csvEscape(r[c] === undefined ? '' : r[c])).join(','));
-            });
-            return lines.join('\n');
-          }
-          return '';
-        })(),
-        geology_csv:  tableToCSV('geology'),
-        merged_csv:   merged_csv,
+            if (STATE.composite && STATE.composite.length && STATE._compLen > 0) {
+              const baseCols = ['hole_id','from_m','to_m','midx','midy','midz','lithology','recovery_pct'];
+              const outCols  = [...baseCols, ...(STATE._compCols || [])];
+              const lines    = ['# units: ' + (STATE._compCols || []).map(c=>`${c}=${_exportUnit(c)}`).join(', '), outCols.map(csvHeaderCell).join(',')];
+              STATE.composite.forEach(r => {
+                lines.push(outCols.map(c => csvEscape(r[c] === undefined ? '' : r[c])).join(','));
+              });
+              return lines.join('\n');
+            }
+            return '';
+          })(),
+          geology_csv:  tableToCSV('geology'),
+          merged_csv:   merged_csv,
+        },
+        geologicalDomain: window.OrebitCoreDomain?.exportState(),
+        metadata: {
+          geometry:STATE.desurvey?{algorithm:STATE.desurvey.algorithm,assumptions:Object.entries(STATE.desurvey.holes).filter(([,h])=>h.assumptions?.length).map(([hole_id,h])=>({hole_id,codes:h.assumptions.slice()}))}:null,
+          collar_count:  STATE.collar.length,
+          survey_count:  STATE.survey.length,
+          assay_count:   STATE.assay.length,
+          geology_count: STATE.geology.length,
+          composited:         !!(STATE.composite && STATE.composite.length && STATE._compLen > 0),
+          composite_length_m: (STATE.composite && STATE.composite.length) ? STATE._compLen : null,
+          composite_count:    (STATE.composite || []).length,
+          merged_count:  STATE.merged ? STATE.merged.length : 0,
+          crs: STATE.crs,
+          coordinate_mode: window._coreUseProvidedXYZ ? 'supplied-assay-midpoints' : 'minimum-curvature-survey',
+          source_length_unit: STATE.lengthUnitSource || 'm',
+          bdl_mode:      STATE.bdlMode,
+          units:         STATE.units || {},
+          units_locked:  STATE.unitsLocked || {},
+          audit: {schemaVersion:1, changes:STATE.CHANGE_LOG || [], pipeline:window._pipelineLog || [], validationScope:window.OrebitCoreScope.record()},
+        },
+        edaReference: window.OrebitCoreEDAReference?.exportState() || null,
       },
-      geologicalDomain: window.OrebitCoreDomain?.exportState(),
-      metadata: {
-        geometry:STATE.desurvey?{algorithm:STATE.desurvey.algorithm,assumptions:Object.entries(STATE.desurvey.holes).filter(([,h])=>h.assumptions?.length).map(([hole_id,h])=>({hole_id,codes:h.assumptions.slice()}))}:null,
-        collar_count:  STATE.collar.length,
-        survey_count:  STATE.survey.length,
-        assay_count:   STATE.assay.length,
-        geology_count: STATE.geology.length,
-        composited:         !!(STATE.composite && STATE.composite.length && STATE._compLen > 0),
-        composite_length_m: (STATE.composite && STATE.composite.length) ? STATE._compLen : null,
-        composite_count:    (STATE.composite || []).length,
-        merged_count:  STATE.merged ? STATE.merged.length : 0,
-        crs: STATE.crs,
-        coordinate_mode: window._coreUseProvidedXYZ ? 'supplied-assay-midpoints' : 'minimum-curvature-survey',
-        source_length_unit: STATE.lengthUnitSource || 'm',
-        bdl_mode:      STATE.bdlMode,
-        units:         STATE.units || {},
-        units_locked:  STATE.unitsLocked || {},
-        audit: {schemaVersion:1, changes:STATE.CHANGE_LOG || [], pipeline:window._pipelineLog || [], validationScope:window.OrebitCoreScope.record()},
-      },
-      edaReference: window.OrebitCoreEDAReference?.exportState() || null,
     };
-  }
+  });
 
   /* ---- Parse CSV text into array-of-objects (reuses parseCSVLine) ---- */
   function parseCSVText(text) {

@@ -497,7 +497,7 @@ button:focus-visible, input:focus-visible {
 .subfolder-btn:hover { background: var(--bg-soft); color: var(--fg-body); }
 .subfolder.collapsed .subfolder-items { display: none; }
 .subfolder.collapsed .sub-chev { transform: rotate(-90deg); }
-.sub-chev { display: inline-block; font-size: 9px; transition: transform 0.14s ease; }
+.sub-chev { display: inline-block; font-size: 10px; transition: transform 0.14s ease; }
 .subfolder-items { display: flex; flex-direction: column; gap: 2px; }
 
 .tree-empty {
@@ -567,7 +567,6 @@ button:focus-visible, input:focus-visible {
 .quick-banner[data-quick-mode="done"] .qb-sub, .quick-banner[data-quick-mode="done"] .qb-track { display: none; }
 .qb-info { display: flex; flex-direction: column; gap: 3px; min-width: 200px; flex: 1; }
 .qb-title { font-weight: 600; font-size: var(--fs-14); color: var(--fg); }
-.qb-title .qb-node { color: var(--accent); }
 .qb-sub { font-size: var(--fs-12); color: var(--fg-body); }
 .qb-track { width: 100%; max-width: 360px; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 2px; }
 .qb-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.16s ease; }
@@ -739,7 +738,7 @@ button:focus-visible, input:focus-visible {
 .s3d-leg-sep { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.18); }
 .s3d-leg-sep .s3d-ramp { height: 74px; margin: 0; }
 .s3d-ramp-row { display: flex; align-items: stretch; justify-content: center; gap: 5px; margin: 4px 0; }
-.s3d-ramp-ticks { display: flex; flex-direction: column; justify-content: space-between; text-align: left; font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.s3d-ramp-ticks { display: flex; flex-direction: column; justify-content: space-between; text-align: left; font-size: 10px; font-variant-numeric: tabular-nums; }
 .s3d-legend-val { font-variant-numeric: tabular-nums; }
 .s3d-legend-key { display: flex; align-items: center; gap: 5px; margin-top: 4px; text-align: left; }
 .s3d-chip { width: 10px; height: 10px; flex: none; border-radius: 2px; }
@@ -936,9 +935,9 @@ input[type="color"].swatch-pick{width:22px;height:22px;padding:0;border:1px soli
 .s3d-sec-overlay.dock-open .ruler-y,.s3d-sec-overlay.dock-open .ruler-x{left:332px}
 .ruler-y-tick{font-size:10px;color:#e2e8f0;background:rgba(2,6,23,.65);padding:1px 4px;border-radius:3px}
 .ruler-x{position:absolute;left:24px;right:12px;bottom:34px;display:flex;justify-content:space-between}
-.ruler-x-tick{font-size:9.5px;color:#e2e8f0;background:rgba(2,6,23,.65);padding:1px 4px;border-radius:3px;white-space:nowrap}
+.ruler-x-tick{font-size:10px;color:#e2e8f0;background:rgba(2,6,23,.65);padding:1px 4px;border-radius:3px;white-space:nowrap}
 .s3d-sec-labels{position:absolute;inset:0}
-.s3d-sec-label{position:absolute;transform:translate(-50%,-50%);padding:1px 3px;border-radius:3px;background:rgba(2,6,23,.68);color:#e2e8f0;font:9.5px/1.2 ui-monospace,Menlo,monospace;white-space:nowrap}
+.s3d-sec-label{position:absolute;transform:translate(-50%,-50%);padding:1px 3px;border-radius:3px;background:rgba(2,6,23,.68);color:#e2e8f0;font:10px/1.2 ui-monospace,Menlo,monospace;white-space:nowrap}
 .s3d-sec-eoh{color:#fbbf24}
 .s3d-sec-collar{color:#7dd3fc}
 .s3d-sec-tag{color:#c4b5fd}

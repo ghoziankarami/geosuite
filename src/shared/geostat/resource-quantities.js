@@ -14,10 +14,11 @@
    if(item.volume>volumePerBlock*(1+1e-8))fail('RESOURCE_QUANTITY_SUPPORT_OVERLAP');
    byBlock.set(row.blockIndex,item);
   }
+  const isEn=!!(root.OrebitGradeUnits.isEnergy&&root.OrebitGradeUnits.isEnergy(normalized));
   const selected=new Set(selectedIndexes),out={supported:blank(),estimated:blank(),selected:blank(),unestimated:blank(),domains:Object.create(null)};
   const add=(target,index,volume,grade,density)=>{
    target.blocks++;target.volume+=volume;target.tonnes+=volume*density;
-   if(Number.isFinite(grade)){const weight=root.OrebitGradeUnits.isVolumetric(normalized)?volume:volume*density;target.gradeWeight+=weight*grade;target.gradeDenominator+=weight;target.metalTonnes+=root.OrebitGradeUnits.containedTonnes(volume*density,volume,grade,normalized);}
+   if(Number.isFinite(grade)){const weight=root.OrebitGradeUnits.isVolumetric(normalized)?volume:volume*density;target.gradeWeight+=weight*grade;target.gradeDenominator+=weight;if(isEn)target.energyGJ=(target.energyGJ||0)+root.OrebitGradeUnits.containedEnergyGJ(volume*density,grade,normalized);else target.metalTonnes+=root.OrebitGradeUnits.containedTonnes(volume*density,volume,grade,normalized);}
   };
   for(const [index,support] of byBlock){
    const density=densities[index],grade=grades[index];if(!(Number.isFinite(density)&&density>0))fail('RESOURCE_QUANTITY_DENSITY_INVALID');
@@ -32,7 +33,8 @@
   }
   for(const value of [...Object.values(out).filter(v=>v&&typeof v==='object'&&'blocks'in v),...Object.values(out.domains)]){
    value.meanGrade=value.gradeDenominator?value.gradeWeight/value.gradeDenominator:null;
-   if(value.meanGrade===null)value.metalTonnes=null;
+   if(isEn){value.metalTonnes=null;value.energyGJ=value.meanGrade===null?null:(value.energyGJ===undefined?0:value.energyGJ);}
+   else if(value.meanGrade===null)value.metalTonnes=null;
    delete value.gradeWeight;delete value.gradeDenominator;
    value.mt=value.tonnes/1e6;value.volMm3=value.volume/1e6;
   }

@@ -1413,6 +1413,7 @@ header.orebit-header .toolbar .orebit-ai-header-btn:hover {{ background: var(--b
 }}
 .orebit-chat-disclosure strong {{ font-size: 12.5px !important; color: var(--fg) !important; }}
 .orebit-chat-disclosure ul {{ margin: 0 !important; padding-left: 18px !important; font-size: 12px !important; line-height: 1.45 !important; color: var(--fg-body, var(--fg)) !important; }}
+.orebit-chat-disclosure[hidden]{{display:none!important}}
 .orebit-chat-disclosure.is-consented ul{{display:none!important}}
 .orebit-chat-messages{{display:flex!important;flex-direction:column!important;gap:8px!important;flex:1 1 auto!important}}
 .orebit-chat-empty{{font-size:12.5px!important;color:var(--fg-mute,#64748b)!important;line-height:1.5!important;margin:4px 0!important}}

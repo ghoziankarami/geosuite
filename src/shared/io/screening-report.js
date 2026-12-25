@@ -397,8 +397,10 @@
    const isAuditFormat=idx('OK_GRADE')<0&&idx('OK')>=0;
    const unit=summary?.gradeUnit||'';
    const volumetric=unit==='kg/m³'||unit==='g/m³'||unit==='kg/m3'||unit==='g/m3';
+   const energy=unit==='kcal/kg'||unit==='MJ/kg'||unit==='kcalkg'||unit==='mjkg';
+   const energyFactor=(unit==='MJ/kg'||unit==='mjkg')?1:0.0041868;
    const blocks=[];
-   let estimatedBlocks=0,tonnes=0,volume=0,gradeWeight=0,gradeDenom=0,metalTonnes=0;
+   let estimatedBlocks=0,tonnes=0,volume=0,gradeWeight=0,gradeDenom=0,metalTonnes=0,energyGJ=0;
    const metalFactor=unit==='%'?0.01:unit==='g/t'||unit==='ppm'||unit==='g/m³'||unit==='g/m3'?1e-6:unit==='ppb'?1e-9:unit==='kg/m³'||unit==='kg/m3'?1e-3:0;
    for(let r=1;r<dataLines.length;r++){
      const cells=splitRow(dataLines[r]);
@@ -419,7 +421,8 @@
          const m=effVol*dens;
          const w=volumetric?effVol:m;
          tonnes+=m;volume+=effVol;gradeWeight+=w*grade;gradeDenom+=w;
-         if(volumetric)metalTonnes+=effVol*grade*metalFactor;
+         if(energy)energyGJ+=m*grade*energyFactor;
+         else if(volumetric)metalTonnes+=effVol*grade*metalFactor;
          else metalTonnes+=m*grade*metalFactor;
        }
      }
@@ -433,7 +436,8 @@
      totals:{
        blocks:totalBlocks,estimatedBlocks,notEstimatedBlocks,coveragePct,
        tonnes,mt:tonnes/1e6,volume,volMm3:volume/1e6,
-       meanGrade,metalTonnes:meanGrade===null?null:metalTonnes
+       meanGrade,metalTonnes:(energy||meanGrade===null)?null:metalTonnes,
+       energyGJ:(!energy||meanGrade===null)?null:energyGJ
      }
    };
  }

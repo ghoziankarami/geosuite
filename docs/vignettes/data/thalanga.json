@@ -21862,9 +21862,9 @@
     },
     "img_variogram": "thalanga-10-resource-variogram.png",
     "suggested_block_size": [
-      15,
-      15,
-      8
+      30,
+      30,
+      2
     ],
     "blocks": {
       "size": [
@@ -22242,5 +22242,5 @@
     ],
     "tonnes_Mt_at_3_6": 4.973
   },
-  "runtime_s": 72
+  "runtime_s": 73
 }

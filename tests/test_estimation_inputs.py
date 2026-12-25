@@ -299,6 +299,10 @@ def main():
         pg.evaluate("() => { variogramState.model = {type: 'spherical', nugget: 0.1, sill: 1, range: 150}; }")
         pg.evaluate("showTab(5)")
         time.sleep(0.8)
+        # Full-height columns: the default 3D envelope stops each column at its own M1
+        # samples, so it holds no M0 ground for the boundary to remove.
+        # test_resource_kriging_worker.py covers the boundary under the default envelope.
+        pg.evaluate("setResourceEnvelope('xy', 25)")
         pg.evaluate("""async () => { ['bmX','bmY'].forEach(id => document.getElementById(id).value = 25);
                                      document.getElementById('bmZ').value = 4; await generateBlocks(); }""")
         pg.evaluate("showTab(6)")

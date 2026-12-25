@@ -668,7 +668,9 @@ tr:hover td { background: var(--bg-alt); }
 
   /* Plot containers: shrink min-height for mobile screens */
   .plot-container { min-height: 280px !important; }
-  #d3Plot, [id*="3d"], [id$="Plot3d"] { min-height: 360px !important; }
+  /* Not Plotly's toolbar: its random id (modebar-83da5d) can contain "3d", and a
+     360px toolbar covers the plot so touch never reaches it (WP-128). */
+  #d3Plot, [id*="3d"]:not(.modebar,button), [id$="Plot3d"] { min-height: 360px !important; }
 
   /* CHANGED 2026-07-28: mobile responsive — stack grids, smaller tables, tighter spacing */
   .grid-2 { grid-template-columns: 1fr !important; }

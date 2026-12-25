@@ -467,3 +467,24 @@ async function validateAssayCheckpointReturnContext(packet,data,parentContexts) 
       context.export?.revision===packet.source.exportRevision))_opcFail('ASSAY_CHECKPOINT_RETURN_PARENT_CONFLICT');
   return packet;
 }
+
+const _opcBundles=Object.create(null);
+function registerBundleSource(phase,fn){_opcBundles[phase]=fn;}
+function buildBundle(name,spec){
+  let c=spec;
+  if(!c){
+    const b=typeof window!=='undefined'&&window.OREBIT_BUILD_ID||'';
+    const p=b.startsWith('core-')?'Core':b.startsWith('assay-')?'Assay':b.startsWith('resource-')?'Resource':Object.keys(_opcBundles)[0];
+    if(!p||!_opcBundles[p])_opcFail('PROJECT_SOURCE_PHASE_INVALID');
+    c=_opcBundles[p](name);
+  }
+  const now=new Date().toISOString(),out={schema:'orebit-project',schemaVersion:c.schemaVersion??2,sourcePhase:c.sourcePhase,name:name||c.defaultName||'Untitled Project',version:c.version??'1.0',created:now,modified:now};
+  if(c.phase)out.phase=c.phase;
+  if(c.includeHandoff){
+    const h=typeof OrebitHandoff==='object'?OrebitHandoff:null;
+    out.parentContexts=h?h.contexts():[];
+    out.geologicalDomain=c.geologicalDomain!==undefined?c.geologicalDomain:(h?h.domain():null);
+  }
+  if(c.data!==undefined){const d=c.data;out.data={rows:d?.rows||[],cols:d?.cols||[],name:d?.name??null};}
+  return c.fields?Object.assign(out,c.fields):out;
+}

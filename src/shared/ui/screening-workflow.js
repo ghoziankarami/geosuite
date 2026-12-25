@@ -284,7 +284,7 @@
       if(head){
         const q=(v,d)=>OrebitScreeningReport.quantity(v,d)??'—';
         return tr('result',{quantity:q(head.quantity,3),qunit:head.quantityUnit,grade:q(head.grade,3),unit:OrebitScreeningReport.unitLabel(head.unit),element:head.elementLabel,
-          metal:q(head.metalTonnes,0),estimated:head.estimatedBlocks.toLocaleString(),blocks:head.blocks.toLocaleString(),pct:q(head.estimatedBlocks/head.blocks*100,0)})
+          metal:(head.metalTonnes!=null&&Math.abs(head.metalTonnes)<1?(OrebitScreeningReport.summaryNumber(head.metalTonnes)??'—'):q(head.metalTonnes,0)),estimated:head.estimatedBlocks.toLocaleString(),blocks:head.blocks.toLocaleString(),pct:q(head.estimatedBlocks/head.blocks*100,0)})
           +' '+tr(head.solid?'resultSolid':'resultEnvelope')+(head.densitySource==='assumed-uniform'?' '+tr('resultDensityAssumed'):'');
       }
       if(n===6)return tr('estimated',{status:tr(estimState.done?'complete':'notComplete')});
@@ -387,8 +387,10 @@
     nav.querySelectorAll('.tab').forEach((el,i)=>{
       const stage=i+1,index=F?F.STEPS.findIndex(step=>step.panels[0]===stage):stages.indexOf(stage);
       if(index>=0)el.dataset.workflowStep=String(index+1);else delete el.dataset.workflowStep;
-      el.setAttribute('aria-label',el.textContent.trim());
-      el.setAttribute('title',el.textContent.trim());
+      const lbl=el.textContent.trim();
+      el.setAttribute('aria-label',lbl);
+      el.setAttribute('title',lbl);
+      const sp=el.querySelector('span');if(sp)sp.setAttribute('title',lbl);
       if(stage===n)el.setAttribute('aria-current','page');
       else if(F&&stage!==1&&F.stepOf(n)?.panels[0]===stage)el.setAttribute('aria-current','step');
       else el.removeAttribute('aria-current');

@@ -6,7 +6,7 @@ const base=existsSync(new URL('../../../src/shared/io/project-capsule.js',import
 const columns = readFileSync(new URL(base+'src/shared/io/columns.js', import.meta.url), 'utf8');
 const capsule = readFileSync(new URL(base+'src/shared/io/project-capsule.js', import.meta.url), 'utf8');
 const sandbox = { crypto: webcrypto, TextEncoder, console };
-runInNewContext(columns + '\n' + capsule + '\nglobalThis.api={createProjectHandoffContext,validateProjectHandoffContext,validateProjectParentContext,sealProjectCapsule,validateProjectCapsule,createCoreHandoffContext,validateCoreHandoffContext,createAssayEDAReference,validateAssayEDAReference,compactAssayEDAReference,createAssayCheckpointReturn,validateAssayCheckpointReturn,reviewedGeologicalSnapshot,_opcAssayReferenceDigest,_opcCompactDomainMeasurements,_opcDomainMeasurements};', sandbox);
+runInNewContext(columns + '\n' + capsule + '\nglobalThis.api={buildBundle,registerBundleSource,createProjectHandoffContext,validateProjectHandoffContext,validateProjectParentContext,sealProjectCapsule,validateProjectCapsule,createCoreHandoffContext,validateCoreHandoffContext,createAssayEDAReference,validateAssayEDAReference,compactAssayEDAReference,createAssayCheckpointReturn,validateAssayCheckpointReturn,reviewedGeologicalSnapshot,_opcAssayReferenceDigest,_opcCompactDomainMeasurements,_opcDomainMeasurements};', sandbox);
 const { sealProjectCapsule, validateProjectCapsule, createCoreHandoffContext, validateCoreHandoffContext, createAssayEDAReference, validateAssayEDAReference, compactAssayEDAReference, createAssayCheckpointReturn, validateAssayCheckpointReturn } = sandbox.api;
 let passed = 0;
 function check(ok, message) { if (!ok) throw new Error(message); passed++; console.log('PASS', message); }
@@ -168,4 +168,24 @@ for(const ids of [[-1],[.5],[2],null]){
  let rejected=false;try{sandbox.api._opcDomainMeasurements(encoded,{domainMeasurementIds:ids});}catch(e){rejected=e.message==='ESTIMATION_MEMBERSHIP_AUDIT_INVALID';}
  check(rejected,'Invalid audit references cannot resolve to fabricated measurements');
 }
+// Shared buildBundle() produces phase-accurate envelopes via direct spec and registered collector.
+const builtDirect = sandbox.api.buildBundle('direct-assay', {
+  sourcePhase: 'Assay', phase: 'P2', data: assay.data, fields: { units: { ni_pct: '%' } },
+});
+check(builtDirect.schema === 'orebit-project' && builtDirect.schemaVersion === 2 && builtDirect.sourcePhase === 'Assay'
+  && builtDirect.name === 'direct-assay' && builtDirect.phase === 'P2' && builtDirect.units.ni_pct === '%'
+  && builtDirect.data.rows.length === assay.data.rows.length, 'buildBundle builds phase envelope from explicit spec');
+sandbox.api.registerBundleSource('Resource', () => ({
+  sourcePhase: 'Resource', phase: 'P3', data: assay.data, fields: { declaredCrs: 'EPSG:32750' },
+}));
+// An unnamed dataset stays null; '' would come back as a name of its own.
+const unnamed = sandbox.api.buildBundle('p', { sourcePhase: 'Assay', data: { rows: [], cols: [] } });
+check(unnamed.data.name === null, 'buildBundle keeps an unnamed dataset unnamed');
+const builtRegistered = sandbox.api.buildBundle('reg-resource');
+check(builtRegistered.sourcePhase === 'Resource' && builtRegistered.phase === 'P3'
+  && builtRegistered.declaredCrs === 'EPSG:32750' && builtRegistered.name === 'reg-resource',
+  'buildBundle dispatches to registered phase collector');
+await sealProjectCapsule(builtRegistered);
+check((await validateProjectCapsule(builtRegistered)).sourcePhase === 'Resource',
+  'buildBundle output seals and validates through project capsule');
 console.log('shared project capsule:', passed, 'checks passed');

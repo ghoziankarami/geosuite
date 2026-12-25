@@ -14,6 +14,7 @@ import collections
 import errno
 import hmac
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -404,6 +405,14 @@ class _ExclusiveServer(ThreadingHTTPServer):
 
 
 MCP_MAX_BODY_BYTES = 256 * 1024
+MCP_DISK_IMPORT_MAX_FILE_BYTES = 64 * 1024 * 1024
+MCP_DISK_IMPORT_MAX_TOTAL_BYTES = 128 * 1024 * 1024
+MCP_DISK_IMPORT_MAX_FILES = 32
+_MCP_FORBIDDEN_CMD_RE = re.compile(
+    r"(?:^|[\s._-])(approve|review|top[-_]?cut|repair|delete|export)(?:$|[\s._-])",
+    re.IGNORECASE,
+)
+_MCP_CSV_EXTS = (".csv", ".txt")
 MCP_RATE_LIMIT_MAX = 60
 MCP_RATE_LIMIT_WINDOW = 10.0
 MCP_BRIDGE_POLL_TIMEOUT = 20.0
@@ -412,6 +421,22 @@ MCP_BRIDGE_LIST_TIMEOUT = 10.0
 MCP_PROTOCOL_VERSION = "2024-11-05"
 MCP_SERVER_NAME = "orebit-geosuite-desktop"
 MCP_SERVER_VERSION = "1.0.0"
+MCP_INSTRUCTIONS = (
+    "GeoSuite Desktop workflow (import to PitOpt): "
+    "1) Core: call data_importPath with a local folder or CSV files (one in-app session approval), "
+    "check validation_findings, run data_prepare (desurvey+merge), inspect domain_summary. "
+    "For domaining, call domain_createDraft from lithology codes and domain_buildSolid (pass maxEdge matching drill-line spacing if needed), "
+    "then stop for the human geologist to review and approve the solid in Core stage 14 (agents can never approve domains). "
+    "2) Handoff: call module_handoff with target Assay or Resource. "
+    "3) Assay (optional): inspect assay_summary, run data_prepare (composites), then module_handoff to Resource. "
+    "4) Resource: configure setup_setElement / setup_setDomain / setup_setDensity / setup_setBlockSize if needed, "
+    "run estimate_run, inspect estimate_result and estimate_cutoffs, capture white-background PNGs with plot_capture "
+    "(section and variogram return all stage plots) or plot_custom, and optionally share the screening PDF with "
+    "report_sharePdf (requires in-app confirmation; preserve the PDF attachment). "
+    "5) PitOpt: export the block model CSV manually in Resource (file exports, approvals, reviews, top-cut, repair "
+    "and delete always require a human click in GeoSuite), then load it in PitOpt for pit optimization. "
+    "All module tools are listed up front; calling a tool from another module explains the missing step."
+)
 
 # stdio <-> HTTP bridge written next to the connection file on enable. Agents register this
 # one static command, so the per-launch port and token never have to be pasted again.
@@ -425,6 +450,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONN = os.environ.get("GS_MCP_JSON") or os.path.join(HERE, "geosuite-mcp.json")
 OFF = ("GeoSuite Desktop is not reachable. Ask the user to open GeoSuite Desktop, open a project, "
        "then AI > Local MCP Server > Enable. Then retry.")
+INSTRUCTIONS = (
+    "GeoSuite Desktop workflow (import to PitOpt): "
+    "1) Core: call data_importPath with a local folder or CSV files (one in-app session approval), "
+    "check validation_findings, run data_prepare (desurvey+merge), inspect domain_summary. "
+    "For domaining, call domain_createDraft from lithology codes and domain_buildSolid (pass maxEdge matching drill-line spacing if needed), "
+    "then stop for the human geologist to review and approve the solid in Core stage 14 (agents can never approve domains). "
+    "2) Handoff: call module_handoff with target Assay or Resource. "
+    "3) Assay (optional): inspect assay_summary, run data_prepare (composites), then module_handoff to Resource. "
+    "4) Resource: configure setup_setElement / setup_setDomain / setup_setDensity / setup_setBlockSize if needed, "
+    "run estimate_run, inspect estimate_result and estimate_cutoffs, capture white-background PNGs with plot_capture "
+    "(section and variogram return all stage plots) or plot_custom, and optionally share the screening PDF with "
+    "report_sharePdf (requires in-app confirmation; preserve the PDF attachment). "
+    "5) PitOpt: export the block model CSV manually in Resource (file exports, approvals, reviews, top-cut, repair "
+    "and delete always require a human click in GeoSuite), then load it in PitOpt for pit optimization. "
+    "All module tools are listed up front; calling a tool from another module explains the missing step."
+)
 
 
 def forward(msg):
@@ -442,8 +483,8 @@ def reply(msg):
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": (msg.get("params") or {}).get("protocolVersion", "2024-11-05"),
             "capabilities": {"tools": {"listChanged": False}},
-            "instructions": "Use plot_capture for the active chart or plot_custom for supplied series. Show returned PNG images inline when supported. To share a report, call report_sharePdf if listed and wait for in-app confirmation. Preserve the PDF attachment.",
-                            "serverInfo": {"name": "orebit-geosuite", "version": "1.0.0"}}}
+            "instructions": INSTRUCTIONS,
+            "serverInfo": {"name": "orebit-geosuite", "version": "1.0.0"}}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
     try:
@@ -510,6 +551,109 @@ def _mcp_tool_name(command_name):
     whole tool list otherwise, so dotted command names never reach the agent.
     """
     return _MCP_TOOL_NAME_INVALID.sub("_", command_name)[:64]
+
+
+def _mcp_is_forbidden_command(command_name):
+    return bool(
+        isinstance(command_name, str) and _MCP_FORBIDDEN_CMD_RE.search(command_name)
+    )
+
+
+def _has_parent_traversal(raw_path):
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+        return True
+    return ".." in re.split(r"[/\\]+", raw_path)
+
+
+def _is_within_dir(target_real, root_real):
+    try:
+        return os.path.commonpath([root_real, target_real]) == root_real
+    except ValueError:
+        return False
+
+
+def _is_filesystem_root(real_path):
+    norm = os.path.normpath(real_path)
+    parent = os.path.dirname(norm)
+    return parent == norm
+
+
+def _is_valid_csv_target(real_path):
+    base = os.path.basename(real_path)
+    return (
+        bool(base)
+        and not base.startswith(".")
+        and os.path.isfile(real_path)
+        and real_path.lower().endswith(_MCP_CSV_EXTS)
+    )
+
+
+def _apply_csv_column_renames(text, filename, columns_map):
+    """Optionally rename CSV header cells in memory before passing to GeoSuite's parser."""
+    if not isinstance(columns_map, dict) or not columns_map:
+        return text
+    raw_map = (
+        columns_map[filename]
+        if (filename in columns_map and isinstance(columns_map[filename], dict))
+        else columns_map
+    )
+    lookup = {
+        k.strip().lower(): v.strip()
+        for k, v in raw_map.items()
+        if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+    }
+    if not lookup:
+        return text
+    lines = text.splitlines(keepends=True)
+    header_idx = None
+    for i, ln in enumerate(lines):
+        stripped = ln.lstrip("\ufeff").strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        header_idx = i
+        break
+    if header_idx is None:
+        return text
+    raw_line = lines[header_idx]
+    eol = (
+        "\r\n"
+        if raw_line.endswith("\r\n")
+        else (
+            "\n"
+            if raw_line.endswith("\n")
+            else ("\r" if raw_line.endswith("\r") else "")
+        )
+    )
+    body = raw_line[: -len(eol)] if eol else raw_line
+    bom = "\ufeff" if body.startswith("\ufeff") else ""
+    if bom:
+        body = body[1:]
+    # Detect delimiter (comma, semicolon, or tab) matching GeoSuite's parser
+    delim = ","
+    for cand in (";", "\t", ","):
+        if body.count(cand) > body.count(delim):
+            delim = cand
+    import csv as _csv
+    import io as _io
+
+    parsed_headers = next(_csv.reader([body], delimiter=delim), None)
+    if not parsed_headers:
+        return text
+    changed = False
+    new_headers = []
+    for h in parsed_headers:
+        mapped = lookup.get(h.strip().lower())
+        if mapped:
+            new_headers.append(mapped)
+            changed = True
+        else:
+            new_headers.append(h)
+    if not changed:
+        return text
+    buf = _io.StringIO()
+    _csv.writer(buf, delimiter=delim, lineterminator="").writerow(new_headers)
+    lines[header_idx] = bom + buf.getvalue() + eol
+    return "".join(lines)
 
 
 def _command_to_mcp_tool(spec):
@@ -730,7 +874,7 @@ def _make_mcp_handler(controller):
                         "result": {
                             "protocolVersion": MCP_PROTOCOL_VERSION,
                             "capabilities": {"tools": {"listChanged": False}},
-                            "instructions": "Use plot_capture for the active chart or plot_custom for supplied series. Show returned PNG images inline when supported. To share a report, call report_sharePdf if listed and wait for in-app confirmation. Preserve the PDF attachment.",
+                            "instructions": MCP_INSTRUCTIONS,
                             "serverInfo": {
                                 "name": MCP_SERVER_NAME,
                                 "version": MCP_SERVER_VERSION,
@@ -808,12 +952,63 @@ def _make_mcp_handler(controller):
                         },
                     )
                     return
-                ok_res, cmd_result, err = controller.dispatch_bridge(
-                    "call",
-                    name=controller.resolve_tool_name(tool_name.strip()),
-                    arguments=tool_args,
-                    timeout=controller.call_timeout,
-                )
+                raw_tool_name = tool_name.strip()
+                if raw_tool_name.startswith("__"):
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": json.dumps(
+                                            {
+                                                "ok": False,
+                                                "reason": f'Unknown command "{raw_tool_name}".',
+                                            }
+                                        ),
+                                    }
+                                ],
+                                "structuredContent": {
+                                    "ok": False,
+                                    "reason": f'Unknown command "{raw_tool_name}".',
+                                },
+                                "isError": True,
+                            },
+                        },
+                    )
+                    return
+                # Strip any reserved internal _mcp* keys so external MCP clients cannot forge session state.
+                clean_args = {
+                    k: v
+                    for k, v in tool_args.items()
+                    if not (isinstance(k, str) and k.startswith("_mcp"))
+                }
+                resolved_name = controller.resolve_tool_name(raw_tool_name)
+                if resolved_name in ("data.importPath", "data_importPath"):
+                    ok_res, cmd_result, err = controller.handle_disk_import(clean_args)
+                else:
+                    wants_raw = (
+                        clean_args.get("raw") is True
+                        or clean_args.get("includeRaw") is True
+                    )
+                    allow_session = (
+                        controller.is_session_compute_approved()
+                        and not _mcp_is_forbidden_command(resolved_name)
+                        and resolved_name not in ("report.sharePdf", "report_sharePdf")
+                        and not wants_raw
+                    )
+                    if allow_session:
+                        clean_args = dict(clean_args)
+                        clean_args["_mcpSessionApproved"] = True
+                    ok_res, cmd_result, err = controller.dispatch_bridge(
+                        "call",
+                        name=resolved_name,
+                        arguments=clean_args,
+                        timeout=controller.call_timeout,
+                    )
                 if not ok_res or not isinstance(cmd_result, dict):
                     self._send_json(
                         200,
@@ -828,43 +1023,56 @@ def _make_mcp_handler(controller):
                     )
                     return
                 attachment = cmd_result.pop("_mcp_attachment", None)
+                attachments = cmd_result.pop("_mcp_attachments", None)
                 content = [
                     {"type": "text", "text": json.dumps(cmd_result, ensure_ascii=False)}
                 ]
-                if cmd_result.get("ok") and isinstance(attachment, dict):
-                    data, mime, name = (
-                        attachment.get(k) for k in ("data", "mime", "name")
-                    )
-                    if (
-                        mime in ("image/png", "application/pdf")
-                        and isinstance(data, str)
-                        and len(data) <= 6 * 1024 * 1024
-                    ):
-                        try:
-                            raw = base64.b64decode(data, validate=True)
-                        except ValueError:
-                            raw = b""
-                        if mime == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n"):
-                            content.insert(
-                                0, {"type": "image", "mimeType": mime, "data": data}
-                            )
-                        elif (
-                            mime == "application/pdf"
-                            and raw.startswith(b"%PDF-")
-                            and isinstance(name, str)
-                            and re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.pdf", name)
+                att_list = []
+                if isinstance(attachments, list) and attachments:
+                    att_list = [a for a in attachments if isinstance(a, dict)]
+                elif isinstance(attachment, dict):
+                    att_list = [attachment]
+                if cmd_result.get("ok") and att_list:
+                    images_added = []
+                    resources_added = []
+                    for att in att_list[:8]:
+                        data, mime, name = (
+                            att.get(k) for k in ("data", "mime", "name")
+                        )
+                        if (
+                            mime in ("image/png", "application/pdf")
+                            and isinstance(data, str)
+                            and len(data) <= 6 * 1024 * 1024
                         ):
-                            content.append(
-                                {
-                                    "type": "resource",
-                                    "resource": {
-                                        "uri": "orebit://report/" + name,
-                                        "mimeType": mime,
-                                        "blob": data,
-                                    },
-                                }
-                            )
-                    if len(content) == 1:
+                            try:
+                                raw = base64.b64decode(data, validate=True)
+                            except ValueError:
+                                raw = b""
+                            if mime == "image/png" and raw.startswith(
+                                b"\x89PNG\r\n\x1a\n"
+                            ):
+                                images_added.append(
+                                    {"type": "image", "mimeType": mime, "data": data}
+                                )
+                            elif (
+                                mime == "application/pdf"
+                                and raw.startswith(b"%PDF-")
+                                and isinstance(name, str)
+                                and re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.pdf", name)
+                            ):
+                                resources_added.append(
+                                    {
+                                        "type": "resource",
+                                        "resource": {
+                                            "uri": "orebit://report/" + name,
+                                            "mimeType": mime,
+                                            "blob": data,
+                                        },
+                                    }
+                                )
+                    if images_added or resources_added:
+                        content = images_added + content + resources_added
+                    else:
                         cmd_result = {
                             "ok": False,
                             "reason": "Attachment is invalid or exceeds the MCP transfer limit. Save it from the app.",
@@ -930,6 +1138,9 @@ class MCPController:
         self._clients = {}
         self._active_client_id = None
         self._pending = {}
+        # WP-122: once-per-session approved folder & compute permission (memory-only, cleared on disable/exit).
+        self._session_permission = None
+        self._staged_imports = {}
 
     def _publish_connection(self):
         """Write url+token (0600) and the stdio bridge so agents keep one static config."""
@@ -966,6 +1177,20 @@ class MCPController:
         with self._lock:
             return self._token if self.enabled else None
 
+    def _claude_desktop_config(self):
+        bridge_path = os.path.abspath(
+            os.path.join(self.connect_dir, MCP_BRIDGE_FILENAME)
+        )
+        uv_cmd = shutil.which("uv") or "uv"
+        return bridge_path, {
+            "mcpServers": {
+                "orebit-geosuite": {
+                    "command": uv_cmd,
+                    "args": ["run", "--no-project", "--quiet", bridge_path],
+                }
+            }
+        }
+
     def status(self, include_token=False):
         with self._lock:
             out = {
@@ -975,6 +1200,10 @@ class MCPController:
                 else None,
                 "port": self._port if self.enabled else None,
             }
+            if self.enabled:
+                bridge_path, cd_cfg = self._claude_desktop_config()
+                out["bridgePath"] = bridge_path
+                out["claudeDesktopConfig"] = cd_cfg
             if include_token and self.enabled:
                 out["token"] = self._token
             return out
@@ -984,11 +1213,14 @@ class MCPController:
             raise ValueError("MCP server may only bind to loopback 127.0.0.1")
         with self._lock:
             if self.enabled and self._server is not None:
+                bridge_path, cd_cfg = self._claude_desktop_config()
                 return {
                     "enabled": True,
                     "url": f"http://127.0.0.1:{self._port}/mcp",
                     "port": self._port,
                     "token": self._token,
+                    "bridgePath": bridge_path,
+                    "claudeDesktopConfig": cd_cfg,
                 }
             handler = _make_mcp_handler(self)
             server = _ExclusiveServer((host, int(port)), handler)
@@ -996,16 +1228,21 @@ class MCPController:
             self._port = server.server_port
             self._token = secrets.token_urlsafe(32)
             self.enabled = True
+            self._session_permission = None
+            self._staged_imports.clear()
             self.rate_limiter.reset()
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             self._thread = thread
             thread.start()
             self._publish_connection()
+            bridge_path, cd_cfg = self._claude_desktop_config()
             return {
                 "enabled": True,
                 "url": f"http://127.0.0.1:{self._port}/mcp",
                 "port": self._port,
                 "token": self._token,
+                "bridgePath": bridge_path,
+                "claudeDesktopConfig": cd_cfg,
             }
 
     def rotate_token(self):
@@ -1019,11 +1256,14 @@ class MCPController:
                 }
             self._token = secrets.token_urlsafe(32)
             self._publish_connection()
+            bridge_path, cd_cfg = self._claude_desktop_config()
             return {
                 "enabled": True,
                 "url": f"http://127.0.0.1:{self._port}/mcp",
                 "port": self._port,
                 "token": self._token,
+                "bridgePath": bridge_path,
+                "claudeDesktopConfig": cd_cfg,
             }
 
     def disable(self):
@@ -1034,6 +1274,8 @@ class MCPController:
             self._port = None
             self._token = None
             self.enabled = False
+            self._session_permission = None
+            self._staged_imports.clear()
             self._withdraw_connection()
             for client in self._clients.values():
                 client["queue"].clear()
@@ -1055,6 +1297,421 @@ class MCPController:
 
     def stop(self):
         return self.disable()
+
+    def session_permission_status(self):
+        with self._lock:
+            perm = self._session_permission
+            if not self.enabled or not perm:
+                return {"approved": False, "folder": None, "actions": []}
+            return {
+                "approved": True,
+                "folder": perm["folder"],
+                "actions": list(perm["actions"]),
+            }
+
+    def clear_session_permission(self):
+        with self._lock:
+            self._session_permission = None
+            self._staged_imports.clear()
+
+    def is_session_compute_approved(self):
+        with self._lock:
+            return bool(
+                self.enabled
+                and self._session_permission
+                and "compute" in self._session_permission.get("actions", ())
+            )
+
+    def take_staged_import(self, stage_id):
+        if not isinstance(stage_id, str) or not stage_id:
+            return None
+        with self._lock:
+            return self._staged_imports.pop(stage_id, None)
+
+    def _resolve_import_targets(self, args):
+        """Strictly validate folder/file paths for WP-122 before any approval or disk read."""
+        if not isinstance(args, dict):
+            return None, None, "Arguments must be an object."
+        raw_path = args.get("path")
+        raw_files = args.get("files")
+        if raw_path is None and raw_files is None:
+            return (
+                None,
+                None,
+                "Pass a local folder or file in 'path', or a list of file paths in 'files'.",
+            )
+        if raw_path is not None and not isinstance(raw_path, str):
+            return None, None, "Argument 'path' must be a string."
+        if raw_files is not None and (
+            not isinstance(raw_files, list)
+            or not raw_files
+            or len(raw_files) > MCP_DISK_IMPORT_MAX_FILES
+            or any(not isinstance(f, str) or not f.strip() for f in raw_files)
+        ):
+            return (
+                None,
+                None,
+                f"Argument 'files' must be a non-empty list of 1..{MCP_DISK_IMPORT_MAX_FILES} file path strings.",
+            )
+
+        with self._lock:
+            approved_folder = (
+                self._session_permission["folder"]
+                if (self.enabled and self._session_permission)
+                else None
+            )
+
+        if raw_path is not None and _has_parent_traversal(raw_path):
+            return None, None, "Path traversal ('..') or NUL byte is not allowed."
+        if raw_files is not None:
+            for rf in raw_files:
+                if _has_parent_traversal(rf):
+                    return (
+                        None,
+                        None,
+                        "Path traversal ('..') or NUL byte is not allowed.",
+                    )
+
+        candidate_folder = None
+        targets = []
+
+        if raw_path is not None:
+            expanded = os.path.expanduser(raw_path.strip())
+            abs_p = os.path.abspath(expanded)
+            if os.path.isdir(abs_p):
+                real_dir = os.path.realpath(abs_p)
+                if _is_filesystem_root(real_dir):
+                    return (
+                        None,
+                        None,
+                        "Filesystem root folder cannot be approved for import.",
+                    )
+                if approved_folder and not _is_within_dir(real_dir, approved_folder):
+                    return (
+                        None,
+                        None,
+                        "Folder is outside the approved session folder. Disable and re-enable MCP to approve a different folder.",
+                    )
+                candidate_folder = approved_folder or real_dir
+                if raw_files is not None:
+                    for rf in raw_files:
+                        f_exp = os.path.expanduser(rf.strip())
+                        f_abs = (
+                            f_exp
+                            if os.path.isabs(f_exp)
+                            else os.path.abspath(os.path.join(abs_p, f_exp))
+                        )
+                        if not os.path.exists(f_abs):
+                            return None, None, f"File not found: {rf}"
+                        f_real = os.path.realpath(f_abs)
+                        if not _is_within_dir(f_real, real_dir) or (
+                            approved_folder
+                            and not _is_within_dir(f_real, approved_folder)
+                        ):
+                            return (
+                                None,
+                                None,
+                                f"Path or symlink escapes the approved folder: {rf}",
+                            )
+                        if not _is_valid_csv_target(f_real):
+                            return (
+                                None,
+                                None,
+                                f"Only regular non-hidden .csv/.txt files can be imported: {rf}",
+                            )
+                        targets.append((os.path.basename(f_abs), f_real))
+                else:
+                    try:
+                        entries = sorted(os.listdir(real_dir))
+                    except OSError as exc:
+                        return None, None, f"Cannot read folder: {exc}"
+                    for name in entries:
+                        if name.startswith("."):
+                            continue
+                        entry_path = os.path.join(real_dir, name)
+                        is_link = os.path.islink(entry_path)
+                        real_entry = os.path.realpath(entry_path)
+                        if is_link and not _is_within_dir(real_entry, real_dir):
+                            return (
+                                None,
+                                None,
+                                f"Symlink points outside the approved folder: {name}",
+                            )
+                        if not name.lower().endswith(_MCP_CSV_EXTS):
+                            continue
+                        if not _is_valid_csv_target(real_entry):
+                            if is_link:
+                                return (
+                                    None,
+                                    None,
+                                    f"Symlink target is hidden or not a regular .csv/.txt file: {name}",
+                                )
+                            continue
+                        if approved_folder and not _is_within_dir(
+                            real_entry, approved_folder
+                        ):
+                            return (
+                                None,
+                                None,
+                                f"File resolves outside the approved session folder: {name}",
+                            )
+                        targets.append((name, real_entry))
+                    if not targets:
+                        return (
+                            None,
+                            None,
+                            "No .csv or .txt files found in the specified folder.",
+                        )
+                    if len(targets) > MCP_DISK_IMPORT_MAX_FILES:
+                        return (
+                            None,
+                            None,
+                            f"Folder contains more than {MCP_DISK_IMPORT_MAX_FILES} CSV/TXT files; pass an explicit 'files' list.",
+                        )
+            elif os.path.exists(abs_p) or os.path.islink(abs_p):
+                if raw_files is not None:
+                    return (
+                        None,
+                        None,
+                        "When 'files' is provided, 'path' must be a folder or omitted.",
+                    )
+                parent_real = os.path.realpath(os.path.dirname(abs_p))
+                file_real = os.path.realpath(abs_p)
+                if _is_filesystem_root(parent_real):
+                    return (
+                        None,
+                        None,
+                        "Filesystem root folder cannot be approved for import.",
+                    )
+                if not _is_within_dir(file_real, parent_real):
+                    return (
+                        None,
+                        None,
+                        f"Symlink points outside its folder: {raw_path}",
+                    )
+                if approved_folder and not _is_within_dir(file_real, approved_folder):
+                    return (
+                        None,
+                        None,
+                        "File is outside the approved session folder. Disable and re-enable MCP to approve a different folder.",
+                    )
+                if not _is_valid_csv_target(file_real):
+                    return (
+                        None,
+                        None,
+                        "Only regular non-hidden .csv or .txt files can be imported.",
+                    )
+                candidate_folder = approved_folder or parent_real
+                targets.append((os.path.basename(abs_p), file_real))
+            else:
+                return None, None, f"Path does not exist: {raw_path}"
+        else:
+            # files provided without path
+            first_abs = os.path.abspath(os.path.expanduser(raw_files[0].strip()))
+            first_parent = os.path.realpath(os.path.dirname(first_abs))
+            if _is_filesystem_root(first_parent):
+                return (
+                    None,
+                    None,
+                    "Filesystem root folder cannot be approved for import.",
+                )
+            candidate_folder = approved_folder or first_parent
+            for rf in raw_files:
+                f_abs = os.path.abspath(os.path.expanduser(rf.strip()))
+                if not os.path.exists(f_abs) and not os.path.islink(f_abs):
+                    return None, None, f"File not found: {rf}"
+                f_parent = os.path.realpath(os.path.dirname(f_abs))
+                f_real = os.path.realpath(f_abs)
+                if not _is_within_dir(f_real, f_parent) or not _is_within_dir(
+                    f_real, candidate_folder
+                ):
+                    return (
+                        None,
+                        None,
+                        f"File or symlink is outside the approved folder: {rf}",
+                    )
+                if not _is_valid_csv_target(f_real):
+                    return (
+                        None,
+                        None,
+                        f"Only regular non-hidden .csv or .txt files can be imported: {rf}",
+                    )
+                targets.append((os.path.basename(f_abs), f_real))
+
+        return candidate_folder, targets, None
+
+    def handle_disk_import(self, tool_args):
+        """Validate path, obtain once-per-session approval, read disk CSVs, and dispatch import."""
+        folder, targets, err = self._resolve_import_targets(tool_args)
+        if err:
+            return (
+                True,
+                {
+                    "ok": False,
+                    "reason": err,
+                    "remedy": "Provide a valid CSV file or folder path inside the approved folder without '..' or external symlinks.",
+                },
+                None,
+            )
+
+        with self._lock:
+            already_approved = bool(
+                self.enabled
+                and self._session_permission
+                and self._session_permission.get("folder") == folder
+            )
+
+        if not already_approved:
+            ok_dlg, dlg_res, dlg_err = self.dispatch_bridge(
+                "call",
+                name="__mcp.sessionApprove",
+                arguments={
+                    "folder": folder,
+                    "files": [name for name, _ in targets],
+                    "actions": ["import", "compute"],
+                },
+                timeout=self.call_timeout,
+            )
+            if not ok_dlg or not isinstance(dlg_res, dict):
+                return False, None, dlg_err or "Session approval dialog failed"
+            if not dlg_res.get("ok"):
+                return True, dlg_res, None
+            with self._lock:
+                if not self.enabled:
+                    return False, None, "MCP server is off"
+                self._session_permission = {
+                    "folder": folder,
+                    "actions": ("import", "compute"),
+                    "granted_at": time.time(),
+                }
+
+        # Re-check targets right before reading (guards against symlink swap during approval wait)
+        folder2, targets2, err2 = self._resolve_import_targets(tool_args)
+        if err2 or folder2 != folder:
+            return (
+                True,
+                {
+                    "ok": False,
+                    "reason": err2
+                    or "Target path changed outside the approved folder.",
+                    "remedy": "Verify the folder contents and retry.",
+                },
+                None,
+            )
+
+        import stat as _stat
+
+        columns_map = tool_args.get("columns")
+        staged_files = []
+        total_bytes = 0
+        open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        for name, real_path in targets2:
+            try:
+                fd = os.open(real_path, open_flags)
+            except OSError as exc:
+                return (
+                    True,
+                    {"ok": False, "reason": f"Cannot open file {name}: {exc}"},
+                    None,
+                )
+            try:
+                st = os.fstat(fd)
+                if not _stat.S_ISREG(st.st_mode):
+                    return (
+                        True,
+                        {"ok": False, "reason": f"Not a regular file: {name}"},
+                        None,
+                    )
+                if st.st_size <= 0:
+                    return (
+                        True,
+                        {"ok": False, "reason": f"File is empty: {name}"},
+                        None,
+                    )
+                if st.st_size > MCP_DISK_IMPORT_MAX_FILE_BYTES:
+                    return (
+                        True,
+                        {
+                            "ok": False,
+                            "reason": f"File {name} exceeds the 64 MiB safety limit.",
+                        },
+                        None,
+                    )
+                with os.fdopen(fd, "rb") as fh:
+                    fd = None
+                    raw = fh.read(MCP_DISK_IMPORT_MAX_FILE_BYTES + 1)
+            except OSError as exc:
+                return (
+                    True,
+                    {"ok": False, "reason": f"Cannot read file {name}: {exc}"},
+                    None,
+                )
+            finally:
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            if not raw:
+                return (
+                    True,
+                    {"ok": False, "reason": f"File is empty: {name}"},
+                    None,
+                )
+            if len(raw) > MCP_DISK_IMPORT_MAX_FILE_BYTES:
+                return (
+                    True,
+                    {
+                        "ok": False,
+                        "reason": f"File {name} exceeds the 64 MiB safety limit.",
+                    },
+                    None,
+                )
+            total_bytes += len(raw)
+            if total_bytes > MCP_DISK_IMPORT_MAX_TOTAL_BYTES:
+                return (
+                    True,
+                    {
+                        "ok": False,
+                        "reason": "Combined files exceed the 128 MiB safety limit.",
+                    },
+                    None,
+                )
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = raw.decode("latin-1")
+            text = _apply_csv_column_renames(text, name, columns_map)
+            staged_files.append({"name": name, "text": text, "bytes": len(raw)})
+
+        stage_id = secrets.token_urlsafe(16)
+        with self._lock:
+            self._staged_imports[stage_id] = {
+                "folder": folder,
+                "files": staged_files,
+                "ts": time.time(),
+            }
+        try:
+            bridge_args = {
+                "_mcpStageId": stage_id,
+                "_mcpSessionApproved": True,
+                "folder": folder,
+            }
+            if isinstance(tool_args.get("tables"), dict):
+                bridge_args["tables"] = tool_args["tables"]
+            if isinstance(tool_args.get("columns"), dict):
+                bridge_args["columns"] = tool_args["columns"]
+            if isinstance(tool_args.get("crs"), str) and tool_args["crs"].strip():
+                bridge_args["crs"] = tool_args["crs"].strip()
+            return self.dispatch_bridge(
+                "call",
+                name="data.importPath",
+                arguments=bridge_args,
+                timeout=self.call_timeout,
+            )
+        finally:
+            with self._lock:
+                self._staged_imports.pop(stage_id, None)
 
     def _select_client_locked(self):
         now = time.monotonic()
@@ -1201,44 +1858,106 @@ def _json_for_script(value):
 
 
 _DESKTOP_MCP_COMMANDS_JS = b"""
-window.__orebitDesktopCommands = {
-  list() {
-    const commands = window.OrebitCommands.list();
-    if (typeof resourceEstimateHeadline === "function") commands.push({
-      name: "report.sharePdf", kind: "act", params: {},
-      title: "After in-app confirmation, share the Resource screening PDF with this MCP client"
-    });
-    return commands;
-  },
-  async run(name, args) {
-    const limit = 6 * 1024 * 1024;
-    if (name === "report.sharePdf") {
-      const head = typeof resourceEstimateHeadline === "function" && resourceEstimateHeadline();
-      if (!head || head.stale) return {ok: false, reason: "Finish or refresh the Resource estimate first."};
-      if (Object.keys(args || {}).length) return {ok: false, reason: "This command takes no arguments."};
-      const prompt = document.documentElement.lang === "id"
-        ? "Kirim PDF screening Resource ke chat MCP yang meminta?"
-        : "Send the Resource screening PDF to the requesting MCP chat?";
-      const id = document.documentElement.lang === "id";
-      if (!(await window.orebitConfirm(prompt, {okText: id ? "Kirim PDF" : "Share PDF", cancelText: id ? "Batal" : "Cancel"})))
-        return {ok: false, reason: "PDF sharing was cancelled."};
-      const attachment = await exportPDF({share: true});
-      if (!attachment || attachment.data.length > limit)
-        return {ok: false, reason: "PDF unavailable or too large for MCP. Use Export PDF in Resource."};
-      return {ok: true, data: {filename: attachment.name}, _mcp_attachment: attachment};
+window.__orebitDesktopCommands = (function() {
+  const _bid = window.__OREBIT_MCP_BRIDGE__ && window.__OREBIT_MCP_BRIDGE__.bridgeId;
+  return {
+    list() {
+      const commands = window.OrebitCommands.list({allModules: true});
+      commands.push({
+        name: "report.sharePdf", kind: "act", params: {},
+        title: "After in-app confirmation, share the Resource screening PDF with this MCP client"
+      });
+      return commands;
+    },
+    async run(name, rawArgs) {
+      const limit = 6 * 1024 * 1024;
+      const args = Object.assign({}, rawArgs || {});
+      const mcpSessionApproved = args._mcpSessionApproved === true;
+      const mcpStageId = typeof args._mcpStageId === "string" ? args._mcpStageId : null;
+      delete args._mcpSessionApproved;
+      delete args._mcpStageId;
+      if (name === "__mcp.sessionApprove") {
+        if (typeof window.orebitConfirm !== "function")
+          return {ok: false, reason: "Confirmation dialog is unavailable."};
+        const isId = document.documentElement.lang === "id";
+        const folder = String(args.folder || "");
+        const files = Array.isArray(args.files) ? args.files : [];
+        const shown = files.slice(0, 6).join(", ") + (files.length > 6 ? " (+" + (files.length - 6) + ")" : "");
+        const prompt = isId
+          ? "Izinkan sesi MCP lokal untuk folder ini?\\n\\nFolder: " + folder + "\\nBerkas (" + files.length + "): " + shown + "\\nTindakan sesi: impor CSV dari folder ini & jalankan perhitungan GeoSuite tanpa klik ulang sampai MCP dimatikan atau aplikasi ditutup.\\n\\nTetap ditolak/manual: approve, review, top-cut, repair, delete, dan ekspor berkas."
+          : "Allow this local MCP session for this folder?\\n\\nFolder: " + folder + "\\nFiles (" + files.length + "): " + shown + "\\nSession actions: import CSVs from this folder and run GeoSuite calculations without repeated clicks until MCP is disabled or the app closes.\\n\\nStill blocked/manual: approve, review, top-cut, repair, delete, and file export.";
+        const accepted = await window.orebitConfirm(prompt, {
+          okText: isId ? "Izinkan sesi ini" : "Allow for this session",
+          cancelText: isId ? "Batal" : "Cancel",
+          initialFocus: "cancel"
+        });
+        return accepted === true
+          ? {ok: true, data: {approved: true, folder}}
+          : {ok: false, reason: "cancelled", remedy: "Confirm the session permission dialog in GeoSuite to import from this folder."};
+      }
+      if (name === "report.sharePdf" || name === "report_sharePdf") {
+        if (typeof resourceEstimateHeadline !== "function")
+          return {
+            ok: false,
+            reason: "report.sharePdf requires the Resource module.",
+            remedy: 'Prepare drillholes/composites, call module_handoff {"target":"Resource"}, run estimate_run, then call report_sharePdf.'
+          };
+        const head = resourceEstimateHeadline();
+        if (!head || head.stale) return {ok: false, reason: "Finish or refresh the Resource estimate first."};
+        if (Object.keys(args).length) return {ok: false, reason: "This command takes no arguments."};
+        const prompt = document.documentElement.lang === "id"
+          ? "Kirim PDF screening Resource ke chat MCP yang meminta?"
+          : "Send the Resource screening PDF to the requesting MCP chat?";
+        const id = document.documentElement.lang === "id";
+        if (!(await window.orebitConfirm(prompt, {okText: id ? "Kirim PDF" : "Share PDF", cancelText: id ? "Batal" : "Cancel"})))
+          return {ok: false, reason: "PDF sharing was cancelled."};
+        const attachment = await exportPDF({share: true});
+        if (!attachment || attachment.data.length > limit)
+          return {ok: false, reason: "PDF unavailable or too large for MCP. Use Export PDF in Resource."};
+        return {ok: true, data: {filename: attachment.name}, _mcp_attachment: attachment};
+      }
+      const opts = mcpSessionApproved ? {mcpSessionApproved: true} : {};
+      if (name === "data.importPath" && mcpStageId) {
+        if (!_bid) return {ok: false, reason: "Desktop MCP bridge unavailable."};
+        const resp = await fetch("/__mcp/import-batch", {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-Orebit-Bridge": _bid},
+          body: JSON.stringify({stageId: mcpStageId})
+        });
+        if (!resp.ok) return {ok: false, reason: "Failed to read staged disk files from desktop wrapper."};
+        const batch = await resp.json();
+        if (!batch || !batch.ok || !Array.isArray(batch.files) || !batch.files.length)
+          return {ok: false, reason: (batch && batch.error) || "No staged files available."};
+        opts.diskFiles = batch.files.map(f => new File([f.text], f.name, {type: "text/csv"}));
+        opts.diskFolder = batch.folder || args.folder || null;
+        opts.diskBytes = batch.files.reduce((a, f) => a + (Number(f.bytes) || 0), 0);
+      }
+      const result = await window.OrebitCommands.run(name, args, opts);
+      if (name === "estimate.result" && result.data?.headline?.cv) {
+        const metrics = resourceEstimateHeadline()?.cv?.metrics;
+        if (metrics) Object.assign(result.data.headline.cv, {rmse: metrics.rmse, mae: metrics.mae, r2: metrics.r2});
+      }
+      if (Array.isArray(result.data?.imageKeys) && result.data.imageKeys.length > 0) {
+        const atts = [];
+        let totalLen = 0;
+        for (const k of result.data.imageKeys) {
+          const plot = window.__orebitChatCapturedPlots?.[k];
+          if (!plot?.startsWith("data:image/png;base64,") || plot.length > limit || totalLen + plot.length > 14 * 1024 * 1024) continue;
+          totalLen += plot.length;
+          atts.push({mime: "image/png", data: plot.split(",", 2)[1]});
+        }
+        if (!atts.length)
+          return {ok: false, reason: "PNG unavailable or too large for MCP. Use the plot in GeoSuite."};
+        return {...result, _mcp_attachments: atts};
+      }
+      if (!result.data?.imageKey) return result;
+      const plot = window.__orebitChatCapturedPlots?.[result.data.imageKey];
+      if (!plot?.startsWith("data:image/png;base64,") || plot.length > limit)
+        return {ok: false, reason: "PNG unavailable or too large for MCP. Use the plot in GeoSuite."};
+      return {...result, _mcp_attachment: {mime: "image/png", data: plot.split(",", 2)[1]}};
     }
-    const result = await window.OrebitCommands.run(name, args);
-    if (name === "estimate.result" && result.data?.headline?.cv) {
-      const metrics = resourceEstimateHeadline()?.cv?.metrics;
-      if (metrics) Object.assign(result.data.headline.cv, {rmse: metrics.rmse, mae: metrics.mae, r2: metrics.r2});
-    }
-    if (!result.data?.imageKey) return result;
-    const plot = window.__orebitChatCapturedPlots?.[result.data.imageKey];
-    if (!plot?.startsWith("data:image/png;base64,") || plot.length > limit)
-      return {ok: false, reason: "PNG unavailable or too large for MCP. Use the plot in GeoSuite."};
-    return {...result, _mcp_attachment: {mime: "image/png", data: plot.split(",", 2)[1]}};
-  }
-};
+  };
+})();
 """
 
 
@@ -1787,6 +2506,24 @@ def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controlle
                     error=payload.get("error"),
                 )
                 self._send_bridge_json(200, {"ok": True})
+                return
+
+            if path == "/__mcp/import-batch":
+                stage_id = payload.get("stageId")
+                batch = mcp.take_staged_import(stage_id)
+                if not batch:
+                    self._send_bridge_json(
+                        404, {"ok": False, "error": "Import batch expired or not found"}
+                    )
+                    return
+                self._send_bridge_json(
+                    200,
+                    {
+                        "ok": True,
+                        "folder": batch["folder"],
+                        "files": batch["files"],
+                    },
+                )
                 return
 
             if path == "/__mcp/bridge/unregister":

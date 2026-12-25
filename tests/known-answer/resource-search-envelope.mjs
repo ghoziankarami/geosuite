@@ -85,3 +85,27 @@ for(const extra of [{},{useOctant:true},{maxPerHole:2}])assert.deepEqual(collisi
 const repeatedBucket=engine(code.replace('if (visitedBuckets.has(k)) continue;','if (false) continue;'));
 assert.notDeepEqual(collisionAnswer(repeatedBucket),[0,1],'removing bucket deduplication reintroduces duplicated observations');
 console.log('PASS: spatial-hash collisions never duplicate observations, including octant and per-hole search; removed-fix control fails');
+
+// WP-148 (NUM-04): column-local elevation clamp prevents screening volume from
+// exceeding drilled thickness (5x5 grid, 10 m vertical interval -> 1 layer, 81 blocks, 1.37 Mt at SG 2.7).
+const kaSamples=[];
+for(let ix=0;ix<5;ix++)for(let iy=0;iy<5;iy++)for(let k=0;k<10;k++){
+  kaSamples.push({x:1000+ix*50,y:1000+iy*50,z:99.5-k,zBot:99-k,zTop:100-k,rid:`KA${ix}${iy}`,mdLen:10});
+}
+const clampedBlocks=ctx.sparseEnvelopeBlocks(kaSamples,[1000,1000,90],[25,25,10],[9,9,3],25,10000,{clampZ:true});
+assert.equal(new Set(clampedBlocks.map(b=>b.cz)).size,1,'clamped 25x25x10 known-answer produces 1 vertical layer');
+assert.equal(clampedBlocks.length,81,'clamped 25x25x10 known-answer produces 81 blocks');
+assert.ok(Math.abs(clampedBlocks.length*25*25*10*2.7/1e6-1.366875)<1e-9,'clamped known-answer tonnage is 1.366875 Mt (1.37 Mt)');
+const refVol=ctx.drilledReferenceVolume(kaSamples);
+assert.ok(refVol&&Math.abs(refVol.areaM2-40000)<1e-6&&Math.abs(refVol.meanDepthM-10)<1e-6&&Math.abs(refVol.volumeM3-400000)<1e-6,'drilledReferenceVolume matches 200x200x10 m prism');
+assert.equal(ctx.drilledReferenceVolume([{x:0,y:0,z:10,rid:'A',mdLen:10},{x:10,y:0,z:10,rid:'B',mdLen:10}]),null,'drilledReferenceVolume returns null for <3 holes');
+assert.equal(ctx.drilledReferenceVolume([{x:0,y:0,z:10,rid:'A',mdLen:10},{x:10,y:0,z:10,rid:'B',mdLen:10},{x:20,y:0,z:10,rid:'C',mdLen:10}]),null,'drilledReferenceVolume returns null for collinear holes');
+const ptOnOrigin=ctx.sparseEnvelopeBlocks([{x:5,y:5,z:100,rid:'P1'}],[0,0,100],[10,10,10],[1,1,1],10,100,{clampZ:true});
+assert.equal(ptOnOrigin.length,1,'point sample sitting on origin Z boundary is kept (not dropped)');
+const ptOnGridBoundary=ctx.sparseEnvelopeBlocks([{x:5,y:5,z:100,rid:'P2'}],[0,0,90],[10,10,10],[1,1,3],10,100,{clampZ:true});
+assert.equal(ptOnGridBoundary.length,1,'point sample on interior Z boundary emits exactly 1 layer');
+const thinOnBoundary=ctx.sparseEnvelopeBlocks([{x:5,y:5,z:10,zBot:9.8,zTop:10.2,rid:'T1'}],[0,0,0],[10,10,10],[1,1,2],10,100,{clampZ:true});
+assert.equal(thinOnBoundary.length,1,'thin interval centered on Z boundary emits exactly 1 layer (not 2)');
+const noClamp=engine(code.replace('if (opts && opts.clampZ)','if (false)'));
+assert.ok(noClamp.sparseEnvelopeBlocks(kaSamples,[1000,1000,90],[25,25,10],[9,9,3],25,10000,{clampZ:true}).length>81,'removing clampZ fails 1-layer check');
+console.log('PASS: WP-148 column-Z clamp (1 layer, 81 blocks, 1.37 Mt), point/thin boundary guards, drilledReferenceVolume, and mutation control');

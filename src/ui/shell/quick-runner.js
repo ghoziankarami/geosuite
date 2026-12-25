@@ -88,11 +88,6 @@
 
   function queueList() { return run.queue || SEQ; }
 
-  function currentQueueIndex(nodeId) {
-    var list = queueList();
-    return list.indexOf(nodeId);
-  }
-
   // ---------------------------------------------------------------- banner ----
 
   function actionButton(label, cls, onClick) {

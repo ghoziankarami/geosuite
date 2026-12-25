@@ -72,7 +72,7 @@ VSVersionInfo(
          StringStruct('FileDescription', '{desc}'),
          StringStruct('FileVersion', '{ver}'),
          StringStruct('InternalName', '{exe}'),
-         StringStruct('LegalCopyright', 'Copyright (c) 2026 Orebit. Licensed under GPL-3.0.'),
+         StringStruct('LegalCopyright', 'Copyright (c) 2026 Orebit. Licensed under AGPL-3.0-only.'),
          StringStruct('OriginalFilename', '{exe}.exe'),
          StringStruct('ProductName', 'Orebit GeoSuite'),
          StringStruct('ProductVersion', '{ver}')])

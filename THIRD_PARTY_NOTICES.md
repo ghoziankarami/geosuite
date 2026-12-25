@@ -1,7 +1,7 @@
 # Third-party components
 
-GeoSuite is GPL-3.0. It bundles the following components under their own licences,
-all compatible with GPL-3.0. Their licence headers are kept intact in the files.
+GeoSuite is AGPL-3.0-only. It bundles the following components under their own licences,
+all compatible with AGPL-3.0. Their licence headers are kept intact in the files.
 
 | Component | Version | Licence | File | Source |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ all compatible with GPL-3.0. Their licence headers are kept intact in the files.
 | Data | Where | Licence and attribution |
 |---|---|---|
 | Thalanga VMS drilling (collar, survey, assay, geology) | `docs/vignettes/data/` and tutorial 01 (optional public upload; not the built-in sample) | © State of Queensland (Geological Survey of Queensland), *NEQ Deposit Atlas – Thalanga*, dataset ds100103, <https://geoscience.data.qld.gov.au/dataset/ds100103>, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Loaded as published; GeoSuite converts laboratory codes on import (documented in docs/METHODOLOGY.md). Tutorial 01 blanks one Au value and deletes two duplicate spot samples, recorded in its text. |
-| `docs/vignettes/data/thalanga-deposit-area.geojson` | tutorial 01 | Made for this project; GPL-3.0 with the rest of the repository. |
+| `docs/vignettes/data/thalanga-deposit-area.geojson` | tutorial 01 | Made for this project; AGPL-3.0-only with the rest of the repository. |
 | Synthetic tutorial datasets | [orebit-datasets](https://github.com/ghoziankarami/orebit-datasets) | Generated for this project, CC BY 4.0. |
 
 Built-in Core, Assay and Resource samples are synthetic nickel laterite, CC BY 4.0, credit Orebit.id, from `ghoziankarami/orebit-datasets`. Core defaults include documented linkage faults; corrected original collar/geology sources accompany the sample for CSV reimport.

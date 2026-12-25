@@ -2,7 +2,7 @@
 // plain objects out. No UI, no rendering, no global state.
 // Shared owner for estimation, diagnostics and cross-validation. Independent
 // known-answer tests exercise this shipped engine rather than legacy copies.
-(function () {
+function __orebitGeostatFactory(root) {
 function variogramModelEval(h, model) {
  // Backward-compatible: works for legacy single-structure model AND nested {struct1, struct2}.
  // For nested, h is treated as distance along the MAJOR axis (rangeMaj).
@@ -303,7 +303,7 @@ function nearestNeighbor(neighbors, samples) {
 // Enumerate only cells within a 3D distance of samples. Walking a deposit's
 // entire bounding box can exceed memory limits even when its actual informed
 // volume is small. Keep the original lattice/origin and deduplicate overlaps.
-function sparseEnvelopeBlocks(samples, origin, size, dims, radius, limit) {
+function sparseEnvelopeBlocks(samples, origin, size, dims, radius, limit, opts) {
  if (![origin,size,dims].every(v=>Array.isArray(v)&&v.length===3) ||
      !Number.isSafeInteger(limit) || limit<1 || !Number.isFinite(radius) || radius <= 0 || !size.every(v => Number.isFinite(v) && v > 0) ||
      !origin.every(Number.isFinite) || !dims.every(v => Number.isSafeInteger(v) && v > 0)) throw new Error('Invalid 3D envelope geometry');
@@ -311,19 +311,89 @@ function sparseEnvelopeBlocks(samples, origin, size, dims, radius, limit) {
  if (!Number.isSafeInteger(total)) throw new Error('Grid lattice exceeds safe indexing limits');
  const cells = new Set();
  let visits = 0;
- const maxVisits = 50_000_000;
- for (const s of samples) {
-  if (![s.x,s.y,s.z].every(Number.isFinite)) throw new Error('Sample XYZ must be finite');
-  const p = [s.x,s.y,s.z];
-  const lo = p.map((v,j) => Math.max(0, Math.ceil((v - radius - origin[j]) / size[j] - 0.5)));
-  const hi = p.map((v,j) => Math.min(dims[j]-1, Math.floor((v + radius - origin[j]) / size[j] - 0.5)));
-  visits += Math.max(0,hi[0]-lo[0]+1) * Math.max(0,hi[1]-lo[1]+1) * Math.max(0,hi[2]-lo[2]+1);
-  if (visits > maxVisits) throw new Error('3D envelope is too costly; reduce radius or increase block size');
-  for (let iz=lo[2];iz<=hi[2];iz++) for (let iy=lo[1];iy<=hi[1];iy++) for (let ix=lo[0];ix<=hi[0];ix++) {
-   const cx=origin[0]+(ix+.5)*size[0],cy=origin[1]+(iy+.5)*size[1],cz=origin[2]+(iz+.5)*size[2];
-   if ((cx-s.x)**2+(cy-s.y)**2+(cz-s.z)**2 > radius*radius) continue;
-   cells.add(ix+iy*dims[0]+iz*dims[0]*dims[1]);
-   if (cells.size > limit) throw new Error('3D envelope exceeds the block memory limit');
+ const maxVisits = 50_000_000, r2 = radius * radius;
+ if (opts && opts.clampZ) {
+  const bestD2 = new Map(), bestRid = new Map(), zBounds = new Map();
+  const hKey = (s, i) => (s.rid != null && s.rid !== '') ? String(s.rid) : ('#' + i);
+  for (let i = 0; i < samples.length; i++) {
+   const s = samples[i];
+   if (![s.x,s.y,s.z].every(Number.isFinite)) throw new Error('Sample XYZ must be finite');
+   const lx = Math.max(0, Math.ceil((s.x - radius - origin[0]) / size[0] - 0.5));
+   const hx = Math.min(dims[0]-1, Math.floor((s.x + radius - origin[0]) / size[0] - 0.5));
+   const ly = Math.max(0, Math.ceil((s.y - radius - origin[1]) / size[1] - 0.5));
+   const hy = Math.min(dims[1]-1, Math.floor((s.y + radius - origin[1]) / size[1] - 0.5));
+   visits += Math.max(0, hx - lx + 1) * Math.max(0, hy - ly + 1);
+   if (visits > maxVisits) throw new Error('3D envelope is too costly; reduce radius or increase block size');
+   const hk = hKey(s, i);
+   for (let iy = ly; iy <= hy; iy++) {
+    const dy = origin[1] + (iy + 0.5) * size[1] - s.y, dy2 = dy * dy;
+    for (let ix = lx; ix <= hx; ix++) {
+     const dx = origin[0] + (ix + 0.5) * size[0] - s.x, d2 = dx * dx + dy2;
+     if (d2 > r2) continue;
+     const ck = ix + iy * dims[0], cur = bestD2.get(ck);
+     if (cur === undefined || d2 < cur - 1e-12 || (Math.abs(d2 - cur) <= 1e-12 && hk < bestRid.get(ck))) {
+      bestD2.set(ck, d2); bestRid.set(ck, hk);
+     }
+    }
+   }
+  }
+  for (let i = 0; i < samples.length; i++) {
+   const s = samples[i], hk = hKey(s, i);
+   const zb = Number.isFinite(s.zBot) ? s.zBot : s.z, zt = Number.isFinite(s.zTop) ? s.zTop : s.z;
+   const lx = Math.max(0, Math.ceil((s.x - radius - origin[0]) / size[0] - 0.5));
+   const hx = Math.min(dims[0]-1, Math.floor((s.x + radius - origin[0]) / size[0] - 0.5));
+   const ly = Math.max(0, Math.ceil((s.y - radius - origin[1]) / size[1] - 0.5));
+   const hy = Math.min(dims[1]-1, Math.floor((s.y + radius - origin[1]) / size[1] - 0.5));
+   for (let iy = ly; iy <= hy; iy++) {
+    const dy = origin[1] + (iy + 0.5) * size[1] - s.y, dy2 = dy * dy;
+    for (let ix = lx; ix <= hx; ix++) {
+     const dx = origin[0] + (ix + 0.5) * size[0] - s.x;
+     if (dx * dx + dy2 > r2) continue;
+     const ck = ix + iy * dims[0];
+     if (bestRid.get(ck) !== hk) continue;
+     const b = zBounds.get(ck);
+     if (!b) zBounds.set(ck, [zb, zt]);
+     else { if (zb < b[0]) b[0] = zb; if (zt > b[1]) b[1] = zt; }
+    }
+   }
+  }
+  const nxy = dims[0] * dims[1], bz = size[2], hz = bz * 0.5;
+  for (const [ck, b] of zBounds.entries()) {
+   const zb = b[0], zt = b[1], thin = (zt - zb) < bz - 1e-9, zm = (zb + zt) * 0.5;
+   const iz0 = Math.max(0, Math.floor((zb - origin[2]) / bz));
+   const iz1 = Math.min(dims[2] - 1, Math.ceil((zt - origin[2]) / bz));
+   if (thin) {
+    const izRaw = Math.floor((zm - origin[2] + 1e-9) / bz);
+    const iz = Math.max(0, Math.min(dims[2] - 1, izRaw));
+    const cz = origin[2] + (iz + 0.5) * bz;
+    if (zm >= cz - hz - 1e-9 && zm <= cz + hz + 1e-9) {
+     cells.add(ck + iz * nxy);
+     if (cells.size > limit) throw new Error('3D envelope exceeds the block memory limit');
+    }
+    continue;
+   }
+   for (let iz = iz0; iz <= iz1; iz++) {
+    const cz = origin[2] + (iz + 0.5) * bz;
+    if (cz - hz >= zt - 1e-9 || cz + hz <= zb + 1e-9) continue;
+    if (cz < zb - 1e-9 || cz > zt + 1e-9) continue;
+    cells.add(ck + iz * nxy);
+    if (cells.size > limit) throw new Error('3D envelope exceeds the block memory limit');
+   }
+  }
+ } else {
+  for (const s of samples) {
+   if (![s.x,s.y,s.z].every(Number.isFinite)) throw new Error('Sample XYZ must be finite');
+   const p = [s.x,s.y,s.z];
+   const lo = p.map((v,j) => Math.max(0, Math.ceil((v - radius - origin[j]) / size[j] - 0.5)));
+   const hi = p.map((v,j) => Math.min(dims[j]-1, Math.floor((v + radius - origin[j]) / size[j] - 0.5)));
+   visits += Math.max(0,hi[0]-lo[0]+1) * Math.max(0,hi[1]-lo[1]+1) * Math.max(0,hi[2]-lo[2]+1);
+   if (visits > maxVisits) throw new Error('3D envelope is too costly; reduce radius or increase block size');
+   for (let iz=lo[2];iz<=hi[2];iz++) for (let iy=lo[1];iy<=hi[1];iy++) for (let ix=lo[0];ix<=hi[0];ix++) {
+    const cx=origin[0]+(ix+.5)*size[0],cy=origin[1]+(iy+.5)*size[1],cz=origin[2]+(iz+.5)*size[2];
+    if ((cx-s.x)**2+(cy-s.y)**2+(cz-s.z)**2 > radius*radius) continue;
+    cells.add(ix+iy*dims[0]+iz*dims[0]*dims[1]);
+    if (cells.size > limit) throw new Error('3D envelope exceeds the block memory limit');
+   }
   }
  }
  return Array.from(cells).sort((a,b)=>a-b).map((flat,idx) => {
@@ -331,6 +401,48 @@ function sparseEnvelopeBlocks(samples, origin, size, dims, radius, limit) {
   const iy=Math.floor(rem/dims[0]), ix=rem-iy*dims[0];
   return {cx:origin[0]+(ix+.5)*size[0],cy:origin[1]+(iy+.5)*size[1],cz:origin[2]+(iz+.5)*size[2],idx};
  });
+}
+
+function drilledReferenceVolume(samples) {
+ if (!Array.isArray(samples) || !samples.length) return null;
+ const holes = new Map();
+ for (let i = 0; i < samples.length; i++) {
+  const s = samples[i];
+  if (!Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.z)) continue;
+  const k = (s.rid != null && s.rid !== '') ? String(s.rid) : ('#' + i);
+  const zb = Number.isFinite(s.zBot) ? s.zBot : s.z, zt = Number.isFinite(s.zTop) ? s.zTop : s.z;
+  let h = holes.get(k);
+  if (!h) { h = { x: s.x, y: s.y, topZ: zt, minZ: zb, maxZ: zt, md: Number.isFinite(s.mdLen) ? s.mdLen : 0 }; holes.set(k, h); }
+  else {
+   if (zt > h.topZ) { h.topZ = zt; h.x = s.x; h.y = s.y; }
+   if (zb < h.minZ) h.minZ = zb;
+   if (zt > h.maxZ) h.maxZ = zt;
+   if (Number.isFinite(s.mdLen) && s.mdLen > h.md) h.md = s.mdLen;
+  }
+ }
+ if (holes.size < 3) return null;
+ const pts = [], lengths = [];
+ for (const h of holes.values()) {
+  pts.push([h.x, h.y]);
+  const d = h.md > 0 ? h.md : (h.maxZ - h.minZ);
+  if (d > 0) lengths.push(d);
+ }
+ if (!lengths.length) return null;
+ pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+ const uniq = [];
+ for (const p of pts) if (!uniq.length || uniq[uniq.length - 1][0] !== p[0] || uniq[uniq.length - 1][1] !== p[1]) uniq.push(p);
+ if (uniq.length < 3) return null;
+ const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+ const lo = [], hi = [];
+ for (const p of uniq) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+ for (let i = uniq.length - 1; i >= 0; i--) { const p = uniq[i]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+ const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
+ let area2 = 0;
+ for (let i = 0; i < hull.length; i++) { const a = hull[i], b = hull[(i + 1) % hull.length]; area2 += a[0] * b[1] - b[0] * a[1]; }
+ const areaM2 = Math.abs(area2) * 0.5;
+ if (!(areaM2 > 0)) return null;
+ const meanDepthM = lengths.reduce((a, b) => a + b, 0) / lengths.length;
+ return { areaM2, meanDepthM, volumeM3: areaM2 * meanDepthM, holes: holes.size };
 }
 
 
@@ -351,21 +463,132 @@ function summarizeBlocks(indices, grades, volumePerBlock, densityAt, volumetric 
  return {blocks:n,tonnes,volume,meanGrade,sd:weights>0?Math.sqrt(Math.max(0,sumSq/weights-meanGrade*meanGrade)):null};
 }
 
-  window.OrebitGeostat = { variogramModelEval: variogramModelEval, gammaAniso: gammaAniso, ellipsoidDist: ellipsoidDist, neighborsAround: neighborsAround, ordinaryKriging: ordinaryKriging, nearestNeighbor: nearestNeighbor, sparseEnvelopeBlocks: sparseEnvelopeBlocks, summarizeBlocks: summarizeBlocks, rotateAniso: rotateAniso, principalAxes: principalAxes, experimentalAlongAxis: experimentalAlongAxis, experimental3Axis: experimental3Axis };
-})();
-// Top-level aliases keep every existing call site working unchanged.
-var variogramModelEval = window.OrebitGeostat.variogramModelEval;
-var gammaAniso = window.OrebitGeostat.gammaAniso;
-var ellipsoidDist = window.OrebitGeostat.ellipsoidDist;
-var neighborsAround = window.OrebitGeostat.neighborsAround;
-var ordinaryKriging = window.OrebitGeostat.ordinaryKriging;
-var nearestNeighbor = window.OrebitGeostat.nearestNeighbor;
-var sparseEnvelopeBlocks = window.OrebitGeostat.sparseEnvelopeBlocks;
-var summarizeBlocks = window.OrebitGeostat.summarizeBlocks;
-var rotateAniso = window.OrebitGeostat.rotateAniso;
-var principalAxes = window.OrebitGeostat.principalAxes;
-var experimentalAlongAxis = window.OrebitGeostat.experimentalAlongAxis;
-var experimental3Axis = window.OrebitGeostat.experimental3Axis;
+function buildSampleIndex(samples, cellSize) {
+ const grid = new Map();
+ for (let i = 0; i < samples.length; i++) {
+  const s = samples[i];
+  const k = _cellHash(Math.floor(s.x / cellSize), Math.floor(s.y / cellSize), Math.floor(s.z / cellSize));
+  let bucket = grid.get(k);
+  if (!bucket) { bucket = []; grid.set(k, bucket); }
+  bucket.push(i);
+ }
+ return { grid, cellSize };
+}
+function inverseDistance(neighbors, samples, p = 2) {
+ if (neighbors.length === 0) return null;
+ let num = 0, den = 0;
+ for (const nb of neighbors) {
+  const w = nb.eu === 0 ? 1e9 : 1 / Math.pow(nb.eu, p);
+  num += w * samples[nb.idx].v;
+  den += w;
+ }
+ return den > 0 ? num / den : null;
+}
+function initKrigingState(cfg) {
+ const { samples, blocks, model, search, fallbackSearch, bound, supportIndexes } = cfg;
+ const cellSize = Math.max(search.rMaj, search.rSemi, search.rMin) / 2;
+ const idx = buildSampleIndex(samples, cellSize);
+ const boundIdx = bound ? buildSampleIndex(bound.samples, cellSize) : null;
+ const boundSearch = bound ? Object.assign({}, fallbackSearch || search, { maxNeighbors: 1, maxPerHole: 0, useOctant: false }) : null;
+ let sxMin = Infinity, sxMax = -Infinity, syMin = Infinity, syMax = -Infinity, szMin = Infinity, szMax = -Infinity;
+ for (let i = 0; i < samples.length; i++) {
+  const s = samples[i];
+  if (s.x < sxMin) sxMin = s.x; if (s.x > sxMax) sxMax = s.x;
+  if (s.y < syMin) syMin = s.y; if (s.y > syMax) syMax = s.y;
+  if (s.z < szMin) szMin = s.z; if (s.z > szMax) szMax = s.z;
+ }
+ const bboxSearch = fallbackSearch || search;
+ const buf = Math.max(bboxSearch.rMaj, bboxSearch.rSemi, bboxSearch.rMin) * 1.05;
+ const N = blocks.length, maxDim = search.maxNeighbors + 1;
+ return {
+  samples, blocks, model, search, fallbackSearch, idx, bound, boundIdx, boundSearch,
+  supportSet: supportIndexes ? (supportIndexes instanceof Set ? supportIndexes : new Set(supportIndexes)) : null,
+  xMin: sxMin - buf, xMax: sxMax + buf, yMin: syMin - buf, yMax: syMax + buf, zMin: szMin - buf, zMax: szMax + buf,
+  N, idw: new Float32Array(N).fill(NaN), ok: new Float32Array(N).fill(NaN), nn: new Float32Array(N).fill(NaN),
+  variance: new Float32Array(N).fill(NaN), nNb: new Int16Array(N), nearestDist: new Float32Array(N).fill(NaN),
+  passNumber: new Uint8Array(N), nHoles: new Int16Array(N),
+  krigBuffers: { A: new Float64Array(maxDim * (maxDim + 1)), x: new Float64Array(maxDim), b: new Float64Array(maxDim) },
+  estimated: 0, skippedBbox: 0, skippedUnsupportedSupport: 0, negClamped: 0, outsideDomain: 0
+ };
+}
+function krigeChunk(st, start, end) {
+ const { samples, blocks, model, search, fallbackSearch, idx, bound, boundIdx, boundSearch, supportSet,
+  xMin, xMax, yMin, yMax, zMin, zMax, idw, ok, nn, variance, nNb, nearestDist, passNumber, nHoles, krigBuffers } = st;
+ for (let k = start; k < end; k++) {
+  const b = blocks[k];
+  if (supportSet && !supportSet.has(b.idx)) { st.skippedUnsupportedSupport++; continue; }
+  if (b.cx < xMin || b.cx > xMax || b.cy < yMin || b.cy > yMax || b.cz < zMin || b.cz > zMax) { st.skippedBbox++; continue; }
+  if (bound) {
+   const nb = neighborsAround(boundIdx, b.cx, b.cy, b.cz, bound.samples, boundSearch);
+   if (!nb.length || !bound.inDomain[nb[0].idx]) { st.outsideDomain++; continue; }
+  }
+  let activeSearch = search, neigh = neighborsAround(idx, b.cx, b.cy, b.cz, samples, activeSearch), chosenPass = 1;
+  if (neigh.length < activeSearch.minNeighbors && fallbackSearch) {
+   activeSearch = fallbackSearch; chosenPass = 2;
+   neigh = neighborsAround(idx, b.cx, b.cy, b.cz, samples, activeSearch);
+  }
+  nNb[k] = neigh.length;
+  if (neigh.length === 0) continue;
+  nearestDist[k] = neigh[0].eu;
+  if (neigh.length < activeSearch.minNeighbors) continue;
+  passNumber[k] = chosenPass;
+  nHoles[k] = new Set(neigh.map(n => samples[n.idx].rid).filter(v => v != null && v !== '')).size;
+  idw[k] = inverseDistance(neigh, samples);
+  nn[k] = nearestNeighbor(neigh, samples);
+  const need = neigh.length + 1;
+  let bufs = krigBuffers;
+  if (krigBuffers.A.length < need * (need + 1)) {
+   bufs = { A: new Float64Array(need * (need + 1)), x: new Float64Array(need), b: new Float64Array(need) };
+  }
+  const okRes = ordinaryKriging(neigh, b.cx, b.cy, b.cz, samples, model, search, bufs);
+  if (okRes) {
+   ok[k] = okRes.value;
+   variance[k] = okRes.variance;
+   if (okRes.clamped) st.negClamped++;
+  }
+  st.estimated++;
+ }
+}
+function __orebitKrigingWorkerMain(scope) {
+ scope.onmessage = function (ev) {
+  try {
+   const cfg = ev.data;
+   const G = scope.OrebitGeostat;
+   const st = G.initKrigingState(cfg);
+   const N = st.N;
+   let k = 0, chunk = 800, lastPost = performance.now();
+   while (k < N) {
+    const t0 = performance.now();
+    const end = Math.min(k + chunk, N);
+    G.krigeChunk(st, k, end);
+    k = end;
+    const dt = Math.max(0.1, performance.now() - t0);
+    chunk = Math.max(200, Math.min(50000, Math.round(chunk * (60 / dt))));
+    const now = performance.now();
+    if (k < N && now - lastPost >= 80) {
+     lastPost = now;
+     scope.postMessage({ type: 'progress', k, estimated: st.estimated, skippedBbox: st.skippedBbox });
+    }
+   }
+   scope.postMessage({
+    type: 'done', idw: st.idw, ok: st.ok, nn: st.nn, variance: st.variance,
+    nNb: st.nNb, nearestDist: st.nearestDist, passNumber: st.passNumber, nHoles: st.nHoles,
+    estimated: st.estimated, skippedBbox: st.skippedBbox, skippedUnsupportedSupport: st.skippedUnsupportedSupport,
+    negClamped: st.negClamped, outsideDomain: st.outsideDomain
+   }, [st.idw.buffer, st.ok.buffer, st.nn.buffer, st.variance.buffer, st.nNb.buffer, st.nearestDist.buffer, st.passNumber.buffer, st.nHoles.buffer]);
+  } catch (err) {
+   scope.postMessage({ type: 'error', message: err && err.message ? err.message : String(err) });
+  }
+ };
+}
+function spawnKrigingWorker() {
+ if (typeof Worker !== 'function' || typeof Blob !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+ try {
+  const code = __orebitGeostatFactory.toString() + '\n__orebitGeostatFactory(self);\n(' + __orebitKrigingWorkerMain.toString() + ')(self);';
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  return { worker: new Worker(url), url };
+ } catch (e) { return null; }
+}
 function gammaUnitOfStruct(h, type) {
  if (h <= 0) return 0;
  if (type === 'spherical') return h >= 1? 1 : (1.5 * h - 0.5 * h * h * h);
@@ -521,3 +744,32 @@ function solveLinear(A, b) {
  if (!solveLinearFlat(Abuf, n, x)) return null;
  return Array.from(x);
 }
+root.OrebitGeostat = { variogramModelEval, gammaAniso, ellipsoidDist, neighborsAround, ordinaryKriging, nearestNeighbor, sparseEnvelopeBlocks, drilledReferenceVolume, summarizeBlocks, rotateAniso, principalAxes, experimentalAlongAxis, experimental3Axis, buildSampleIndex, inverseDistance, initKrigingState, krigeChunk, spawnKrigingWorker, _cellHash, gammaUnitOfStruct, gammaUnit, solveLinearFlat, solveLinear };
+}
+const _ogr = typeof window !== 'undefined' ? window : self;
+__orebitGeostatFactory(_ogr);
+const _og = _ogr.OrebitGeostat;
+// Top-level aliases keep every existing call site working unchanged.
+var variogramModelEval = _og.variogramModelEval;
+var gammaAniso = _og.gammaAniso;
+var ellipsoidDist = _og.ellipsoidDist;
+var neighborsAround = _og.neighborsAround;
+var ordinaryKriging = _og.ordinaryKriging;
+var nearestNeighbor = _og.nearestNeighbor;
+var sparseEnvelopeBlocks = _og.sparseEnvelopeBlocks;
+var drilledReferenceVolume = _og.drilledReferenceVolume;
+var summarizeBlocks = _og.summarizeBlocks;
+var rotateAniso = _og.rotateAniso;
+var principalAxes = _og.principalAxes;
+var experimentalAlongAxis = _og.experimentalAlongAxis;
+var experimental3Axis = _og.experimental3Axis;
+var buildSampleIndex = _og.buildSampleIndex;
+var inverseDistance = _og.inverseDistance;
+var initKrigingState = _og.initKrigingState;
+var krigeChunk = _og.krigeChunk;
+var spawnKrigingWorker = _og.spawnKrigingWorker;
+var _cellHash = _og._cellHash;
+var gammaUnitOfStruct = _og.gammaUnitOfStruct;
+var gammaUnit = _og.gammaUnit;
+var solveLinearFlat = _og.solveLinearFlat;
+var solveLinear = _og.solveLinear;

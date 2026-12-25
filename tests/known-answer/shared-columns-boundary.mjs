@@ -157,18 +157,22 @@ section('Alluvial tin, second real-shaped case (sn_kgm3 + REE by-products in ppm
     ['grade', 'grade', 'grade', 'grade', 'density']);
 }
 
-section('Coal (calorific value, ash, sulfur, moisture -- NOT metal grade columns)');
+section('Coal (WP-139: calorific value kcal/kg & MJ/kg + ash/sulfur/moisture %)');
 {
-  // Coal quality parameters have no element-symbol prefix at all, so today's shared
-  // regex (and this module's alias table) correctly does NOT call them `grade` --
-  // they land in other_numeric, still present, never silently discarded.
+  // WP-139 (UNIT-01): coal quality columns with explicit energy or % suffixes
+  // classify as grade with their physical unit token; seam stays non-grade text.
   const h = ['hole_id', 'from_m', 'to_m', 'cv_kcal_kg', 'ash_pct', 'sulfur_pct', 'moisture_pct', 'seam'];
   const map = classifyColumns(h, rows(h, { hole_id: 'H', seam: 'A' }, 4));
-  eq('none of the coal quality columns are misclassified as metal grade',
-    h.slice(3, 7).every(c => roleOf(map, c) !== 'grade'), true);
-  assert('every coal quality column still gets a role (numeric), none dropped',
-    h.slice(3, 7).every(c => roleOf(map, c) === 'other_numeric'));
-  eq('seam name (text) is classified, not dropped', roleOf(map, 'seam') !== null, true);
+  eq('coal quality columns classify as grade with exact unit tokens',
+    h.slice(3, 7).map(c => [roleOf(map, c), map.columns.find(x => x.header === c).unit]),
+    [['grade', 'kcalkg'], ['grade', 'pct'], ['grade', 'pct'], ['grade', 'pct']]);
+  eq('seam name (text) is classified, not dropped', roleOf(map, 'seam') !== null && roleOf(map, 'seam') !== 'grade', true);
+  eq('"CV (kcal/kg)" -> cv_kcalkg', canonicalGradeName('CV (kcal/kg)'), 'cv_kcalkg');
+  eq('"GCV [MJ/kg]" -> gcv_mjkg', canonicalGradeName('GCV [MJ/kg]'), 'gcv_mjkg');
+  eq('"Ash (%)" -> ash_pct', canonicalGradeName('Ash (%)'), 'ash_pct');
+  eq('"moisture_pct" stays moisture_pct (no backtracking bug)', canonicalGradeName('moisture_pct'), 'moisture_pct');
+  eq('unit/analyte mismatch "Ash (kcal/kg)" rejected', canonicalGradeName('Ash (kcal/kg)'), null);
+  eq('unit/analyte mismatch "gcv_pct" rejected', canonicalGradeName('gcv_pct'), null);
 }
 
 // ------------------------------------------------------------------ Indonesian headers, mixed case, whitespace

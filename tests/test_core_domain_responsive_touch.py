@@ -142,11 +142,15 @@ def main():
                         page.wait_for_function("()=>OrebitCoreDomainViewer.state().mode==='3d'||!!document.querySelector('#domain3dFallback:not([hidden])')")
                         if page.evaluate("OrebitCoreDomainViewer.state().mode==='3d'"):
                             page.wait_for_function("()=>!!document.getElementById('domainViewer3d')._fullLayout?.scene?._scene")
-                            # TEST-FLAKY-1: the viewer re-renders (hidden=true, then shown)
-                            # on layout changes, so at 320px the canvas can be 0x0 right
-                            # after a size wait or mid-gesture: rect [0,0,0,0] with a stale
-                            # bitmap is the signature in the public CI log. Redo the whole
-                            # gesture, re-measuring each time, instead of trusting one frame.
+                            # TEST-FLAKY-1, proven in WP-128: Plotly names its toolbar
+                            # modebar-<random hex>. When that hex contained "3d", the phone
+                            # rule [id*="3d"]{min-height:360px} stretched the toolbar over the
+                            # plot and it took the touch, so the camera never moved. Force
+                            # such an id here so the case is checked on every run.
+                            covered=page.evaluate("""()=>{const bar=document.querySelector('#domainViewer3d .modebar'),id=bar.id;
+                              bar.id='modebar-3d3d3d';const height=bar.getBoundingClientRect().height;bar.id=id;
+                              return {height,plot:document.getElementById('domainViewer3d').clientHeight}}""")
+                            check(covered['height']<covered['plot']/2,tag+': a toolbar id containing 3d does not cover the 3D plot '+str(covered))
                             sized="()=>{const p=document.getElementById('domainViewer3d');if(p.hidden)return false;const c=p.querySelector('canvas');return p.clientWidth>0&&p.clientHeight>0&&!!c&&c.clientWidth>0&&c.clientHeight>0}"
                             stable="()=>{const c=JSON.stringify(document.getElementById('domainViewer3d')._fullLayout.scene._scene.getCamera());if(window.__domainLastCamera!==c){window.__domainLastCamera=c;return false}return true}"
                             plot=page.locator('#domainViewer3d');gesture_ok=False
@@ -163,7 +167,7 @@ def main():
                                 box=plot.bounding_box()
                                 page.evaluate("()=>{window.__domainCameraInputs=[];const plot=document.getElementById('domainViewer3d');for(const type of ['pointerdown','pointermove','pointerup','touchmove'])plot.addEventListener(type,e=>{if(e.isTrusted)__domainCameraInputs.push({type:e.type,pointer:e.pointerType||(e.type==='touchmove'?'touch':null)});},true);}")
                                 x=box['x']+box['width']*.45;y=max(90,min(height-100,box['y']+box['height']*.5))
-                                if not page.evaluate('([x,y])=>!!document.elementFromPoint(x,y)?.closest("#domainViewer3d")',[x,y]):
+                                if not page.evaluate('([x,y])=>!!document.elementFromPoint(x,y)?.closest("#domainViewer3d .gl-container")',[x,y]):
                                     continue
                                 if touch:
                                     session=page.context.new_cdp_session(page)

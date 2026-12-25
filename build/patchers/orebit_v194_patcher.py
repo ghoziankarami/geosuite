@@ -83,7 +83,6 @@ PHASE_CFG = {
     "01-Core/Core.html": {
         "pill": "Web",
         "label_en": "Orebit Core",
-        "label_id": "Orebit Core",
         "tour_storage_key": "orebit-tour-seen-p1",
         "qs_title_en": " New here? Start with the demo data",
         "qs_title_id": " Pertama kali? Mulai dengan data demo",
@@ -95,7 +94,6 @@ PHASE_CFG = {
     "02-Assay/Assay.html": {
         "pill": "Web",
         "label_en": "Orebit Assay",
-        "label_id": "Orebit Assay",
         "tour_storage_key": "orebit-tour-seen-p2",
         "qs_title_en": " New here? Start with the demo data",
         "qs_title_id": " Pertama kali? Mulai dengan data demo",
@@ -107,7 +105,6 @@ PHASE_CFG = {
     "03-Resource/Resource.html": {
         "pill": "Web",
         "label_en": "Orebit Resource",
-        "label_id": "Orebit Resource",
         "tour_storage_key": "orebit-tour-seen-p3",
         "qs_title_en": " New here? Start with the demo data",
         "qs_title_id": " Pertama kali? Mulai dengan data demo",
@@ -521,7 +518,6 @@ def _load_template(name: str) -> str:
 def build_block(cfg: dict) -> str:
     pill = cfg["pill"]
     label_en = cfg["label_en"]
-    label_id = cfg["label_id"]
     tour_key = cfg["tour_storage_key"]
     qs_title_en = cfg["qs_title_en"]
     qs_title_id = cfg["qs_title_id"]
@@ -545,7 +541,6 @@ def build_block(cfg: dict) -> str:
         "FEEDBACK_EMAIL": FEEDBACK_EMAIL,
         "pill": pill,
         "label_en": label_en,
-        "label_id": label_id,
         "tour_key": tour_key,
         "qs_title_en": qs_title_en,
         "qs_title_id": qs_title_id,

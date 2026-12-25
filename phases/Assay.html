@@ -580,6 +580,7 @@ window.addEventListener('orebit-handoff-activated', function () {
 /* @orebit-inline: shared/io/parse.js */
 /* @orebit-inline: shared/io/grades.js */
 /* @orebit-inline: shared/geostat/grade-units.js */
+/* @orebit-inline: shared/geostat/composites.js */
 /* @orebit-inline: shared/geo/spatial-index.js */
 /* @orebit-inline: shared/geo/plot-sampling.js */
 /* @orebit-inline: shared/io/columns.js */
@@ -1108,38 +1109,28 @@ let _p2ProjectName = null;
 let _p2SaveStatus = 'idle';
 let _assayUploadSeq = 0;
 
-function buildBundle(projectName) {
+// buildBundle() is inlined from src/shared/io/project-capsule.js above.
+registerBundleSource('Assay', () => {
+  const cp = typeof OrebitHandoff === 'object' ? OrebitHandoff.checkpointReturnRecord() : null;
   return {
-    schema: 'orebit-project',
-    schemaVersion: 2,
     sourcePhase: 'Assay',
-    parentContexts: typeof OrebitHandoff === 'object' ? OrebitHandoff.contexts() : [],
-    schemaMeta: DATA?.schemaMeta || _lastSchemaMeta || null,
-    assayCheckpointReturn: typeof OrebitHandoff === 'object' ? OrebitHandoff.checkpointReturnRecord() : null,
-    geologicalDomain: typeof OrebitHandoff === 'object' && !OrebitHandoff.checkpointReturnRecord() ? OrebitHandoff.domain() : null,
-    name: projectName || 'Untitled EDA Project',
-    version: '1.0',
+    defaultName: 'Untitled EDA Project',
     phase: 'P2',
-    created: new Date().toISOString(),
-    modified: new Date().toISOString(),
-    data: {
-      rows: DATA ? DATA.rows : [],
-      cols: DATA ? DATA.cols : [],
-      name: DATA ? DATA.name : ''
+    includeHandoff: true,
+    geologicalDomain: typeof OrebitHandoff === 'object' && !cp ? OrebitHandoff.domain() : null,
+    data: DATA,
+    fields: {
+      schemaMeta: DATA?.schemaMeta || _lastSchemaMeta || null,
+      assayCheckpointReturn: cp,
+      // Carry forward user-assigned units so P3 respects the unit choice
+      units: Object.assign({},DATA?.units||{},Object.fromEntries(availableElements().map(col=>[col,elementMeta(col).unit||'unitless']))),
+      treatments: _serialiseTreatments(),
+      interpretation: window.OrebitAssayWorkflow?.serialise(),
+      statisticalDomainReview: window._domainApplied ? JSON.parse(JSON.stringify(window._domainApplied)) : null,
+      statisticalDomainHistory: JSON.parse(JSON.stringify(window._domainDecisionHistory || []))
     },
-    // Carry forward user-assigned units so P3 respects the unit choice
-    units: Object.assign({},DATA?.units||{},Object.fromEntries(availableElements().map(col=>[col,elementMeta(col).unit||'unitless']))),
-    // The treatment record travels with the project. Without it a saved project
-    // reopened with capped or excluded grades — the modified values live in
-    // DATA.rows and are saved either way — while the audit trail read "nothing has
-    // been applied", which is a false statement about data that HAD been changed.
-    // The pipeline's raw baseline is what makes undo possible after a reload.
-    treatments: _serialiseTreatments(),
-    interpretation: window.OrebitAssayWorkflow?.serialise(),
-    statisticalDomainReview: window._domainApplied ? JSON.parse(JSON.stringify(window._domainApplied)) : null,
-    statisticalDomainHistory: JSON.parse(JSON.stringify(window._domainDecisionHistory || []))
   };
-}
+});
 
 function _serialiseTreatments() {
   const pipeline = {};
@@ -2035,42 +2026,7 @@ window.TAB_HELP = {
 
 // === MODULE: upload.js ===
 // ============= CSV PARSER (native, RFC4180-ish) =============
-// Sprint F: parser now extracts orebit-schema metadata from leading `#` comment lines.
-// P1 export emits 3 comment lines (schema, units, notes) so P2 can confirm provenance
-// and apply legacy unit conversion if needed.
-let _lastSchemaMeta = null;
-
-// PLAN-arsitektur-4.2-4.3.md Tahap 4.2 Commit #4: tokenizing now goes
-// through the shared parse boundary (src/shared/io/parse.js, inlined above
-// via @orebit-inline). Everything ELSE about this function is unchanged on
-// purpose -- same signature, same Array<Array<string>> return shape (header
-// row at [0], values as raw strings, no numeric coercion), same
-// _lastSchemaMeta / window._detectedDelimiter side effects -- so every
-// existing caller (mergeSingle, mergeMultiFile, processUploadedFiles) needed
-// zero changes. Decimal detection/coercion (detectDecimalSeparator,
-// autodetectNumberFormat, _parseWithDecimal, _activeDecimal below) is
-// DELIBERATELY untouched: Assay pools decimal evidence across every file in
-// one upload batch before deciding the convention once
-// (processUploadedFiles), which is why that stays Assay's own logic rather
-// than routing through parseDrillholeCSV()'s single-file all-in-one path --
-// see parse.js's own comment on why the granular API exists.
-function parseCSV(text) {
-  const tokenized = parseDrillholeCSVTokens(text, {
-    delimiter: (typeof _delimiterMode !== 'undefined' && _delimiterMode) ? _delimiterMode : 'auto',
-  });
-  _lastSchemaMeta = tokenized.schemaMeta;
-  if (typeof window !== 'undefined') {
-    window._lastSchemaMeta = _lastSchemaMeta;
-    window._detectedDelimiter = tokenized.delimiter === '\t' ? 'tab' : (tokenized.delimiter === ';' ? 'semicolon' : 'comma');
-  }
-  // D17: the parser reports every row it refused ({line, reason, raw}); the
-  // old code dropped that list and the row vanished. Keep it beside the return
-  // value (the return shape is unchanged, so no caller needed to change);
-  // processUploadedFiles() reads it into the import report.
-  if (typeof window !== 'undefined') window._lastRejected = tokenized.rejected || [];
-  if (!tokenized.headers.length) return [];
-  return [tokenized.headers, ...tokenized.tokenRows];
-}
+// parseCSV() and _lastSchemaMeta are inlined from src/shared/io/parse.js above.
 
 // ── Number format state (decimal + thousands separator) ─────────────────────
 // CRITICAL FIX: per-value heuristics CANNOT disambiguate "26.291" (could be the
@@ -2467,7 +2423,7 @@ function mergeSingle(file) {
     if (!raw) return;
     const sym = f.split('_')[0];
     const declared = incomingUnit(headers[detected[f]],f);
-    if (declared === '%' || declared === 'unitless' || OrebitGradeUnits.isVolumetric(declared)) {
+    if (declared === '%' || declared === 'unitless' || OrebitGradeUnits.isVolumetric(declared) || OrebitGradeUnits.isEnergy(declared)) {
       conversions[f] = 1; // file says pct, trust it
     } else if (declared) {
       conversions[f] = 1 / OrebitGradeUnits.convertGrade(1,declared,'%');
@@ -5175,7 +5131,7 @@ function renderMultivariate() {
     }, { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false });
   }
 }
-let _compositeCache = null;
+// _compositeCache and computeComposites() are inlined from src/shared/geostat/composites.js above.
 // Track the chosen length independently of panel lifetime. Sensitivity trials
 // must not replace the selected preview/cache used by review and CSV export.
 // This tracks only the value renderCompositing() reads from
@@ -5345,242 +5301,7 @@ function _refreshDomainScopeSelectors() {
   if (bar) bar.style.display = domains.length > 1 ? 'flex' : 'none';
 }
 
-function computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, cacheResult = true) {
-  if (!DATA) return null;
-  const hi = colIdx('hole_id'), fi = colIdx('from_m'), ti = colIdx('to_m'), li = colIdx('lithology'), di = colIdx('domain');
-  const elemCols = availableElements();
-  const elemIndices = elemCols.map(e => colIdx(e));
-  // D11: length-weighted density, same overlap-weighting as elemCols below, so a
-  // measured SG/density column (COL_ALIASES.density) reaches Resource's tonnage
-  // instead of being silently dropped at the composite step. densIdx < 0 (no
-  // density column in the source) is the common case and costs nothing extra.
-  const densIdx = colIdx('density');
-  const sgIdx = colIdx('specific_gravity');
-
-  const composites = [];
-  const sourceIndexByRow = new WeakMap();
-  const allRows = DATA.rows;
-  for (let index = 0; index < allRows.length; index++) sourceIndexByRow.set(allRows[index], index);
-  const grouped = _assayHoleRows(allRows, hi);
-  const holes = grouped.holes;
-  let droppedTailLength = 0, gapLength = 0, overlapCount = 0;
-  // I1 (docs/PLAN-domain-aware-dan-dokumentasi.md): a hole whose only raw
-  // interval(s) fall entirely below minLength -- typically one short interval
-  // near the collar or end-of-hole -- produces zero composite rows and used
-  // to vanish from the output with no trace. The 0.1m itself is honestly
-  // reported in droppedTailLength; what was missing was any statement that
-  // an ENTIRE hole, not just a sliver of one, produced nothing. Tracked here
-  // (not just diffed against the input hole count afterwards) so a hole with
-  // zero *raw* intervals in range and a hole whose only interval was too
-  // short are both caught the same way.
-  const holesWithComposites = new Set();
-  const nElems = elemCols.length;
-  const elemSums = new Float64Array(nElems);
-  const elemWeights = new Float64Array(nElems);
-  for (let hIdx = 0; hIdx < holes.length; hIdx++) {
-    const h = holes[hIdx];
-    const rawHole = grouped.byHole.get(h) || [];
-    const intervals = [];
-    for (let k = 0; k < rawHole.length; k++) {
-      const r = rawHole[k];
-      if (typeof r[fi] === 'number' && typeof r[ti] === 'number') intervals.push(r);
-    }
-    if (!intervals.length) continue;
-    intervals.sort((a, b) => a[fi] - b[fi]);
-
-    let segments;
-    const breakAtDomain = di >= 0;
-    if ((breakAtLitho && li >= 0) || breakAtDomain) {
-      segments = [];
-      let segFrom = intervals[0][fi], segTo = intervals[0][ti];
-      let segLith = intervals[0][li], segDom = breakAtDomain ? intervals[0][di] : null;
-      for (let idx = 1; idx < intervals.length; idx++) {
-        const f = intervals[idx][fi], t = intervals[idx][ti];
-        const lith = intervals[idx][li];
-        const dom = breakAtDomain ? intervals[idx][di] : null;
-        const lithChanged = breakAtLitho && li >= 0 && lith !== segLith;
-        const domChanged = breakAtDomain && dom !== segDom;
-        if (!lithChanged && !domChanged) {
-          if (t > segTo) segTo = t;
-        } else {
-          segments.push({ from: segFrom, to: segTo });
-          segFrom = f; segTo = t; segLith = lith; segDom = dom;
-        }
-      }
-      segments.push({ from: segFrom, to: segTo });
-    } else {
-      segments = [{ from: intervals[0][fi], to: intervals[intervals.length - 1][ti] }];
-    }
-
-    let minActive = 0, prevMaxDepth = -Infinity;
-    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
-    const seg = segments[sIdx];
-    if (seg.from < prevMaxDepth) minActive = 0;
-    const maxDepth = seg.to;
-    prevMaxDepth = maxDepth;
-    let cFrom = seg.from;
-    while (cFrom < maxDepth) {
-      const cTo = Math.min(cFrom + length, maxDepth);
-      const cLen = cTo - cFrom;
-      while (minActive < intervals.length && intervals[minActive][ti] <= cFrom) minActive++;
-      elemSums.fill(0);
-      elemWeights.fill(0);
-      let densSum = 0, densWeight = 0, sgSum = 0, sgWeight = 0;
-      let lithoTally = null, lithoFirstKey = null, lithoFirstVal = 0;
-      let domainTally = null, domainFirstKey = null, domainFirstVal = 0;
-      let firstParent = null, parentContributions = null;
-      let totalWeight = 0, informedWeight = 0;
-      for (let j = minActive; j < intervals.length; j++) {
-        const r = intervals[j];
-        const f = r[fi], t = r[ti];
-        if (f >= cTo) break;
-        if (t <= cFrom) continue;
-        const overlap = Math.min(t, cTo) - Math.max(f, cFrom);
-        if (overlap <= 0) continue;
-        totalWeight += overlap;
-        const sourceIndex = sourceIndexByRow.get(r);
-        const parentObservationId = `assay:${sourceIndex}:${r[hi]}:${f}:${t}`;
-        let contribution;
-        if (firstParent === null) {
-          firstParent = { parentObservationId, supportLength: 0, elements: {} };
-          contribution = firstParent;
-        } else if (!parentContributions && firstParent.parentObservationId === parentObservationId) {
-          contribution = firstParent;
-        } else {
-          if (!parentContributions) {
-            parentContributions = new Map();
-            parentContributions.set(firstParent.parentObservationId, firstParent);
-          }
-          contribution = parentContributions.get(parentObservationId);
-          if (!contribution) { contribution = { parentObservationId, supportLength: 0, elements: {} }; parentContributions.set(parentObservationId, contribution); }
-        }
-        contribution.supportLength += overlap;
-        let assayed = false;
-        for (let ei = 0; ei < nElems; ei++) {
-          const v = r[elemIndices[ei]];
-          if (typeof v === 'number') {
-            elemSums[ei] += v * overlap;
-            elemWeights[ei] += overlap;
-            const e = elemCols[ei];
-            let ce = contribution.elements[e];
-            if (!ce) { ce = { supportLength: 0, weightedValue: 0 }; contribution.elements[e] = ce; }
-            ce.supportLength += overlap;
-            ce.weightedValue += v * overlap;
-            assayed = true;
-          }
-        }
-        if (assayed) informedWeight += overlap;
-        if (densIdx >= 0) {
-          const dv = r[densIdx];
-          if (typeof dv === 'number') { densSum += dv * overlap; densWeight += overlap; }
-        }
-        if (sgIdx >= 0 && typeof r[sgIdx] === 'number') { sgSum += r[sgIdx] * overlap; sgWeight += overlap; }
-        if (li >= 0 && r[li]) {
-          const lk = String(r[li]);
-          if (lithoFirstKey === null) { lithoFirstKey = lk; lithoFirstVal = overlap; }
-          else if (!lithoTally && lithoFirstKey === lk) { lithoFirstVal += overlap; }
-          else {
-            if (!lithoTally) { lithoTally = Object.create(null); lithoTally[lithoFirstKey] = lithoFirstVal; }
-            lithoTally[lk] = (lithoTally[lk] || 0) + overlap;
-          }
-        }
-        if (di >= 0 && r[di] != null && r[di] !== '') {
-          const dk = String(r[di]);
-          if (domainFirstKey === null) { domainFirstKey = dk; domainFirstVal = overlap; }
-          else if (!domainTally && domainFirstKey === dk) { domainFirstVal += overlap; }
-          else {
-            if (!domainTally) { domainTally = Object.create(null); domainTally[domainFirstKey] = domainFirstVal; }
-            domainTally[dk] = (domainTally[dk] || 0) + overlap;
-          }
-        }
-      }
-      if (cLen < minLength) {
-        droppedTailLength += informedWeight;
-        cFrom = cTo;
-        continue;
-      }
-      if (totalWeight > 0) {
-        const dominantLitho = (lithoTally
-          ? Object.keys(lithoTally).sort((a, b) => lithoTally[b] - lithoTally[a])[0]
-          : lithoFirstKey) || null;
-        const dominantDomain = (domainTally
-          ? Object.keys(domainTally).sort((a, b) => domainTally[b] - domainTally[a])[0]
-          : domainFirstKey) || null;
-        const overlap = totalWeight > cLen + 1e-6;
-        if (overlap) overlapCount++;
-        const elemSupport = {};
-        for (let ei = 0; ei < nElems; ei++) {
-          if (elemWeights[ei]) elemSupport[elemCols[ei]] = elemWeights[ei];
-        }
-        const comp = {
-          hole_id: h, comp_from: +cFrom.toFixed(3), comp_to: +cTo.toFixed(3), comp_length: +cLen.toFixed(3), litho_dominant: dominantLitho,
-          domain_dominant: dominantDomain,
-          informed_length: +informedWeight.toFixed(3), coverage: +(informedWeight / cLen).toFixed(3), overlap,
-        };
-        comp._elementSupport = elemSupport;
-        const formatParent = parent => {
-          const supportLength = +parent.supportLength.toFixed(6);
-          const elemsOut = {};
-          const elemKeys = Object.keys(parent.elements);
-          for (let ek = 0; ek < elemKeys.length; ek++) {
-            const name = elemKeys[ek], val = parent.elements[name];
-            elemsOut[name] = {
-              supportLength: +val.supportLength.toFixed(6),
-              weightedValue: +val.weightedValue.toFixed(10),
-              mean: val.supportLength ? +(val.weightedValue / val.supportLength).toFixed(10) : null
-            };
-          }
-          return { parentObservationId: parent.parentObservationId, supportLength, elements: elemsOut };
-        };
-        const contributions = [];
-        const contribIds = [];
-        let parentSupportSum = 0;
-        if (parentContributions) {
-          for (const parent of parentContributions.values()) {
-            const fp = formatParent(parent);
-            parentSupportSum += fp.supportLength;
-            contribIds.push(fp.parentObservationId);
-            contributions.push(fp);
-          }
-        } else if (firstParent) {
-          const fp = formatParent(firstParent);
-          parentSupportSum = fp.supportLength;
-          contribIds.push(fp.parentObservationId);
-          contributions.push(fp);
-        }
-        comp.parent_support_m = +parentSupportSum.toFixed(6);
-        comp.parent_observation_ids = JSON.stringify(contribIds);
-        comp.parent_contributions = JSON.stringify(contributions);
-        for (let ei = 0; ei < nElems; ei++) {
-          const w = elemWeights[ei];
-          comp[elemCols[ei] + '_comp'] = w ? +(elemSums[ei] / w).toFixed(4) : null;
-        }
-        if (densIdx >= 0) comp.density_comp = densWeight ? +(densSum / densWeight).toFixed(4) : null;
-        if (sgIdx >= 0) comp.specific_gravity_comp = sgWeight ? +(sgSum / sgWeight).toFixed(4) : null;
-        composites.push(comp);
-        holesWithComposites.add(h);
-      } else {
-        gapLength += cLen;
-      }
-      cFrom = cTo;
-    }
-    }
-  }
-  // Any hole present in the input that produced NOT ONE composite row --
-  // whether because its only interval(s) were too short (see minLength
-  // above) or because it never had a valid from/to at all. Both are the same
-  // fact from a reconciliation standpoint: this hole is not in the output.
-  const droppedHoles = holes.filter(h => !holesWithComposites.has(h));
-  const result = {
-    length, minLength, breakAtLitho: !!(breakAtLitho && li >= 0), composites,
-    droppedTailLength: +droppedTailLength.toFixed(3),
-    gapLength: +gapLength.toFixed(3),
-    overlapCount,
-    droppedHoles,
-  };
-  if (cacheResult) _compositeCache = result;
-  return result;
-}
+// computeComposites() is inlined from src/shared/geostat/composites.js above.
 
 // ============= SPRINT 2 v2.3: COMPOSITE LENGTH SENSITIVITY (Feature 3) =============
 // Line chart showing how mean grade, CV, and n vary across composite lengths (0.5–5m).

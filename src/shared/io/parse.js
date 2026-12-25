@@ -79,6 +79,7 @@ function _parseSchemaComments(text) {
     cursor++;
   }
   const hasMeta = meta.schema || meta.source || Object.keys(meta.units).length || meta.notes;
+  _lastRawComments = meta.raw;
   return { meta: hasMeta ? meta : null, rest: lines.slice(cursor).join('\n') };
 }
 
@@ -453,4 +454,30 @@ function cellNumber(v) {
   if (typeof v === 'number') return v;
   const s = String(v).trim();
   return s === '' ? NaN : Number(s);
+}
+
+var _lastSchemaMeta = null, _lastRawComments = [];
+
+function _extractTopcutLines(meta) {
+  return meta && Array.isArray(meta.raw) ? meta.raw.filter(l => /^topcut:/i.test(l.trim())).map(l => l.trim().replace(/^topcut:\s*/i, '')) : [];
+}
+
+// Single shared parseCSV() owner for Assay (mode:'rows') and Resource
+// (mode:'columns'). Phase defaults from OREBIT_BUILD_ID when omitted.
+function parseCSV(text, opts) {
+  const o = opts || {}, w = typeof window !== 'undefined' ? window : null;
+  const col = (o.mode || (w && /^resource-/.test(w.OREBIT_BUILD_ID || '') ? 'columns' : 'rows')) === 'columns';
+  const tok = parseDrillholeCSVTokens(text, col ? o : { delimiter: o.delimiter || (typeof _delimiterMode !== 'undefined' && _delimiterMode) || 'auto' });
+  _lastSchemaMeta = tok.schemaMeta;
+  if (w) { w._lastSchemaMeta = _lastSchemaMeta; w._lastRejected = tok.rejected || []; }
+  if (!col) {
+    if (w) w._detectedDelimiter = tok.delimiter === '\t' ? 'tab' : tok.delimiter === ';' ? 'semicolon' : 'comma';
+    return tok.headers.length ? [tok.headers, ...tok.tokenRows] : [];
+  }
+  if (!tok.headers.length || !tok.tokenRows.length) throw new Error('CSV is empty or contains only a header');
+  const ov = o.decimal || (w && w._p3NumberFormatMode) || 'auto', auto = detectDecimalConvention(tok.tokenRows, 'auto');
+  if (w) w._p3DetectedDecimal = auto;
+  const p = coerceTokenRowsToColumns(tok, ov === 'auto' ? auto : ov === 'dot' ? '.' : ',');
+  p.upstreamTopcutLines = _extractTopcutLines({ raw: _lastRawComments });
+  return p;
 }

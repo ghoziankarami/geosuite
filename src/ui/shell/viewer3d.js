@@ -5,7 +5,7 @@
 "use strict";
 var M=Math,INF=Infinity;
 
-function iN(v) { return typeof v === "number" && isFinite(v); }
+function iN(v){return typeof v==="number"&&isFinite(v);}
 function c01(t){return t<0?0:t>1?1:t;}
 
 // Colour ramps as evenly-spaced control points (linear RGB interpolation).
@@ -28,7 +28,7 @@ for(i=0;i<(src.surfaces||[]).length;i++){var t=src.surfaces[i]&&src.surfaces[i].
 for(i=0;i<(src.traces||[]).length;i++){var pts=src.traces[i]||[],lk=0;for(j=0;j<pts.length;j++)if(add(pts[j].x,pts[j].y,pts[j].z))lk++;if(lk>1)tc++;}
 if(!isFinite(mx))return null;
 var xr=Mx-mx,yr=My-my,zr=Mz-mz,horiz=M.max(xr,yr,1e-6),autoExag=zr>1e-9?M.min(200,M.max(1,0.45*horiz/zr)):1;
-return {center:[(mx+Mx)/2,(my+My)/2,(mz+Mz)/2],horiz:horiz,xr:xr,yr:yr,zr:zr,autoExag:autoExag,blockCount:bc,traceCount:tc,solidCount:sc,surfaceCount:fc};
+return{center:[(mx+Mx)/2,(my+My)/2,(mz+Mz)/2],horiz,xr,yr,zr,autoExag,blockCount:bc,traceCount:tc,solidCount:sc,surfaceCount:fc};
 }
 function buildTinBuffers(verts,tris,origin){
 var emp={positions:F32(0),normals:F32(0),faceCount:0},v=verts||[],t=tris||[],fr=origin||{},i;
@@ -47,7 +47,7 @@ var A=nm[kp[i][0]],B=nm[kp[i][1]],C=nm[kp[i][2]],ux=B[0]-A[0],uy=B[1]-A[1],uz=B[
 var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,ln=M.sqrt(nx*nx+ny*ny+nz*nz)||1;nx/=ln;ny/=ln;nz/=ln;
 [A,B,C].forEach(P=>{pos[p2]=P[0];pos[p2+1]=P[1];pos[p2+2]=P[2];nrm[p2]=nx;nrm[p2+1]=ny;nrm[p2+2]=nz;p2+=3;});
 }
-return {positions:pos,normals:nrm,faceCount:fc};
+return{positions:pos,normals:nrm,faceCount:fc};
 }
 
 // 'quantile' → 5 equal-count class stops; 'linear' → 5 evenly-spaced stops.
@@ -57,7 +57,7 @@ var c=fn.length,lo=c?fn[0]:0,hi=c?fn[c-1]:1,q=mode==="quantile",br=[];
 for(i=0;i<5;i++){if(q&&c){var p=(c-1)*i/4,l=M.floor(p),r=M.ceil(p);br.push(fn[l]+(fn[r]-fn[l])*(p-l));}else if(!q)br.push(lo+(hi-lo)*i/4);}
 for(i=1;i<br.length;i++)if(br[i]<br[i-1])br[i]=br[i-1];var lb=br.length-1;
 function mapValue(v){if(!iN(v))return 0;if(!q)return hi>lo?(v-lo)/(hi-lo):0;if(!br.length||v<=br[0])return 0;if(v>=br[lb])return 1;for(var k=1;k<=lb;k++)if(v<=br[k]){var sp=br[k]-br[k-1];return(k-1)/lb+(sp>0?(v-br[k-1])/sp/lb:0);}return 1;}
-return{mode:q?"quantile":"linear",breaks:br,min:lo,max:hi,mapValue:mapValue};
+return{mode:q?"quantile":"linear",breaks:br,min:lo,max:hi,mapValue};
 }
 
 // Three.js space is right-handed with Up = +Y: East = +X, North = -Z.
@@ -73,7 +73,7 @@ return axis===0?[sign,0,0]:axis===1?[0,0,sign]:[0,-sign,0];
 function buildCulledGeometryData(blocks,values,gridSize,opts){
 opts=opts||{};var gs=gridSize||[1,1,1],dx=gs[0]>0?gs[0]:1,dy=gs[1]>0?gs[1]:1,dz=gs[2]>0?gs[2]:1,n=blocks?blocks.length:0;
 var bounds={center:[0,0,0],horiz:1,xr:0,yr:0,zr:0,autoExag:1};
-var emp={positions:F32(0),normals:F32(0),colors:F32(0),faceToBlock:new Int32Array(0),bounds:bounds,renderedBlocks:0,faceCount:0};
+var emp={positions:F32(0),normals:F32(0),colors:F32(0),faceToBlock:new Int32Array(0),bounds,renderedBlocks:0,faceCount:0};
 var i,b,v;function ok(x){return x&&iN(x.cx)&&iN(x.cy)&&iN(x.cz);}if(!n)return emp;
 var mx=INF,Mx=-INF,my=INF,My=-INF,mz=INF,Mz=-INF,vm=INF,vM=-INF;
 for(i=0;i<n;i++){
@@ -92,7 +92,7 @@ for(i=0;i<n;i++){
 b=blocks[i];if(!ok(b))continue;v=values?values[i]:0;var fv=opts.filterValues?opts.filterValues[i]:v;
 if(iN(fv)?(fv<lo||fv>hi):(isFinite(lo)||isFinite(hi)))continue;
 var ix=M.round((b.cx-mx)/dx),iy=M.round((b.cy-my)/dy),iz=M.round((b.cz-mz)/dz),k=keyOf(ix,iy,iz);
-if(pr[k])continue;pr[k]=1;kp.push({index:i,ix:ix,iy:iy,iz:iz,value:v,cx:b.cx,cy:b.cy,cz:b.cz});
+if(pr[k])continue;pr[k]=1;kp.push({index:i,ix,iy,iz,value:v,cx:b.cx,cy:b.cy,cz:b.cz});
 }
 var fc=0,fi,s,d;
 for(fi=0;fi<kp.length;fi++)for(s=0;s<6;s++){d=neighbour(AXES[s][0],AXES[s][1]);if(!pr[keyOf(kp[fi].ix+d[0],kp[fi].iy+d[1],kp[fi].iz+d[2])])fc++;}
@@ -108,7 +108,7 @@ for(q=0;q<6;q++){ci=CR[q];pos[p]=bs[0];nrm[p]=nr[0];col[p]=rgb[0];pos[p+1]=bs[1]
 f2b[face++]=kb.index;
 }
 }
-return {positions:pos,normals:nrm,colors:col,faceToBlock:f2b,bounds:bounds,renderedBlocks:kp.length,faceCount:fc};
+return{positions:pos,normals:nrm,colors:col,faceToBlock:f2b,bounds,renderedBlocks:kp.length,faceCount:fc};
 }
 
 var doc=typeof document!=="undefined"?document:null;
@@ -116,19 +116,19 @@ function computeCorridorPlanes(azD,off,hw){
 if(!iN(azD)||!iN(off)||!iN(hw)||!(hw>0))throw new Error("Invalid corridor");
 var az=azD*M.PI/180,n=[M.cos(az),-M.sin(az)],lo=off-hw,hi=off+hw;
 function distance(x,y){return x*n[0]+y*n[1];}
-return {normal:n,min:lo,max:hi,distance:distance,contains:(x,y)=>{var d=distance(x,y);return d>=lo&&d<=hi;}};
+return{normal:n,min:lo,max:hi,distance,contains:(x,y)=>{var d=distance(x,y);return d>=lo&&d<=hi;}};
 }
 function anisoAxisVectors(azD,dpD,rkD){
 var R=M.PI/180,az=(iN(azD)?azD:0)*R,dp=(iN(dpD)?dpD:0)*R,rk=(iN(rkD)?rkD:0)*R;
 var mj=[M.cos(dp)*M.sin(az),M.cos(dp)*M.cos(az),M.sin(dp)],it=[M.cos(az),-M.sin(az),0];
 var mn=[it[1]*mj[2]-it[2]*mj[1],it[2]*mj[0]-it[0]*mj[2],it[0]*mj[1]-it[1]*mj[0]];
 if(rk){var c=M.cos(rk),s=M.sin(rk),i2=[c*it[0]+s*mn[0],c*it[1]+s*mn[1],c*it[2]+s*mn[2]];mn=[-s*it[0]+c*mn[0],-s*it[1]+c*mn[1],-s*it[2]+c*mn[2]];it=i2;}
-return {major:mj,intermediate:it,minor:mn,azDeg:azD,dipDeg:dpD,rakeDeg:rkD||0};
+return{major:mj,intermediate:it,minor:mn,azDeg:azD,dipDeg:dpD,rakeDeg:rkD||0};
 }
 function resolveAnisoRanges(md,sr){
 var m=md||{},A=m.aniso||{},s=sr||{};
 function p(){for(var i=0;i<arguments.length;i++)if(iN(arguments[i])&&arguments[i]>0)return arguments[i];return 200;}
-return {major:p(m.rangeMaj,A.rMaj,m.range,s.rMaj),intermediate:p(m.rangeMin,A.rMin,s.rSemi,m.range),minor:p(m.rangeVert,A.rVert,s.rMin,m.range)};
+return{major:p(m.rangeMaj,A.rMaj,m.range,s.rMaj),intermediate:p(m.rangeMin,A.rMin,s.rSemi,m.range),minor:p(m.rangeVert,A.rVert,s.rMin,m.range)};
 }
 
 function map0(){return Object.create(null);}
@@ -144,7 +144,7 @@ h=ST(r.hole_id);(b[h]||(b[h]=[])).push({from:f,to:t,lith:l});
 if(!s[l]){s[l]=1;cs.push(l);}
 }
 for(h in b)b[h].sort((x,y)=>x.from-y.from||x.to-y.to);
-return {byHole:b,codes:cs.sort()};
+return{byHole:b,codes:cs.sort()};
 }
 function matchLithologyForInterval(lk,hid,f,t){
 var list=lk&&lk.byHole&&hid!=null?lk.byHole[ST(hid)]:null;
@@ -178,44 +178,35 @@ for(i=0;i<rows.length;i++){
 raw=rows[i]?rows[i][k]:null;v=nBl(raw)?NB(raw):NaN;
 vs[i]=iN(v)?v:null;if(iN(v)){if(v<lo)lo=v;if(v>hi)hi=v;}
 }
-return {key:k,values:vs,min:isFinite(lo)?lo:0,max:isFinite(hi)?hi:1};
+return{key:k,values:vs,min:isFinite(lo)?lo:0,max:isFinite(hi)?hi:1};
 }
 function formatSectionGradeLabel(a,b){return iN(a)?{text:fG(a),source:"assay"}:(iN(b)?{text:"Est. "+fG(b),source:"block-estimate"}:null);}
 var geo={buildCulledGeometryData,paletteColor,computeScale,sceneOrigin,buildTinBuffers,computeCorridorPlanes,anisoAxisVectors,resolveAnisoRanges,buildLithologyLookup,matchLithologyForInterval,resolveLithCode,selectAssayProbe,formatSectionGradeLabel};
 
 // ---------------------------------------------------------------- viewer
-var DARK_BG = "#0b1220";
-var LIGHT_BG = "#f8fafc";
-
-// One key column, two aligned value rows: the shell's EN/ID pair for every
-// studio label, so both languages cost one table instead of two objects.
-var TEXTS={
-keys: "colorBy grade variance classification scale quantile linear palette warm viridis cividis exag iso top north east fit png fullscreen dark light screening emptyTitle emptyBody importHoles blocks filters cutMin cutMax sliceX sliceY sliceZ reset drillholes confidence high medium low outside noClass".split(" "),
-en: "Color|Grade|Variance|Class|Scale|Quantile|Linear|Palette|Warm|Viridis|Cividis|VE|Iso|Top|N|E|Fit|PNG|Fullscreen|Light mode|Dark mode|Preliminary screening|Start from drillhole data|Import collar, survey, assay and geology tables.|Import drillholes|blocks|Slice & Filter|Min|Max|East|North|Elev.|Reset|Drillholes|Confidence|High|Medium|Low|Outside|Run Classification first".split("|"),
-id: "Warna|Kadar|Varians|Kelas|Skala|Kuantil|Linear|Palet|Hangat|Viridis|Cividis|VE|Iso|Atas|U|T|Muat|PNG|Layar Penuh|Terang|Gelap|Penyaringan awal|Mulai dari data bor|Impor tabel collar, survei, assay dan geologi.|Impor data bor|blok|Iris & Saring|Min|Maks|Timur|Utara|Elev.|Reset|Lubang bor|Keyakinan|Tinggi|Sedang|Rendah|Di luar|Jalankan Klasifikasi dulu".split("|")
-};
-var DICTS={en:{},id:{}};
-FE(TEXTS.keys,(k, i)=>{ DICTS.en[k] = TEXTS.en[i]; DICTS.id[k] = TEXTS.id[i]; });
-function dict(l) { return DICTS[l] || DICTS.en; }
-function lang() {
-try { return SH() && SH().lang && SH().lang() === "id" ? "id" : "en"; }
-catch (e) { return "en"; }
-}
-function tr(key) { return dict(lang())[key] || DICTS.en[key] || key; }
+var DARK_BG="#0b1220",LIGHT_BG="#f8fafc",TEXTS={
+keys:"colorBy grade variance classification scale quantile linear palette warm viridis cividis exag iso top north east fit png fullscreen dark light screening emptyTitle emptyBody importHoles blocks filters cutMin cutMax sliceX sliceY sliceZ reset drillholes confidence high medium low outside noClass".split(" "),
+en:"Color|Grade|Variance|Class|Scale|Quantile|Linear|Palette|Warm|Viridis|Cividis|VE|Iso|Top|N|E|Fit|PNG|Fullscreen|Light mode|Dark mode|Preliminary screening|Start from drillhole data|Import collar, survey, assay and geology tables.|Import drillholes|blocks|Slice & Filter|Min|Max|East|North|Elev.|Reset|Drillholes|Confidence|High|Medium|Low|Outside|Run Classification first".split("|"),
+id:"Warna|Kadar|Varians|Kelas|Skala|Kuantil|Linear|Palet|Hangat|Viridis|Cividis|VE|Iso|Atas|U|T|Muat|PNG|Layar Penuh|Terang|Gelap|Penyaringan awal|Mulai dari data bor|Impor tabel collar, survei, assay dan geologi.|Impor data bor|blok|Iris & Saring|Min|Maks|Timur|Utara|Elev.|Reset|Lubang bor|Keyakinan|Tinggi|Sedang|Rendah|Di luar|Jalankan Klasifikasi dulu".split("|")
+},DICTS={en:{},id:{}};
+FE(TEXTS.keys,(k,i)=>{DICTS.en[k]=TEXTS.en[i];DICTS.id[k]=TEXTS.id[i];});
+function dict(l){return DICTS[l]||DICTS.en;}
+function lang(){try{return SH()&&SH().lang&&SH().lang()==="id"?"id":"en";}catch(e){return"en";}}
+function tr(k){return dict(lang())[k]||DICTS.en[k]||k;}
 
 // Scene Tree copy kept apart from the toolbar dictionary so WP-92 layers can
 // grow without editing the WP-87 keys the existing studio tests rely on.
 var LAYER_TEXTS={
-keys:"scene dh surf dom blk aniso collapse add close colorBy litho grade domain traceWidth assayBars dhOnTop collarMarks collarOnly opacity wire accepted draft notEstimated showWire readdTitle addTitle addDh addSurf addDom addBlk addVar emptyLayers restore mobileNote cutoff palette layersBtn section strike secLine corridor secStep secLen snap2d labels inspector nbCheck anisoVario anisoSearch anisoAxes runClass editModel editSolid editSurface".split(" "),
-en:"Scene Layers · Live Sync|Drillholes|Surfaces & Topo|3D Domain Solids|Block Model|Variogram & Ellipsoid|Collapse or expand all layers|+ Add|Close layers panel|Color by|Lithology (Codebook)|Assay Grade|Domain|Trace width|Assay Bar Graph|On top of blocks|Collar points & EOH|Collar points only|Opacity|Wire|Accepted|Draft|Not estimated yet|Edge wireframe|Re-add Removed Layer|Add Data · Synced to Core & Resource|+ Drillholes (Collar / Survey / Assay / Litho)|+ Import Surface / Topography (DXF TIN)|+ Create / Edit 3D Domain Solid|+ Generate / Update Block Model|+ Inspect Variogram & Search Ellipsoid|All layers are removed from the 3D scene. Your Core and Resource source data is untouched.|Restore Default Layers|Mobile Field Viewer (Lite): pinch-zoom the 3D canvas. Full layer controls stay available on desktop.|Cutoff|Palette|Layers|Section|Azimuth|Section line|Width (\u00B1)|Spacing|Length|Snap 2D \u27C2|Labels \u25BE|Object Inspector|Neighborhood check|Variogram range|Search ellipsoid|Variogram & search ellipsoid|Run Classification|Edit variogram|Edit solid|Edit surface".split("|"),
-id:"Lapisan Scene · Sinkron|Lubang bor|Permukaan & Topo|Solid Domain 3D|Model Blok|Variogram & Ellipsoid|Lipat atau buka semua lapisan|+ Tambah|Tutup panel lapisan|Warna berdasarkan|Litologi (Codebook)|Kadar Assay|Domain|Lebar jejak|Grafik Batang Assay|Di atas model blok|Titik collar & EOH|Hanya titik collar|Opasitas|Kawat|Diterima|Draf|Belum diestimasi|Wireframe tepi|Pulihkan lapisan|Tambah Data · Tersinkron Core & Resource|+ Lubang Bor (Collar / Survey / Assay / Litologi)|+ Impor Permukaan / Topografi (DXF TIN)|+ Buat / Ubah Solid Domain 3D|+ Buat / Perbarui Model Blok|+ Periksa Variogram & Ellipsoid Pencarian|Semua lapisan dilepas dari scene 3D. Data sumber Core dan Resource tetap utuh.|Pulihkan Lapisan Default|Penampil Lapangan Mobile (Lite): cubit-zoom kanvas 3D. Kontrol lapisan lengkap tersedia di desktop.|Cutoff|Palet|Lapisan|Penampang|Azimut|Garis penampang|Lebar (\u00B1)|Spasi|Panjang|Kunci 2D \u27C2|Label \u25BE|Inspektur Objek|Cek ketetanggaan|Rentang variogram|Ellipsoid pencarian|Ellipsoid variogram & pencarian|Jalankan Klasifikasi|Edit variogram|Edit solid|Edit permukaan".split("|")
+keys:"scene dh surf dom blk aniso collapse add close colorBy litho grade domain traceWidth assayBars dhOnTop collarMarks collarOnly opacity wire accepted draft notEstimated showWire readdTitle addTitle addDh addSurf addDom addBlk addVar emptyLayers restore mobileNote cutoff palette layersBtn section strike secLine corridor secStep secLen snap2d labels inspector nbCheck anisoVario anisoSearch anisoAxes runClass editModel editSolid editSurface preview".split(" "),
+en:"Scene Layers · Live Sync|Drillholes|Surfaces & Topo|3D Domain Solids|Block Model|Variogram & Ellipsoid|Collapse or expand all layers|+ Add|Close layers panel|Color by|Lithology (Codebook)|Assay Grade|Domain|Trace width|Assay Bar Graph|On top of blocks|Collar points & EOH|Collar points only|Opacity|Wire|Accepted|Draft|Not estimated yet|Edge wireframe|Re-add Removed Layer|Add Data · Synced to Core & Resource|+ Drillholes (Collar / Survey / Assay / Litho)|+ Import Surface / Topography (DXF TIN)|+ Create / Edit 3D Domain Solid|+ Generate / Update Block Model|+ Inspect Variogram & Search Ellipsoid|All layers are removed from the 3D scene. Your Core and Resource source data is untouched.|Restore Default Layers|Mobile Field Viewer (Lite): pinch-zoom the 3D canvas. Full layer controls stay available on desktop.|Cutoff|Palette|Layers|Section|Azimuth|Section line|Width (\u00B1)|Spacing|Length|Snap 2D \u27C2|Labels \u25BE|Object Inspector|Neighborhood check|Variogram range|Search ellipsoid|Variogram & search ellipsoid|Run Classification|Edit variogram|Edit solid|Edit surface|preview".split("|"),
+id:"Lapisan Scene · Sinkron|Lubang bor|Permukaan & Topo|Solid Domain 3D|Model Blok|Variogram & Ellipsoid|Lipat atau buka semua lapisan|+ Tambah|Tutup panel lapisan|Warna berdasarkan|Litologi (Codebook)|Kadar Assay|Domain|Lebar jejak|Grafik Batang Assay|Di atas model blok|Titik collar & EOH|Hanya titik collar|Opasitas|Kawat|Diterima|Draf|Belum diestimasi|Wireframe tepi|Pulihkan lapisan|Tambah Data · Tersinkron Core & Resource|+ Lubang Bor (Collar / Survey / Assay / Litologi)|+ Impor Permukaan / Topografi (DXF TIN)|+ Buat / Ubah Solid Domain 3D|+ Buat / Perbarui Model Blok|+ Periksa Variogram & Ellipsoid Pencarian|Semua lapisan dilepas dari scene 3D. Data sumber Core dan Resource tetap utuh.|Pulihkan Lapisan Default|Penampil Lapangan Mobile (Lite): cubit-zoom kanvas 3D. Kontrol lapisan lengkap tersedia di desktop.|Cutoff|Palet|Lapisan|Penampang|Azimut|Garis penampang|Lebar (\u00B1)|Spasi|Panjang|Kunci 2D \u27C2|Label \u25BE|Inspektur Objek|Cek ketetanggaan|Rentang variogram|Ellipsoid pencarian|Ellipsoid variogram & pencarian|Jalankan Klasifikasi|Edit variogram|Edit solid|Edit permukaan|pratinjau".split("|")
 };
 var LDICTS={en:{},id:{}};
 FE(LAYER_TEXTS.keys,(k,i)=>{LDICTS.en[k]=LAYER_TEXTS.en[i];LDICTS.id[k]=LAYER_TEXTS.id[i];});
 function lt(key){var d=LDICTS[lang()]||LDICTS.en;return d[key]||LDICTS.en[key]||key;}
 
-var LV,dLy = ["dh", "surf", "dom", "blk", "aniso"];
-var S = {open:false,running:false,mode:"none",scale:"quantile",palette:"viridis",studioTheme:"dark",exag:1,renderedBlocks:0,totalBlocks:0,faceCount:0,hasDrillholes:false,slices:{ x:100,y:100,z:100 },colorBy:"grade",cutoff:{ min:null,max:null },drillholes:true,bg:DARK_BG,lastPngBytes:0,coreOnly:true,blockCount:0,surfaceCount:0,domainCount:0,dhBars:true,dhOnTop:true,collarMarks:true,dhCollarOnly:false,traceWidth:2,dhColorBy:"litho",codebook:map0(),codebookEntries:[],allOrder:dLy,order:dLy.slice(),removed:{},layerOrder:dLy.slice(),layerVisible:{ dh:true,surf:true,dom:true,blk:true,aniso:true },collapsed:{ dh:true,surf:true,dom:true,blk:false,aniso:true },markerScale:1,layerGroups:{},surfWire:false,surfVis:map0(),domVis:map0(),domWire:true,blockOpacity:0.86,cutoffValue:null,section:{ active:false,ortho:false,plan:false,azDeg:45,offset:0,halfWidth:25,step:50,length:0 },labels:{ collar:true,assay:true,tags:true,ruler:true },aniso:{ visible:true,vario:true,search:true,nbHighlight:false },picked:null};
+var LV,dLy=["dh","surf","dom","blk","aniso"];
+var S={open:false,running:false,mode:"none",scale:"quantile",palette:"viridis",studioTheme:"dark",exag:1,renderedBlocks:0,totalBlocks:0,faceCount:0,hasDrillholes:false,slices:{x:100,y:100,z:100},colorBy:"grade",cutoff:{min:null,max:null},drillholes:true,bg:DARK_BG,lastPngBytes:0,coreOnly:true,blockCount:0,surfaceCount:0,domainCount:0,domPrev:0,dhBars:true,dhOnTop:true,collarMarks:true,dhCollarOnly:false,traceWidth:2,dhColorBy:"litho",codebook:map0(),codebookEntries:[],allOrder:dLy,order:dLy.slice(),removed:{},layerOrder:dLy.slice(),layerVisible:{dh:true,surf:true,dom:true,blk:true,aniso:true},collapsed:{dh:true,surf:true,dom:true,blk:false,aniso:true},markerScale:1,layerGroups:{},surfWire:false,surfVis:map0(),domVis:map0(),domWire:true,blockOpacity:0.86,cutoffValue:null,section:{active:false,ortho:false,plan:false,azDeg:45,offset:0,halfWidth:25,step:50,length:0},labels:{collar:true,assay:true,tags:true,ruler:true},aniso:{visible:true,vario:true,search:true,nbHighlight:false},picked:null};
 LV=S.layerVisible;var SC=S.section,SL=S.labels,RM=S.removed,CL=S.collapsed,AN=S.aniso,LG=S.layerGroups;
 var view=null,bTk=0,rafId=0,wPr,stE,bEl,lgE,hEl,tEl,eEl,flE,cMn,cMx,sEl={},dEl,tBE,lDk,lBd,lEm,aPp,lCd={},lMt={},cBI={},dCI={},dOE={},sDk,sOv,sTi,sRy,sRx,sLb,sMp,sHl,sMw,sFl,lPp,inE,aMp,lBd2=false,lPt={x:0,y:0};
 function AP(p,n){p.appendChild(n);return n}
@@ -330,7 +321,7 @@ act("\u2193","layer-ord","Move "+ltK+" layer down",()=>{moveLayer(k,1)});
 act("\u00D7","layer-rm","Remove "+ltK+" from 3D scene",()=>{removeLayer(k)});
 AP(left,toggle);AP(left,title);AP(head,left);AP(head,right);
 var body=DV("layer-body");AP(card,head);AP(card,body);
-return(lCd[k]={card:card,body:body,meta:meta,check:check,toggle:toggle});
+return(lCd[k]={card,body,meta,check,toggle});
 }
 function bLD(p){
 lDk=el("section","dock layers-dock");lDk.id="layersDock";SA(lDk,"aria-label","Scene Layers");
@@ -397,7 +388,7 @@ ON(aPp,"focusout",ev=>{if(ev.relatedTarget&&!aPp.contains(ev.relatedTarget)&&ev.
 ON(doc,"click",ev=>{if(!aPp||aPp.hidden)return;if(ev.composedPath().indexOf(aPp)>=0||ev.target.closest("#btnLayerAdd"))return;cAM(false)});
 ON(doc,"keydown",ev=>{if(!aPp||aPp.hidden||ev.key!=="Escape")return;ev.preventDefault();cAM(true)});
 }
-if (p && aPp.parentNode !== p) AP(p,aPp);
+if(p&&aPp.parentNode!==p)AP(p,aPp);
 }
 
 function fAI(){var f=aPp&&aPp.querySelector(".add-item");if(f)try{f.focus();}catch(e){}}
@@ -839,8 +830,8 @@ c.fillStyle="#e2e8f0";c.font="9px monospace";c.fillText("N",cx+3,11);
 }
 
 function tLD(){if(!lDk)return;lDk.hidden=!lDk.hidden;if(!lDk.hidden){HD(sDk,1);HD(flE,1);}sDkSync();}
-function tAL(){var ex=S.allOrder.some(k=>{return!RM[k]&&!CL[k]});FE(S.allOrder,k=>{if(RM[k])return;CL[k]=!!ex;var c=lCd[k];if(c){CT(c.card,"collapsed",!!CL[k]);SA(c.toggle,"aria-expanded",ST(!CL[k]));}});}
-function aOr(){return S.layerOrder.filter(k=>{return!RM[k]});}
+function tAL(){var ex=S.allOrder.some(k=>!RM[k]&&!CL[k]);FE(S.allOrder,k=>{if(RM[k])return;CL[k]=!!ex;var c=lCd[k];if(c){CT(c.card,"collapsed",!!CL[k]);SA(c.toggle,"aria-expanded",ST(!CL[k]));}});}
+function aOr(){return S.layerOrder.filter(k=>!RM[k]);}
 function rLC(){
 S.order=aOr();
 FE(S.allOrder,k=>{var c=lCd[k];if(!c)return;CT(c.card,"removed",!!RM[k]);c.check.checked=!!LV[k]&&!RM[k];CT(c.card,"disabled-source",!!RM[k]);CT(c.card,"collapsed",!!CL[k]);SA(c.toggle,"aria-expanded",ST(!CL[k]));});
@@ -849,7 +840,7 @@ FE(S.allOrder,k=>{if(RM[k]&&lCd[k]&&lBd)AP(lBd,lCd[k].card);});
 var m=lMt,ad=S.aDt;
 if(m.dh)TC(m.dh,"Core \u00B7 "+(S.dhHoles||0));
 if(m.surf)TC(m.surf,S.surfaceCount+" TINs");
-if(m.dom)TC(m.dom,S.domainCount+" solids");
+if(m.dom)TC(m.dom,S.domainCount?S.domainCount+" solids"+(S.domPrev?" \u00B7 "+S.domPrev+" "+lt("preview"):""):S.domPrev?S.domPrev+" "+lt("preview"):"0 solids");
 if(m.blk)TC(m.blk,S.blockCount>0?S.blockCount.toLocaleString("en-US"):lt("notEstimated"));
 if(m.aniso)TC(m.aniso,ad&&(ad.hasVario||ad.hasSearch)?("Az "+M.round(ad.azDeg)+"\u00B0"):"Resource");
 if(lEm)CT(lEm,"show",!S.order.length);
@@ -902,7 +893,7 @@ if(aPp){SA(aPp,"aria-label",lt("addTitle"));TC(aPp.firstElementChild,lt("addTitl
 if(lDk){var h=lDk.querySelector(".dock-hdr > span"),a=Q("btnLayerAdd");if(h)TC(h,lt("scene"));if(a)TC(a,lt("add"));}
 var sb=Q("btnStudioSection"),lb=Q("btnStudioLabels");if(sb)TC(sb,"\u25AB "+lt("section"));if(lb)TC(lb,lt("labels"));
 FE(S.allOrder,k=>{var c=lCd[k],sp=c&&c.card.querySelector(".layer-title > span");if(sp)TC(sp,lTt(k));});
-rLC();rRL();sTB();uLg();uHd();
+if(view&&view.core)rDR(view.core);rLC();rRL();sTB();uLg();uHd();
 }
 function sTB(){if(tBE)TC(tBE,tLb());}
 function tLb(){return S.studioTheme==="dark"?tr("dark"):tr("light");}
@@ -940,25 +931,12 @@ var h=c?cHx(S.codebook[c]||cLC(c),"#38bdf8"):"#38bdf8";
 return{rgb:[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255],code:c};
 }
 
-function bDH(T,core,o) {
-var dg=new T.Group();
-LG.dh=dg;
-view.group.add(dg);
-var found=bDS(core);
-var probe=core && core.assayProbe ? core.assayProbe : { values: [] };
-var segs=found.segments,i,p,rgb;
-S.dhHoles=found.holes;
-view.dhSegs=segs;
-view.dhProbe=probe;
-view.dhHoleData=found.holeList || [];
-view.dhCodes=[];
-if (!segs.length) {
-view.drillholeInfo={ source: "none",holes: 0,vertices: 0,aligned: false };
-S.hasDrillholes=false;
-return;
-}
-var ps=F32(segs.length * 6),cs=F32(segs.length * 6),at=0;
-var minx=INF,maxx=-INF,minz=INF,maxz=-INF;
+function bDH(T,core,o){
+var dg=new T.Group();LG.dh=dg;view.group.add(dg);
+var found=bDS(core),probe=core&&core.assayProbe?core.assayProbe:{values:[]},segs=found.segments,i,p,rgb;
+S.dhHoles=found.holes;view.dhSegs=segs;view.dhProbe=probe;view.dhHoleData=found.holeList||[];view.dhCodes=[];
+if(!segs.length){view.drillholeInfo={source:"none",holes:0,vertices:0,aligned:false};S.hasDrillholes=false;return;}
+var ps=F32(segs.length*6),cs=F32(segs.length*6),at=0,minx=INF,maxx=-INF,minz=INF,maxz=-INF;
 FE(segs,seg=>{
 var A=sPt(seg.a,o),B=sPt(seg.b,o),col=sCl(seg,core,probe);
 view.dhCodes.push(col.code);
@@ -985,7 +963,7 @@ rods.instanceMatrix.needsUpdate=rods.instanceColor.needsUpdate=true;
 rods.visible=!S.dhCollarOnly;dg.add(rods);view.drillholeRods=rods;
 var ex=o.xr/2/o.horiz,ez=o.yr/2/o.horiz,eps=1e-6;
 var aligned=isFinite(minx)&&minx<=ex+eps&&maxx>=-ex-eps&&minz<=ez+eps&&maxz>=-ez-eps;
-view.drillholeInfo={source:"core",holes:found.holes,vertices:ps.length/3,aligned:aligned};
+view.drillholeInfo={source:"core",holes:found.holes,vertices:ps.length/3,aligned};
 S.hasDrillholes=true;
 bCM(T,found.traces,o,dg);
 bAB(T,segs,probe,o,dg);
@@ -1023,7 +1001,7 @@ function aDO(){if(!view)return;aLO();}
 
 function dSt(c,core){var h=((core&&core.summaries)||[]).filter(s=>s.code===c)[0];return h&&h.build&&h.build.validation&&h.build.validation.geologistReview?lt("accepted"):lt("draft");}
 function bDM(T,core,o){
-var g=new T.Group();LG.dom=g;view.group.add(g);view.domainMaterials={};view.domainMeshes={};view.domainEdges=[];S.domainCount=0;
+var g=new T.Group();LG.dom=g;view.group.add(g);view.domainMaterials={};view.domainMeshes={};view.domainEdges=[];S.domainCount=0;S.domPrev=0;
 var cp=aPl();
 if(Q("shell").classList.contains("split")){
 var lines=cWn()?.orebitLoftLines?.()||[];
@@ -1041,7 +1019,7 @@ var gm=BG(T,b.positions,b.normals);
 var hx=cHx(S.codebook[s.code]||s.colour,"#0f766e"),vis=S.domVis[s.code]!==false,mt=LM(T,{color:hx,transparent:true,opacity:s.isPreview?0.28:0.45,side:T.DoubleSide,depthWrite:false,clippingPlanes:cp});
 var m=MS(T,gm,mt);m.userData.domainCode=s.code;m.visible=vis;g.add(m);view.domainMaterials[s.code]=mt;view.domainMeshes[s.code]=m;
 var e=new T.LineSegments(new T.WireframeGeometry(gm),LB(T,{color:hx,transparent:true,opacity:0.55,clippingPlanes:cp}));
-e.userData.domainCode=s.code;e.visible=vis&&!!S.domWire;g.add(e);view.domainEdges.push(e);S.domainCount++;
+e.userData.domainCode=s.code;e.visible=vis&&!!S.domWire;g.add(e);view.domainEdges.push(e);if(s.isPreview)S.domPrev++;else S.domainCount++;
 });
 rDR(core);g.visible=!!LV.dom&&!RM.dom;
 }
@@ -1053,14 +1031,14 @@ ON(bx,"change",()=>{o.onVis(bx.checked)});ON(ip,"input",()=>{o.onCol(ip.value)})
 AP(nm,bx);AP(nm,ip);AP(nm,el("span",null,o.label));AP(top,nm);if(o.chip)AP(top,el("span","status-chip",o.chip));AP(row,top);
 AP(or,el("label",null,lt("opacity")));op.type="range";op.min=ST(o.min||0);op.max="90";op.value=ST(o.op);
 ON(op,"input",()=>{o.onOp(PF(op.value)/100)});AP(or,op);AP(row,or);AP(list,row);
-return{ip:ip,op:op};
+return{ip,op};
 }
 function rDR(core){
 var list=Q("domListBody");if(!list)return;TC(list,"");
 var solids=(core&&core.solids)||[];dCI={};dOE={};
 if(!solids.length){AP(list,DV("layer-note","0 solids \u00B7 Core 04 3D Domain"));AP(list,BT(lt("addDom"),"add-item",()=>{jTo("core.domain","#domainBuildMethod")}));return;}
 FE(solids,s=>{
-var u=mSI(list,{vis:S.domVis[s.code]!==false,attr:["data-dom-vis",s.code],hex:cHx(S.codebook[s.code]||s.colour,"#0f766e"),label:s.label||s.code,chip:dSt(s.code,core),op:s.isPreview?28:45,onVis:v=>{sDV(s.code,v)},onCol:v=>{sDC(s.code,v)},onOp:v=>{sDO(s.code,v)}});
+var u=mSI(list,{vis:S.domVis[s.code]!==false,attr:["data-dom-vis",s.code],hex:cHx(S.codebook[s.code]||s.colour,"#0f766e"),label:s.label||s.code,chip:s.isPreview?lt("preview"):dSt(s.code,core),op:s.isPreview?28:45,onVis:v=>{sDV(s.code,v)},onCol:v=>{sDC(s.code,v)},onOp:v=>{sDO(s.code,v)}});
 dCI[s.code]=u.ip;dOE[s.code]=u.op;
 });
 }
@@ -1141,8 +1119,8 @@ var cm=new T.PerspectiveCamera(45,1,0.01,100);scene.add(new T.HemisphereLight(0x
 [[0.6,1,0.4,0.85],[-0.7,0.4,-0.6,0.35]].forEach(l=>{var lt2=new T.DirectionalLight(0xffffff,l[3]);lt2.position.set(l[0],l[1],l[2]);scene.add(lt2);});
 var group=new T.Group();group.scale.y=S.exag;scene.add(group);
 var o=data.origin||geo.sceneOrigin({blocks:data.snap?data.snap.blocks:[],solids:(data.core&&data.core.solids)||[],surfaces:(data.core&&data.core.surfaces)||[],traces:(data.core&&data.core.traces)||[]})||{center:[0,0,0],horiz:1,xr:1,yr:1,zr:1,autoExag:1};
-view={THREE:T,renderer:rn,canvas:cv,scene:scene,camera:cm,group:group,mesh:null,data:null,snap:data.snap,core:data.core,origin:o,scaleInfo:null,ro:null,drillholeLines:null,drillholeRods:null,drillholeInfo:null,markers:null,bars:null,domainMaterials:{},domainMeshes:{},surfaceMaterials:{},surfaceEdges:[],sceneToken:(view&&view.sceneToken||0)+1,clipPlanes:[new T.Plane(V3(T,1,0,0),1e6),new T.Plane(V3(T,0,1,0),1e6),new T.Plane(V3(T,0,0,1),1e6)],cam:{theta:0.65,phi:0.92,radius:2.2,tTheta:0.65,tPhi:0.92,tRadius:2.2}};
-LG=S.layerGroups={};S.coreOnly=!data.snap;S.blockCount=data.snap?data.snap.blocks.length:0;S.surfaceCount=0;S.domainCount=0;
+view={THREE:T,renderer:rn,canvas:cv,scene,camera:cm,group,mesh:null,data:null,snap:data.snap,core:data.core,origin:o,scaleInfo:null,ro:null,drillholeLines:null,drillholeRods:null,drillholeInfo:null,markers:null,bars:null,domainMaterials:{},domainMeshes:{},surfaceMaterials:{},surfaceEdges:[],sceneToken:(view&&view.sceneToken||0)+1,clipPlanes:[new T.Plane(V3(T,1,0,0),1e6),new T.Plane(V3(T,0,1,0),1e6),new T.Plane(V3(T,0,0,1),1e6)],cam:{theta:0.65,phi:0.92,radius:2.2,tTheta:0.65,tPhi:0.92,tRadius:2.2}};
+LG=S.layerGroups={};S.coreOnly=!data.snap;S.blockCount=data.snap?data.snap.blocks.length:0;S.surfaceCount=0;S.domainCount=0;S.domPrev=0;
 var bG=new T.Group();group.add(bG);LG.blk=bG;
 var gy=-(o.zr/2/M.max(o.horiz,1e-6)*o.autoExag)-0.04;
 var grid=new T.GridHelper(1.4,14,0x334155,0x1e293b);grid.position.y=gy;group.add(grid);
@@ -1351,7 +1329,7 @@ var h=v.bars&&v.barSegs?vHit(ray.intersectObject(v.bars,false)):null,seg=h&&v.ba
 if(!seg&&v.drillholeRods&&v.drillholeRods.visible&&v.dhSegs){h=vHit(ray.intersectObject(v.drillholeRods,false));seg=h&&v.dhSegs[h.instanceId];}
 if(!seg)return null;
 var pr=v.dhProbe,val=pr&&pr.values?pr.values[seg.sourceIndex]:null;
-return{seg:seg,code:lCF(v.core,seg),key:(pr&&pr.key)||"",val:val,unit:(v.snap&&v.snap.gradeUnit)||""};
+return{seg,code:lCF(v.core,seg),key:(pr&&pr.key)||"",val,unit:(v.snap&&v.snap.gradeUnit)||""};
 }
 function hvr(){
 var v=view;if(!v||!tEl)return;
@@ -1399,9 +1377,9 @@ if(mv||view.dirty){view.dirty=false;rFr(view.secOn&&view.secCamera?view.secCamer
 function sLp(){if(S.running||!root.requestAnimationFrame)return;S.running=true;lastTick=0;touch();if(!rafId)rafId=root.requestAnimationFrame(tick);}
 function eLp(){S.running=false;if(rafId){try{root.cancelAnimationFrame(rafId);}catch(e){}}rafId=0;}
 function resize(){
-if(!view)return;var w=stE.clientWidth,h=stE.clientHeight;if(!w||!h)return;
-view.camAspect=w/h;view.renderer.setSize(w,h,false);view.camera.aspect=view.camAspect;view.camera.updateProjectionMatrix();
-if(view.secCamera){var dk=!!((sDk&&!sDk.hidden)||(lDk&&!lDk.hidden)),hh=(view.secHalf||1)/M.max(0.25,view.secCamera.zoom||1),hw=hh*view.camAspect,ox=(dk&&stE&&stE.clientWidth>700)?(308/stE.clientWidth)*hw:0;view.secCamera.left=-hw-ox;view.secCamera.right=hw-ox;view.secCamera.top=hh;view.secCamera.bottom=-hh;view.secCamera.updateProjectionMatrix();}
+var v=view;if(!v)return;var w=stE.clientWidth,h=stE.clientHeight;if(!w||!h)return;
+var a=v.camAspect=w/h,sc=v.secCamera;v.renderer.setSize(w,h,false);v.camera.aspect=a;v.camera.updateProjectionMatrix();
+if(sc){var dk=!!((sDk&&!sDk.hidden)||(lDk&&!lDk.hidden)),hh=(v.secHalf||1)/M.max(0.25,sc.zoom||1),hw=hh*a,ox=(dk&&w>700)?(308/w)*hw:0;sc.left=-hw-ox;sc.right=hw-ox;sc.top=hh;sc.bottom=-hh;sc.updateProjectionMatrix();}
 touch();uSO();
 }
 
@@ -1416,7 +1394,7 @@ function emp(){S.mode="empty";S.renderedBlocks=0;S.faceCount=0;sEm(true);return 
 if(!snap&&!core)return emp();
 var origin=geo.sceneOrigin({blocks:snap?snap.blocks:[],solids:core?core.solids:[],surfaces:core?core.surfaces:[],traces:core?core.traces:[]});
 if(!origin)return emp();
-var data={snap:snap,labels:sd?sd.labels:null,core:core,origin:origin};
+var data={snap,labels:sd?sd.labels:null,core,origin};
 return lTh().then(THREE=>{
 if(token!==bTk)return false;if(!THREE){fallback();return false;}
 bSc(THREE,data);S.mode="ready";sLp();
@@ -1486,7 +1464,7 @@ open:S.open,running:S.running,mode:S.mode,scale:S.scale,palette:S.palette,studio
 renderedBlocks:S.renderedBlocks,totalBlocks:S.totalBlocks,faceCount:S.faceCount,hasDrillholes:S.hasDrillholes,
 slices:{...S.slices},cutoff:{...S.cutoff},clippingEnabled:!!(view&&view.renderer&&view.renderer.localClippingEnabled),
 drillholes:{visible:!!(LV.dh&&!RM.dh&&lines&&lines.visible),source:di.source,holes:di.holes,vertices:di.vertices,drawCalls:lines&&LV.dh&&lines.visible?1:0,aligned:di.aligned},
-coreOnly:!!S.coreOnly,blockCount:S.blockCount,surfaceCount:S.surfaceCount,domainCount:S.domainCount,
+coreOnly:!!S.coreOnly,blockCount:S.blockCount,surfaceCount:S.surfaceCount,domainCount:S.domainCount,domainPreviewCount:S.domPrev,
 order:S.order.slice(),layers,dhBars:!!S.dhBars,dhOnTop:!!S.dhOnTop,markerScale:S.markerScale,codebook:{...S.codebook},
 bg:S.bg,lastPngBytes:S.lastPngBytes,pan:gp?{x:gp.x,y:gp.y,z:gp.z}:null,camera:cm?{theta:cm.theta,phi:cm.phi,radius:cm.radius}:null,
 section:{active:!!s.active,ortho:!!s.ortho,plan:!!s.plan,azDeg:s.azDeg,offset:s.offset,halfWidth:s.halfWidth,step:s.step,length:s.length,camera:view&&s.active&&s.ortho?"ortho":"perspective"},
@@ -1496,7 +1474,7 @@ pickedObject:S.picked?{...S.picked}:null
 };
 }
 
-var api = root.OrebitStudio3D = root.OrebitStudio3D || {};
-api._geo = geo;
+var api=root.OrebitStudio3D=root.OrebitStudio3D||{};
+api._geo=geo;
 Object.assign(api,{open,close,canOpen,setPreset,setStudioTheme,setCutoff,setSlice,setDrillholes,setLayerVisible,moveLayer,removeLayer,restoreAllLayers,setCodebookColor,setAssayBars,setDrillholesOnTop,setExag,exportPng,setSection,setAnisotropy,focusAnisotropy,inspectBlock,state});
 })(typeof window !== "undefined" ? window : this);

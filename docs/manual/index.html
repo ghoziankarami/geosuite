@@ -275,7 +275,7 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
 <style>
 /* Orebit shared chrome: brand lockup, header, footer.
    Source of truth: sites/_shared/chrome/. sync.py inlines this file into every page;
-   never edit an inlined copy. Palette & typography match orebit.id + Orebit Explain. */
+   never edit an inlined copy. Palette & typography match orebit.id + Orebit Explore. */
 .ob-header,.ob-footer{--ob-bg:var(--color-bg,var(--bg,#f9faf6));--ob-ink:var(--color-text,var(--text,var(--ink,#102f37)));--ob-line:var(--color-divider,var(--line,#d2dfda));--ob-accent:var(--color-accent-ink,var(--accent-ink,var(--accent,var(--color-accent,#076459))));--ob-cta-bg:#12675e;--ob-muted:color-mix(in srgb,var(--ob-ink) 64%,transparent);font-family:Barlow,var(--font-body,system-ui),-apple-system,sans-serif;color:var(--ob-ink);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#157a6e}
 .ob-wrap{width:min(1180px,100% - 40px);margin-inline:auto}
@@ -299,6 +299,19 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
 .ob-controls button:hover,.ob-controls>a:hover{border-color:var(--ob-accent);color:var(--ob-accent);background:color-mix(in srgb,var(--ob-accent) 10%,transparent)}
 .ob-cta{display:inline-flex;align-items:center;justify-content:center;flex:none;height:38px;padding:0 16px;border-radius:8px;background:var(--ob-cta-bg);color:#fff!important;font:700 14.5px/1 Barlow,system-ui,-apple-system,sans-serif;letter-spacing:.005em;text-decoration:none;white-space:nowrap;box-shadow:0 1px 2px rgba(11,34,41,.16);transition:filter .15s}
 .ob-cta:hover{filter:brightness(1.09)}
+.ob-akun{position:relative;flex:none}
+.ob-akun>a,.ob-akun>button{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;border:1px solid var(--ob-line);border-radius:8px;background:color-mix(in srgb,var(--ob-ink) 4%,transparent);color:var(--ob-ink);font:700 14.5px/1 Barlow,system-ui,-apple-system,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.ob-akun>a:hover,.ob-akun>button:hover{border-color:var(--ob-accent);color:var(--ob-accent)}
+.ob-akun>button{padding:0 10px 0 5px}
+.ob-akun>button>span{max-width:96px;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.ob-akun i{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--ob-cta-bg);color:#fff;font:700 13px/1 Barlow,system-ui,sans-serif}
+.ob-akun-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:61;width:212px;padding:8px;border:1px solid var(--ob-line);border-radius:10px;background:var(--ob-bg);box-shadow:0 16px 36px -12px rgba(11,34,41,.35);display:grid}
+.ob-akun-menu[hidden]{display:none}
+.ob-akun-menu b,.ob-akun-menu small{padding:4px 10px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px/1.35 Barlow,system-ui,sans-serif}
+.ob-akun-menu small{padding-top:0;font-weight:500;font-size:13px;color:var(--ob-muted)}
+.ob-akun-menu a{display:flex;align-items:center;min-height:40px;padding:0 10px;border-radius:7px;color:var(--ob-ink);font:600 14.5px/1 Barlow,system-ui,sans-serif;text-decoration:none}
+.ob-akun-menu a:hover{background:color-mix(in srgb,var(--ob-accent) 12%,transparent);color:var(--ob-accent)}
+.ob-akun-menu small+a,.ob-akun-menu b+a{margin-top:7px}
 .ob-top a:hover{text-decoration:none}
 .ob-top a:focus-visible,.ob-top button:focus-visible{outline:3px solid var(--ob-accent);outline-offset:2px}
 @media(max-width:1080px){
@@ -309,6 +322,7 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
   .ob-wordmark{font-size:18.5px}
   .ob-product{font-size:13.5px;padding-left:7px}
   .ob-cta{height:34px;padding:0 12px;font-size:13px}
+  .ob-akun>a,.ob-akun>button{height:36px;font-size:13px}
   .ob-burger{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border-radius:8px;border:1px solid var(--ob-line);background:color-mix(in srgb,var(--ob-ink) 4%,transparent);color:var(--ob-ink);cursor:pointer;user-select:none;transition:border-color .15s,color .15s,background-color .15s}
   .ob-burger:hover{border-color:var(--ob-accent);color:var(--ob-accent)}
   .ob-burger .ob-ico-close{display:none}
@@ -327,12 +341,22 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
   .ob-controls{padding-top:10px;border-top:1px solid var(--ob-line);justify-content:flex-start;flex-wrap:wrap;gap:8px}
   .ob-controls button,.ob-controls>a{height:38px;min-width:42px;padding:0 12px;font-size:13px}
 }
+@media(max-width:480px){
+  .ob-akun{position:static}
+  .ob-akun-menu{top:100%;right:10px}
+  .ob-akun>button{padding:0 4px}
+  .ob-akun>button>span,.ob-brand:has(.ob-product)~.ob-akun>a>span{display:none}
+  .ob-akun>a{padding:0 9px}
+}
+@media(max-width:410px){
+  .ob-product{display:none}
+}
 @media(max-width:360px){
   .ob-bar{padding:0 10px;gap:6px}
   .ob-brand{gap:6px}
   .ob-brand img{width:23px;height:23px}
   .ob-wordmark{font-size:17.5px}
-  .ob-product{display:none}
+  .ob-akun>a>span{display:none}
   .ob-cta{height:32px;padding:0 10px;font-size:12.5px}
   .ob-burger{width:34px;height:34px}
 }
@@ -380,7 +404,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
 <a href="https://atlas.orebit.id/">GeoAtlas</a>
 <a href="https://geosuite.orebit.id/">GeoSuite</a>
 <a href="https://pitopt.orebit.id/">PitOpt</a>
-<a href="https://orebit.id/explain/">Explain</a>
+<a href="https://orebit.id/explain/">Explore</a>
 <a href="https://orebit.id/mcp.html">MCP</a>
 <a href="https://blog.orebit.id/">Wiki</a>
 <a href="/docs/" aria-current="page"><span data-ob-l="en">Docs</span><span data-ob-l="id">Panduan</span></a>
@@ -397,9 +421,39 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
   <button class="iconbtn" id="themeBtn" aria-label="Theme">◐</button>
 <!-- /ob:slot-controls --></div>
 </div>
+<div class="ob-akun"><a href="https://orebit.id/akun/?kembali=geosuite" data-akun aria-label="Masuk / Sign in"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span><span data-ob-l="en">Sign in</span><span data-ob-l="id">Masuk</span></span></a></div>
 <a class="ob-cta" href="/GeoSuite.html"><span data-ob-l="en">Open GeoSuite</span><span data-ob-l="id">Buka GeoSuite</span></a>
 <label for="ob-nav-toggle" class="ob-burger" aria-label="Menu" title="Menu"><svg class="ob-ico-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg><svg class="ob-ico-close" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></label>
-</div></header>
+</div><script>
+// The account page leaves a display name in a cookie for *.orebit.id. It is a label, never proof of identity.
+(function () {
+  var box = document.currentScript.parentNode.querySelector('.ob-akun'), link = box && box.firstElementChild, who = null;
+  if (!link) return;
+  function read() {
+    try { who = JSON.parse(decodeURIComponent((document.cookie.match(/(?:^|; )orebit_akun=([^;]*)/) || [])[1])); } catch (e) { who = null; }
+    return who && typeof who.n === 'string' && who.n.trim();
+  }
+  if (!read()) return;
+  var name = who.n.trim().slice(0, 80), page = link.getAttribute('href').split('?')[0], b = document.createElement('button'), menu = document.createElement('div');
+  function add(tag, parent, text, en) {
+    var e = document.createElement(tag);
+    if (en) [['id', text], ['en', en]].forEach(function (t) { var s = document.createElement('span'); s.dataset.obL = t[0]; s.textContent = t[1]; e.append(s); });
+    else e.textContent = text;
+    parent.append(e); return e;
+  }
+  b.type = 'button'; b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', name);
+  add('i', b, Array.from(name)[0].toUpperCase()); add('span', b, name.split(/\s+/)[0]);
+  menu.className = 'ob-akun-menu'; menu.hidden = true;
+  add('b', menu, name); if (who.r) add('small', menu, String(who.r).slice(0, 40));
+  [[page, 'Profil saya', 'My profile'], ['https://geosuite.orebit.id/GeoSuite.html', 'GeoSuite'], ['https://atlas.orebit.id/app/', 'GeoAtlas'], ['https://pitopt.orebit.id/demo', 'PitOpt'],
+    ['https://orebit.id/explain/open-world.html', 'Orebit Explore'], [page + '?keluar=1', 'Keluar', 'Sign out']].forEach(function (l) { add('a', menu, l[1], l[2]).href = l[0]; });
+  function show(v) { menu.hidden = !v; b.setAttribute('aria-expanded', String(v)); }
+  b.onclick = function () { show(menu.hidden); };
+  document.addEventListener('click', function (e) { if (!box.contains(e.target)) show(false); });
+  box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { show(false); b.focus(); } });
+  box.replaceChildren(b, menu);
+})();
+</script></header>
 <!-- /ob:header -->
 
 <div class="docs-mbar">
@@ -586,8 +640,8 @@ var DOCS = [
         ]},
 
       {t:'note', k:'info',
-        en:'All three modules are free and open source under the GNU GPL v3.0; source code at <a href="https://github.com/ghoziankarami/geosuite">github.com/ghoziankarami/geosuite</a>. No trial, no account, no locked feature: online, as an installed app, or as the Windows/macOS Desktop Edition. If they save you time, you can support development with any amount you choose.',
-        id:'Ketiga modul gratis dan open source di bawah GNU GPL v3.0; kode sumber di <a href="https://github.com/ghoziankarami/geosuite">github.com/ghoziankarami/geosuite</a>. Tanpa masa percobaan, tanpa akun, tanpa fitur yang dikunci: daring, sebagai aplikasi terpasang, atau Desktop Edition untuk Windows/macOS. Kalau terasa membantu, Anda bisa mendukung pengembangannya dengan nominal berapa pun.'},
+        en:'All three modules are free and open source under the GNU AGPL v3.0; source code at <a href="https://github.com/ghoziankarami/geosuite">github.com/ghoziankarami/geosuite</a>. No trial, no account, no locked feature: online, as an installed app, or as the Windows/macOS Desktop Edition. If they save you time, you can support development with any amount you choose.',
+        id:'Ketiga modul gratis dan open source di bawah GNU AGPL v3.0; kode sumber di <a href="https://github.com/ghoziankarami/geosuite">github.com/ghoziankarami/geosuite</a>. Tanpa masa percobaan, tanpa akun, tanpa fitur yang dikunci: daring, sebagai aplikasi terpasang, atau Desktop Edition untuk Windows/macOS. Kalau terasa membantu, Anda bisa mendukung pengembangannya dengan nominal berapa pun.'},
 
       {t:'h', en:'What GeoSuite is not', id:'Yang bukan GeoSuite'},
       {t:'p',
@@ -1887,8 +1941,8 @@ var DOCS = [
             id:'Memetakan nama header Anda ke field kanonik (hole_id, x, y, z, depth, from_m, to_m, dip, azimuth, lith1…). Menyetel salah satunya ke "(not mapped)" menghapus field itu dari seluruh langkah hilir. Header Indonesia dan standar industri umum sudah dikenali, jadi field yang tak terpetakan biasanya berarti nama kolom yang memang tidak standar.'}],
           [{en:'Grade unit (per element)',id:'Satuan kadar (per unsur)'},
            {en:'inferred from the column name',id:'disimpulkan dari nama kolom'},
-           {en:'pct / ppm / gpt / kg/m³ / unitless. This is metadata, not a conversion; Orebit does not rescale your numbers. It travels with the export so that Assay and Resource label their axes correctly, and so contained-metal maths downstream uses the right formula (kg/m³ is volumetric and deliberately does not apply density twice).',
-            id:'pct / ppm / gpt / kg/m³ / tanpa satuan. Ini metadata, bukan konversi; Orebit tidak menskalakan ulang angka Anda. Satuan ini ikut ke ekspor supaya Assay dan Resource melabeli sumbunya dengan benar, dan supaya perhitungan logam terkandung di hilir memakai rumus yang tepat (kg/m³ bersifat volumetrik dan sengaja tidak menerapkan densitas dua kali).'}],
+           {en:'%, g/t, ppm, ppb (mass fraction), kg/m³, g/m³ (volumetric), kcal/kg, MJ/kg (coal calorific value), or unitless. This is metadata, not a conversion; Orebit does not rescale your numbers. Unsupported units (such as oz/t, lb/t, ct/t, ct/m³) are rejected explicitly rather than guessed. It travels with the export so Assay and Resource label axes and choose the right basis (kg/m³ and g/m³ are volumetric and do not apply density twice; kcal/kg and MJ/kg are mass-weighted coal energy in GJ/PJ with no metal tonnes).',
+            id:'%, g/t, ppm, ppb (fraksi massa), kg/m³, g/m³ (volumetrik), kcal/kg, MJ/kg (nilai kalori batubara), atau tanpa satuan. Ini metadata, bukan konversi; Orebit tidak menskalakan ulang angka Anda. Satuan yang belum didukung (seperti oz/t, lb/t, ct/t, ct/m³) ditolak jelas, tidak ditebak. Satuan ini ikut ke ekspor agar Assay dan Resource melabeli sumbu dan memilih basis yang tepat (kg/m³ dan g/m³ volumetrik tanpa mengalikan densitas dua kali; kcal/kg dan MJ/kg berbobot massa batubara dalam GJ/PJ tanpa tonase logam).'}],
           [{en:'Hole filter / sort / search',id:'Filter / urutan / cari lubang'},
            {en:'All holes · Hole ID',id:'Semua lubang · Hole ID'},
            {en:'View-only. Filtering to "No Survey" is the fastest way to see whether a linkage gap is one bad batch or scattered across the project.',
@@ -2052,8 +2106,8 @@ var DOCS = [
             id:'Ganti nama domain jadi sesuatu yang dikenali peninjau. Nama itulah; bukan indeks internal; yang muncul di Resource dan di laporan.'}]
         ]},
       {t:'fig', src:'/docs/screenshots/docs/assay-doc-domain.jpg',
-        en:'Domain tab; check the plan and section views together; a domain that looks clean in plan can be scattered in section.',
-        id:'Tab Domain; periksa tampilan denah dan penampang bersamaan; domain yang rapi di denah bisa tersebar di penampang.'}
+        en:'Domain tab, plan view; scroll down to the section view and check both; a domain that looks clean in plan can be scattered in section.',
+        id:'Tab Domain, tampilan denah; gulir ke tampilan penampang dan periksa keduanya; domain yang rapi di denah bisa tersebar di penampang.'}
     ]
   },
 
@@ -2083,8 +2137,8 @@ var DOCS = [
             id:'Membatasi estimasi pada sampel dalam satu domain. Mengestimasi melintasi batas domain mengaburkan kadar antar populasi yang berbeda secara geologis; justru alasan domaining ada. Kalau Assay sudah menghasilkan domain, pakailah.'}],
           [{en:'Grade unit',id:'Satuan kadar'},
            {en:'Auto (read from the import metadata)',id:'Auto (dibaca dari metadata impor)'},
-           {en:'Labels axes and selects the contained-metal formula. kg/m³ is treated as a volumetric grade and deliberately does not have density applied a second time; %, g/t and ppm are mass fractions and do. Getting this wrong changes reported metal by orders of magnitude.',
-            id:'Melabeli sumbu dan memilih rumus logam terkandung. kg/m³ diperlakukan sebagai kadar volumetrik dan sengaja tidak dikalikan densitas untuk kedua kalinya; %, g/t, dan ppm adalah fraksi massa dan dikalikan. Salah di sini mengubah logam terlapor hingga ordo besaran.'}],
+           {en:'Labels axes and selects the physical quantity basis from OrebitGradeUnits: %, g/t, ppm, ppb (mass fraction, rock tonnage × grade); kg/m³, g/m³ (volumetric, volume × grade without applying density twice); kcal/kg, MJ/kg (coal calorific value, 1 kcal/kg = 0.0041868 MJ/kg ISO 1928, mass-weighted tonnage + energy in GJ/PJ, no contained metal tonnes). Unsupported units (oz/t, lb/t, ct/t, ct/m³) are rejected explicitly with GRADE_UNIT_UNSUPPORTED.',
+            id:'Melabeli sumbu dan memilih basis kuantitas fisik dari OrebitGradeUnits: %, g/t, ppm, ppb (fraksi massa, tonase batuan × kadar); kg/m³, g/m³ (volumetrik, volume × kadar tanpa mengalikan densitas dua kali); kcal/kg, MJ/kg (nilai kalori batubara, 1 kcal/kg = 0,0041868 MJ/kg ISO 1928, tonase berbobot massa + energi GJ/PJ, tanpa tonase logam). Satuan yang belum didukung (oz/t, lb/t, ct/t, ct/m³) ditolak jelas dengan GRADE_UNIT_UNSUPPORTED.'}],
           [{en:'CRS',id:'CRS'},
            {en:'carried from the Core import',id:'terbawa dari impor Core'},
            {en:'Metadata for the report. No reprojection is performed.',

@@ -7,6 +7,7 @@ artifact or a removed-fix control; the default is the canonical built dist/.
 import csv
 import functools
 import http.server
+import io
 import json
 import os
 import tempfile
@@ -106,7 +107,7 @@ def calculate(page):
     page.locator('#tab4 button[onclick="updateModel()"]').click()
     page.wait_for_function("()=>!!variogramState.model")
     nav(page, 5)
-    for selector, value in [("#bmX", "25"), ("#bmY", "25"), ("#bmZ", "5")]:
+    for selector, value in [("#bmX", "25"), ("#bmY", "25"), ("#bmZ", "2.5")]:
         page.locator(selector).fill(value)
     page.locator("#bmGenBtn").click()
     page.wait_for_function("()=>!!blockState.blocks?.length")
@@ -185,7 +186,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="resource-input-security-") as temp, sync_playwright() as pw:
             folder = Path(temp)
-            fixture = folder / "O'Neil & <img src=x onerror=\"window.__resourceInputMarker=(window.__resourceInputMarker||0)+1\">.csv"
+            fixture_name = "O'Neil & <img src=x onerror=\"window.__resourceInputMarker=(window.__resourceInputMarker||0)+1\">.csv"
             rows = []
             for hole, (x, y) in enumerate([(0, 0), (50, 0), (0, 50), (50, 50)]):
                 for interval in range(10):
@@ -193,10 +194,13 @@ def main():
             for index, domain in enumerate(["__proto__", "constructor", "toString"]):
                 litho = ["__proto__", "constructor", "toString"][index]
                 rows.append([domain, 0, 1, 500025 + index, 9000025 + index, 100, litho, domain, 1])
-            with fixture.open("w", newline="") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["hole_id", "from_m", "to_m", "midx", "midy", "midz", "lithology", "domain", "ni_pct"])
-                writer.writerows(rows)
+            # A file payload keeps the hostile filename valid on Windows too, where
+            # the filesystem rejects quotes and angle brackets in a name.
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer)
+            writer.writerow(["hole_id", "from_m", "to_m", "midx", "midy", "midz", "lithology", "domain", "ni_pct"])
+            writer.writerows(rows)
+            fixture = {"name": fixture_name, "mimeType": "text/csv", "buffer": buffer.getvalue().encode("utf-8")}
             browser = pw.chromium.launch(headless=True, args=["--no-sandbox"])
             context = browser.new_context(accept_downloads=True, viewport={"width":1440,"height":1000})
             external_requests = []
@@ -214,9 +218,9 @@ def main():
             page = ready(context, base)
             booted = True
             nav(page, 2)
-            page.locator("#fileInput").set_input_files(str(fixture))
-            page.wait_for_function("args=>DATA.name===args[0]&&DATA.rows.length===43", arg=[fixture.name])
-            check(fixture.name in page.locator("#dataTag").inner_text() and "&amp;" not in page.locator("#dataTag").inner_text(), "dataTag textContent renders special characters literally without double-escaping")
+            page.locator("#fileInput").set_input_files(fixture)
+            page.wait_for_function("args=>DATA.name===args[0]&&DATA.rows.length===43", arg=[fixture_name])
+            check(fixture_name in page.locator("#dataTag").inner_text() and "&amp;" not in page.locator("#dataTag").inner_text(), "dataTag textContent renders special characters literally without double-escaping")
             literal_boundary(page, "#tab2 #dataPreview", 0, "CSV upload preview shows literal labels and never executes a handler")
             preview = page.locator("#tab2 #dataPreview").inner_text()
             check(all("D" + name + "=1" in preview for name in ["__proto__", "constructor", "toString"]), "all arbitrary domain labels retain their true counts")
@@ -264,7 +268,7 @@ def main():
             with reopened.expect_file_chooser() as chooser:
                 reopened.locator('#tab2 button[onclick="importBundle()"]').click()
             chooser.value.set_files(str(project))
-            reopened.wait_for_function("args=>DATA.rows.length===43&&DATA.name===args[0]", arg=[fixture.name])
+            reopened.wait_for_function("args=>DATA.rows.length===43&&DATA.name===args[0]", arg=[fixture_name])
             literal_boundary(reopened, "#tab2 #dataPreview", 0, "native project reopen renders labels literally without executing markup")
             select_domain(reopened)
             check(page.evaluate("window.__resourceInputMarker===0") and reopened.evaluate("window.__resourceInputMarker===0"), "no uploaded script ran anywhere in either browser page")

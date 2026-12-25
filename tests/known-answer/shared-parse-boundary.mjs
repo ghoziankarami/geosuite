@@ -59,7 +59,7 @@ vm.runInContext(fs.readFileSync(PARSE_JS, 'utf8'), sandbox, { filename: PARSE_JS
 
 const {
   parseDrillholeCSV, parseResultToObjectRows, parseResultToArrayRows, parseResultToColsRows,
-  parseDrillholeCSVTokens, detectDecimalConvention, coerceTokenRows, coerceTokenRowsToColumns, cellNumber,
+  parseDrillholeCSVTokens, detectDecimalConvention, coerceTokenRows, coerceTokenRowsToColumns, cellNumber, parseCSV,
 } = sandbox;
 if (typeof parseDrillholeCSV !== 'function') {
   console.error('FATAL: parseDrillholeCSV did not load from parse.js');
@@ -274,6 +274,21 @@ section('adapters: each phase\'s current contract shape');
   assert('cellNumber keeps a true zero', cellNumber(0) === 0 && cellNumber('0') === 0);
   assert('cellNumber reads numbers and numeric text', cellNumber(2.5) === 2.5 && cellNumber(' -1.25 ') === -1.25);
   assert('cellNumber leaves non-numeric text NaN', Number.isNaN(cellNumber('n/a')));
+}
+
+section('parseCSV: unified entry point (Assay rows mode & Resource columns mode)');
+{
+  const sample = '# orebit-schema=v1 source=phase2-assay\n# topcut: au_gpt cut=12.5\nhole_id,from_m,to_m,au_gpt\nDH01,0,2,2.5\n';
+  const rows = parseCSV(sample, { mode: 'rows' });
+  eq('rows mode returns [headers, ...tokenRows] as strings', rows, [['hole_id', 'from_m', 'to_m', 'au_gpt'], ['DH01', '0', '2', '2.5']]);
+  eq('rows mode empty input returns []', parseCSV('', { mode: 'rows' }), []);
+
+  const cols = parseCSV(sample, { mode: 'columns' });
+  eq('columns mode coerces numerics', cols.rows[0], ['DH01', 0, 2, 2.5]);
+  eq('columns mode preserves upstreamTopcutLines', cols.upstreamTopcutLines, ['au_gpt cut=12.5']);
+  let threw = false;
+  try { parseCSV('hole_id,from_m\n', { mode: 'columns' }); } catch (e) { threw = /empty or contains only a header/i.test(e.message); }
+  assert('columns mode throws on header-only CSV', threw);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

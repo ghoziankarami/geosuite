@@ -682,7 +682,7 @@
       if (est.snap && Array.isArray(est.snap.gridSize)) sp.push(est.snap.gridSize.join("×") + " m");
       subTxt = sp.join(" · ");
     }
-    var navBtn = function (lbl, id, cls) { return makeBtn(lbl, cls || "", function () { navigate(id); }); };
+    var navBtn = function (lbl, id, cls) { return makeBtn(lbl, cls || "", () => navigate(id)); };
     var heroActs = h ? [
       navBtn(t("ovOpen3d"), "res.view3d", "btn-primary"),
       navBtn(t("ovOpenGt"), "res.more.gt"),
@@ -830,6 +830,14 @@
     return b;
   }
 
+  // Runs the first of these functions that the active engine has.
+  function menuEngine(txt, ...names) {
+    return menuAction(txt, () => runInEngine((w) => names.some((n) => {
+      const p = n.split("."), o = p[1] ? w[p[0]] : w, k = p[1] || n;
+      return o && typeof o[k] === "function" && (o[k](), true);
+    })));
+  }
+
   function menuLink(txt, href) {
     var a = mk("a", "menu-item", txt);
     a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.setAttribute("role", "menuitem");
@@ -848,11 +856,23 @@
     return b;
   }
 
-  function readProfile() {
+  function initialsOf(name) { return name.split(/\s+/).map((s) => s[0] || "").join("").slice(0, 2).toUpperCase(); }
+  // orebit.id leaves the signed-in display name and role in a cookie for *.orebit.id. It is a label only:
+  // GeoSuite makes no account request, and project data stays on this device.
+  function readAccount() {
     try {
-      var p = JSON.parse(localStorage.getItem("orebit_profile") || "{}");
-      return { name: String(p.name || "").trim(), company: String(p.company || "").trim(), role: String(p.role || "").trim(), initials: String(p.initials || "").trim() };
-    } catch (e) { return { name: "", company: "", role: "", initials: "" }; }
+      var a = JSON.parse(decodeURIComponent(document.cookie.split("orebit_akun=")[1].split(";")[0]));
+      return typeof a.n === "string" && a.n.trim() ? a : null;
+    } catch (e) { return null; }
+  }
+
+  function readProfile() {
+    var p = {}, a = readAccount();
+    try { p = Object.assign({}, JSON.parse(localStorage.getItem("orebit_profile"))); } catch (e) {}
+    if (a) { p.name = a.n; p.role = a.r || p.role; p.initials = initialsOf(a.n.trim()); }
+    ["name", "company", "role", "initials"].forEach((k) => { p[k] = String(p[k] || "").trim().slice(0, 80); });
+    p.account = !!a;
+    return p;
   }
 
   function syncProfileHeader() {
@@ -880,12 +900,8 @@
       }),
       menuLink(tx("Dokumentasi Online ↗", "Online Docs ↗"), "https://geosuite.orebit.id/docs/"),
       menuLink(tx("Tutorial Langkah-demi-Langkah ↗", "Step-by-Step Tutorials ↗"), "https://geosuite.orebit.id/tutorials/"),
-      menuAction(tx("Mulai Tur Panduan", "Start Guided Tour"), function () {
-        runInEngine(function (w) { if (typeof w.startTour === "function") w.startTour(); });
-      }),
-      menuAction(tx("Glosarium Geostatistik", "Geostatistics Glossary"), function () {
-        runInEngine(function (w) { if (typeof w.openGlossary === "function") w.openGlossary(); });
-      })
+      menuEngine(tx("Mulai Tur Panduan", "Start Guided Tour"), "startTour"),
+      menuEngine(tx("Glosarium Geostatistik", "Geostatistics Glossary"), "openGlossary")
     ]));
     var legItems = [["pill-ok", "✓", tx("Sinkron", "Ready")], ["pill-stale", "↻", tx("Basi", "Stale")], ["pill-warn", "⚠", tx("Cek", "Input")], ["pill-running", "●", tx("Hitung", "Run")], ["pill-optional", "opt", tx("Opsional", "Opt")]];
     pop.appendChild(mk("div", "menu-sec", null, [
@@ -915,23 +931,29 @@
         mk("label", "", tx("Peran", "Role"), [fRole]),
         mk("div", "ov-actions", null, [
           makeBtn(tx("Simpan", "Save"), "btn-primary", function () {
-            var nm = fName.value.trim(), ini = nm ? nm.split(/\s+/).map(function (s) { return s[0] || ""; }).join("").slice(0, 2).toUpperCase() : "";
+            var nm = fName.value.trim(), ini = initialsOf(nm);
             try { localStorage.setItem("orebit_profile", JSON.stringify({ name: nm, company: fCo.value.trim(), role: fRole.value.trim(), initials: ini })); } catch (e) {}
             syncProfileHeader(); renderProfileMenu(false);
           }),
-          makeBtn(tx("Batal", "Cancel"), "", function () { renderProfileMenu(false); })
+          makeBtn(tx("Batal", "Cancel"), "", () => renderProfileMenu(false))
         ])
       ]);
       pop.appendChild(form);
       fName.focus();
       return;
     }
-    var subTxt = p.name ? ([p.role, p.company].filter(Boolean).join(" · ") || tx("Profil lokal", "Local profile")) : tx("Tanpa akun · tersimpan di perangkat ini", "No account · stored on this device");
+    var subTxt = p.name ? ([p.role, p.account ? tx("Akun Orebit", "Orebit account") : p.company].filter(Boolean).join(" · ") || tx("Profil lokal", "Local profile")) : tx("Tanpa akun · tersimpan di perangkat ini", "No account · stored on this device");
     pop.appendChild(mk("div", "prof-head", null, [
       mk("div", "prof-av", p.initials || "OS"),
       mk("div", "prof-meta", null, [mk("div", "prof-name", p.name || tx("Proyek Lokal", "Local Project")), mk("div", "prof-sub", subTxt)]),
-      makeBtn(tx("Ubah", "Edit"), "", function () { renderProfileMenu(true); })
-    ]));
+      p.account ? null : makeBtn(tx("Ubah", "Edit"), "", () => renderProfileMenu(true))
+    ].filter(Boolean)));
+    // Signing in stays optional and is offered only on the web app, where the account name can reach this page.
+    if (p.account || /\borebit\.id$/.test(location.hostname)) {
+      var link = menuLink(p.account ? tx("Profil saya", "My profile") : tx("Masuk ke akun Orebit", "Sign in to Orebit"), "https://orebit.id/akun/" + (p.account ? "" : "?kembali=geosuite"));
+      link.target = ""; // Same tab: signing in returns here.
+      pop.appendChild(link);
+    }
     pop.appendChild(mk("div", "menu-sec", null, [
       mk("div", "menu-lbl", tx("Tampilan", "Display")),
       mk("div", "menu-row", null, [
@@ -945,24 +967,12 @@
     ]));
     pop.appendChild(mk("div", "menu-sec", null, [
       mk("div", "menu-lbl", tx("Proyek (.orebit)", "Project (.orebit)")),
-      menuAction(tx("Buka / Kelola Proyek", "Open / Manage Projects"), function () {
-        runInEngine(function (w) { if (w.openProjectManager) w.openProjectManager(); else if (w.openProject) w.openProject(); });
-      }),
-      menuAction(tx("Simpan Proyek (.orebit)", "Save Project (.orebit)"), function () {
-        runInEngine(function (w) {
-          // BUG-3: only Core exposes OrebitProject.save; Assay/Resource expose
-          // exportBundle/openProjectManager. Never leave Save as a silent no-op.
-          if (w.OrebitProject && typeof w.OrebitProject.save === "function") w.OrebitProject.save();
-          else if (typeof w.exportBundle === "function") w.exportBundle();
-          else if (typeof w.openProjectManager === "function") w.openProjectManager();
-        });
-      }),
-      menuAction(tx("Impor Bundle (.orebit)", "Import Bundle (.orebit)"), function () {
-        runInEngine(function (w) { if (w.importBundle) w.importBundle(); else if (w.openProjectManager) w.openProjectManager(); });
-      }),
-      menuAction(tx("Ekspor Bundle (.orebit)", "Export Bundle (.orebit)"), function () {
-        runInEngine(function (w) { if (w.exportBundle) w.exportBundle(); else if (w.exportProject) w.exportProject(); });
-      })
+      menuEngine(tx("Buka / Kelola Proyek", "Open / Manage Projects"), "openProjectManager", "openProject"),
+      // BUG-3: only Core exposes OrebitProject.save; Assay/Resource expose
+      // exportBundle/openProjectManager. Never leave Save as a silent no-op.
+      menuEngine(tx("Simpan Proyek (.orebit)", "Save Project (.orebit)"), "OrebitProject.save", "exportBundle", "openProjectManager"),
+      menuEngine(tx("Impor Bundle (.orebit)", "Import Bundle (.orebit)"), "importBundle", "openProjectManager"),
+      menuEngine(tx("Ekspor Bundle (.orebit)", "Export Bundle (.orebit)"), "exportBundle", "exportProject")
     ]));
     pop.appendChild(mk("div", "menu-sec", null, [
       mk("div", "menu-lbl", tx("Alat & Offline", "Tools & Offline")),

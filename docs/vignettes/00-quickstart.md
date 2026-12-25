@@ -33,9 +33,11 @@ Menu lama **14 Tampilan Blok 3D** di pohon Resource membuka panel yang sama deng
 
 Dari **Impor**, pilih paket latihan CC BY 4.0 di bagian **Dataset latihan (orebit-datasets)**:
 
-- **Laterit Nikel (Ni/Co):** 350 lubang pada horison limonit dan saprolit (`02-nikel-laterit`).
-- **Emas Epitermal (Au/Ag):** urat emas dengan kadar `g/t` (`01-emas-epitermal`).
-- **Timah Placer (Sn kg/m3):** endapan aluvial berbasis volume, berbeda dari kadar batuan keras dalam `%`. Cocok untuk memeriksa satuan dan densitas (`03-timah-placer`).
+- **Laterit Nikel (Ni/Co):** 350 lubang pada horison limonit dan saprolit (`02-nikel-laterit`; skrining default `30×30×3 m`, volume model `51,23 Mm³` vs pembanding bor `58,97 Mm³`, `143,44 Mt` @ `1,44% Ni` pada asumsi SG 2,8).
+- **Emas Epitermal (Au/Ag):** urat emas dengan kadar `g/t` (`01-emas-epitermal`; skrining default `25×25×5 m`, volume model `11,28 Mm³` vs pembanding bor `33,75 Mm³`, `31,60 Mt` @ `0,24 g/t Au` pada asumsi SG 2,8).
+- **Timah Placer (Sn kg/m3):** endapan aluvial berbasis volume, berbeda dari kadar batuan keras dalam `%`. Cocok untuk memeriksa satuan dan densitas (`03-timah-placer`; skrining default `25×25×1 m`, volume model `7,09 Mm³` vs pembanding bor `13,35 Mm³` @ `0,072 kg/m³ Sn`).
+
+Amplop skrining membatasi elevasi blok ke rentang sampel pada kolom bor terdekat (tidak ada blok seluruhnya di atas collar atau di bawah ujung lubang) dan menampilkan pembanding volume dari luas poligon luar × panjang bor rata-rata di ringkasan Estimasi Cepat.
 
 **Benchmark Known-Answer:** dataset verifikasi analitik dengan jawaban pasti (`known-answer`). Benchmark ini tersedia di GeoSuite. Repositori publik berisi tiga paket data bor dan dua paket tambang terbuka. [Coba contoh open pit](https://github.com/ghoziankarami/orebit-datasets/blob/main/docs/USE_WITH_OREBIT_APPS.md).
 
@@ -46,7 +48,7 @@ CSV mentah selalu tersedia di [github.com/ghoziankarami/orebit-datasets](https:/
 ## 4. Data bor Anda sendiri
 
 1. Di Core, klik **Impor data Anda** lalu pilih 4 file CSV (`Collar`, `Survey`, `Assay`, `Geology`/`Litho`).
-2. Kolom seperti `Au (g/t)` atau `Cu (%)` dan kode lab seperti `-0.005` (di bawah batas deteksi) atau `-999` (kosong) dikenali otomatis.
+2. Satuan yang didukung (`OrebitGradeUnits`) meliputi fraksi massa (`%`, `g/t`, `ppm`, `ppb` — termasuk Au, Ag, Cu, Ni, Co, Fe, Zn, Pb, serta abu/TM/IM/TS batubara dalam `%`), volumetrik (`kg/m³`, `g/m³` — timah placer / mineral berat), dan nilai kalori batubara (`kcal/kg`, `MJ/kg`, `1 kcal/kg = 0,0041868 MJ/kg` ISO 1928, berbobot massa tanpa tonase logam palsu). Kolom seperti `Au (g/t)`, `Cu (%)`, `Sn (kg/m³)`, atau `CV (kcal/kg)` serta kode lab seperti `-0.005` atau `-999` dikenali otomatis. Satuan yang belum didukung (`oz/t`, `lb/t`, `ct/t`, `ct/m³`) ditolak dengan jelas, tidak ditebak.
 3. Periksa ringkasan **Validasi**. Bila ada temuan yang menghambat (collar hilang, overlap, atau ID tidak cocok), perbaiki pada sumber CSV lalu muat ulang sebelum lanjut.
 4. Simpan pekerjaan lewat menu **Proyek** sebagai file `.orebit` agar aman di luar penyimpanan browser.
 
@@ -54,8 +56,11 @@ Lanjutkan tahap rinci di pohon yang sama: Desurvey, Gabung, Domain, statistik da
 
 ## 5. Skala dataset di browser
 
-- Rangkaian tes mengimpor dan mengomposit **150.000 baris dari 5.000 lubang**, membangun grid block model, dan membatalkan estimasi yang sedang berjalan di browser desktop biasa. Estimasi yang selesai pada skala itu tidak termasuk dalam tes; itu skala yang teruji, bukan batas keras.
-- Semua data berada di memori browser, jadi proyek yang sangat besar melambat saat dibuka dan diestimasi ulang sebelum benar-benar gagal. Untuk dataset sangat besar, pakai aplikasi desktop.
+- Pengukuran lokal di Chromium pada laptop **Apple A18 Pro · 8 GiB RAM** (6 inti):
+  - **35.010 interval (1.167 lubang, 10.908 blok 45×45×5 m):** impor `0,12 dtk`, grid `0,21 dtk`, kriging Web Worker `0,88 dtk`, jeda frame terpanjang `33,3 ms` (`0` frame > 50 ms; turun dari `450 ms` sebelum Worker).
+  - **150.000 interval (5.000 lubang, 47.184 blok 45×45×5 m):** impor `0,46 dtk`, grid `0,68 dtk`, kriging Web Worker `2,74 dtk`, jeda frame terpanjang `99,9 ms` (`0` frame > 100 ms; turun dari `833 ms` sebelum Worker).
+- Kriging dijalankan di **Web Worker** terpisah dengan kode hitung yang sama persis, sehingga layar tetap merespons dan tombol **Batal** langsung menghentikan proses tanpa menyisakan hasil parsial. Rangkaian tes juga mengimpor dan mengomposit 150.000 baris dari 5.000 lubang di browser desktop biasa.
+- Semua data berada di memori browser, jadi proyek yang sangat besar melambat saat dibuka dan diestimasi ulang sebelum benar-benar gagal. Itu skala yang terukur, bukan batas keras; untuk dataset sangat besar, pakai aplikasi desktop.
 - Variogram Map, directional scan, dan sensitivity otomatis mengambil subsampel pada komposit besar dan menyebutkannya di baris status, sehingga impor besar tidak membekukan tab.
 
 ## 6. Asisten AI opsional (gratis 1 klik atau lokal Ollama)

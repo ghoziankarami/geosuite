@@ -1866,5 +1866,171 @@
     if (helpEntries.lang !== document.documentElement.lang) document.querySelectorAll('#tab14 .domain-qhelp').forEach(box => box.remove());
     scheduleHelp();
   }).observe(document.getElementById('tab14') || document.body, {childList: true, subtree: true, characterData: true});
-  window.OrebitCoreDomainViewer = Object.freeze({show, render, updateInsight, updateContinuation, toScreen:(h, v) => (fit ? fit.toScreen(h, v) : null), state:() => ({...view, hidden:[...view.hidden], contact:{rule:contact.rule, target:contact.target, threshold:contact.threshold, maxEdge:contact.maxEdge}})});
+  function _lithCounts() {
+    const map = new Map();
+    for (const r of (STATE.geology || [])) {
+      const v = r && r.lith1 != null ? String(r.lith1).trim() : '';
+      if (!v) continue;
+      map.set(v, (map.get(v) || 0) + 1);
+    }
+    return map;
+  }
+  function _matchedGeologyIntervals(code) {
+    try {
+      const m = OrebitCoreDomain.contactMembership('book:' + code);
+      const geom = OrebitCoreDomain.intervalGeometry('geology');
+      if (geom && Array.isArray(geom.intervals) && geom.intervals.length) {
+        return geom.intervals.filter(iv => m.member(iv) === true).length;
+      }
+    } catch (e) {}
+    const def = OrebitCoreDomain.codebook().find(d => d.code === code);
+    const set = new Set(def?.lithologies || []);
+    return (STATE.geology || []).filter(r => r && r.lith1 != null && set.has(String(r.lith1))).length;
+  }
+  function createDraft(args) {
+    const code = typeof args?.code === 'string' ? args.code.trim() : '';
+    if (!code || code.length > 40 || /[\u0000-\u001f\u007f]/.test(code)) {
+      return { ok: false, reason: 'Invalid or missing domain "code".', remedy: 'Pass { code: "KAK", lithologies: ["KAK"] }.' };
+    }
+    if (!Array.isArray(STATE.geology) || !STATE.geology.length) {
+      return { ok: false, reason: 'No geology / lithology intervals are loaded in Core.', remedy: 'Import a lithology/geology CSV in Core stage 2 first.' };
+    }
+    const counts = _lithCounts();
+    const avail = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+    const rawLiths = Array.isArray(args?.lithologies) ? args.lithologies : (typeof args?.lithology === 'string' ? [args.lithology] : []);
+    const lithologies = [...new Set(rawLiths.map(v => typeof v === 'string' ? v.trim() : '').filter(Boolean))];
+    if (!lithologies.length) {
+      return { ok: false, reason: 'Missing "lithologies" array.', remedy: avail.length ? 'Available lithology codes: ' + avail.join(', ') + '.' : 'Check geology lithology column.' };
+    }
+    const unknown = lithologies.filter(c => !counts.has(c));
+    if (unknown.length) {
+      return { ok: false, reason: 'Unknown lithology code(s): ' + unknown.join(', ') + '.', remedy: 'Available lithology codes in geology table: ' + avail.join(', ') + '.' };
+    }
+    const label = typeof args?.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 100) : code;
+    const colour = typeof args?.colour === 'string' && /^#[0-9a-f]{6}$/i.test(args.colour.trim()) ? args.colour.trim() : '#0f766e';
+    let density = null;
+    if (args?.density !== undefined && args.density !== null && args.density !== '') {
+      if (typeof args.density !== 'number' || !Number.isFinite(args.density) || args.density <= 0) {
+        return { ok: false, reason: 'Density must be a positive finite number or null.', remedy: 'Pass e.g. { density: 1.6 } or omit density.' };
+      }
+      density = args.density;
+    }
+    const all = OrebitCoreDomain.codebook();
+    const prev = all.find(e => e.code === code);
+    const entry = {
+      code, label, lithologies, colour, density,
+      precedence: prev ? prev.precedence : 0,
+      weathering: prev ? (prev.weathering || '') : '',
+      geotechnical: prev ? (prev.geotechnical || '') : '',
+      visible: prev ? (prev.visible !== false) : true
+    };
+    OrebitCoreDomain.setCodebook(all.filter(e => e.code !== code).concat(entry));
+    buildMethod = 'contacts';
+    selectDomain('book:' + code);
+    solid.sourceMode = 'interval';
+    solid.code = code;
+    solid.density = density;
+    solid.result = null;
+    solid.error = null;
+    saveWorkspace();
+    if ($('tab14')?.classList.contains('active')) { show(); selectWorkflowStep('contacts'); }
+    const matchedIntervals = _matchedGeologyIntervals(code);
+    return {
+      ok: true,
+      data: {
+        module: 'Core', code, label, lithologies, density,
+        matchedIntervals,
+        totalGeologyIntervals: STATE.geology.length,
+        definitionCount: OrebitCoreDomain.codebook().length,
+        status: 'draft',
+        approved: false,
+        needsHumanApproval: true,
+        nextStep: 'Call domain_buildSolid {"code":"' + code + '"} to build a draft solid, then have a human geologist review and approve it in Core stage 14.'
+      }
+    };
+  }
+  function buildDraftSolid(args) {
+    const code = typeof args?.code === 'string' ? args.code.trim() : '';
+    if (!code) return { ok: false, reason: 'Missing domain "code".', remedy: 'Pass { code: "<domain_code>" } created via domain_createDraft.' };
+    const def = OrebitCoreDomain.codebook().find(d => d.code === code);
+    if (!def) {
+      const codes = OrebitCoreDomain.codebook().map(d => d.code);
+      return { ok: false, reason: 'Domain "' + code + '" is not in the Core domain codebook.', remedy: codes.length ? 'Existing draft definitions: ' + codes.join(', ') + '. Or call domain_createDraft first.' : 'Call domain_createDraft with lithology codes first.' };
+    }
+    let maxEdge = null;
+    if (args?.maxEdge !== undefined && args.maxEdge !== null) {
+      if (typeof args.maxEdge !== 'number' || !Number.isFinite(args.maxEdge) || args.maxEdge <= 0) {
+        return { ok: false, reason: 'maxEdge must be a positive finite number in metres.', remedy: 'Pass e.g. { maxEdge: 120 } or omit maxEdge for automatic spacing.' };
+      }
+      maxEdge = args.maxEdge;
+    }
+    const topo = args?.topography === undefined ? 'collars' : String(args.topography).trim();
+    if (topo !== 'collars' && topo !== 'unavailable') {
+      return { ok: false, reason: 'Invalid topography mode "' + topo + '".', remedy: 'Pass "collars" (default) or "unavailable".' };
+    }
+    if (typeof showTab === 'function' && !$('tab14')?.classList.contains('active')) showTab(14);
+    else show();
+    buildMethod = 'contacts';
+    selectDomain('book:' + code);
+    contact.rule = 'first_from';
+    contact.target = 'book:' + code;
+    contact.maxEdge = maxEdge;
+    solid.sourceMode = 'interval';
+    solid.code = code;
+    solid.density = def.density ?? null;
+    solid.topography = topo;
+    solid.reviewed = false;
+    computeContacts();
+    buildSolid();
+    saveWorkspace();
+    render();
+    selectWorkflowStep('solid');
+    const r = solid.result;
+    const matchedIntervals = _matchedGeologyIntervals(code);
+    const out = {
+      module: 'Core',
+      code,
+      status: r ? r.status : 'none',
+      volume: r && Number.isFinite(r.volume) ? r.volume : null,
+      holes: r && Array.isArray(r.holes) ? r.holes.length : 0,
+      excluded: r && Array.isArray(r.excluded) ? r.excluded.length : 0,
+      triangles: r ? (r.triangles ?? 0) : 0,
+      maxEdge: r && Number.isFinite(r.maxEdge) ? r.maxEdge : maxEdge,
+      topography: topo,
+      shellError: r ? (r.shellError ?? null) : (solid.error || null),
+      validation: r && r.validation ? { ...r.validation } : null,
+      matchedIntervals,
+      approved: false,
+      needsHumanApproval: true,
+      nextHumanStep: 'Human approval required: inspect the draft solid in Core stage 14 (Domain), tick geologist review, enter reviewer identity and rationale, and click Accept solid. Agents cannot approve domains.'
+    };
+    if (out.status === 'invalid' && out.excluded > 0) {
+      out.maxEdgeHint = 'Auto maxEdge (' + (out.maxEdge != null ? out.maxEdge.toFixed(1) : 'auto') + ' m) excluded ' + out.excluded + ' holes. Retry domain_buildSolid with a larger maxEdge matching your drill-line spacing (e.g. 120-200 m).';
+    }
+    return { ok: true, data: out };
+  }
+  function draftSummary() {
+    const counts = _lithCounts();
+    const availableLithologies = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([code, intervals]) => ({ code, intervals }));
+    const definitions = OrebitCoreDomain.codebook().map(d => ({
+      code: d.code, label: d.label, lithologies: (d.lithologies || []).slice(), density: d.density ?? null,
+      matchedIntervals: _matchedGeologyIntervals(d.code)
+    }));
+    const r = solid.result;
+    const draftSolid = r && r.validation?.geologistReview !== true ? {
+      code: solid.code || null,
+      status: r.status || 'none',
+      volume: Number.isFinite(r.volume) ? r.volume : null,
+      holes: Array.isArray(r.holes) ? r.holes.length : 0,
+      excluded: Array.isArray(r.excluded) ? r.excluded.length : 0,
+      triangles: r.triangles ?? 0,
+      maxEdge: Number.isFinite(r.maxEdge) ? r.maxEdge : null,
+      shellError: r.shellError ?? null,
+      validation: r.validation ? { ...r.validation } : null,
+      approved: false,
+      needsHumanApproval: true
+    } : null;
+    return { availableLithologies, definitions, draftSolid };
+  }
+  window.OrebitCoreDomainViewer = Object.freeze({show, render, updateInsight, updateContinuation, createDraft, buildDraftSolid, draftSummary, toScreen:(h, v) => (fit ? fit.toScreen(h, v) : null), state:() => ({...view, hidden:[...view.hidden], contact:{rule:contact.rule, target:contact.target, threshold:contact.threshold, maxEdge:contact.maxEdge}})});
 })();

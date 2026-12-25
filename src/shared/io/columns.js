@@ -105,17 +105,20 @@ const ELEMENT_SYMBOLS = ['au', 'cu', 'pb', 'zn', 'ag', 'ni', 'fe', 'sn', 'w', 'm
 // the three phases' original copies threw the match away and only used it
 // as a yes/no test, which is also why STATE.units had to be guessed
 // separately from column NAME elsewhere instead of coming from this match.
+const COAL_ENERGY_ANALYTES = ['cv', 'gcv', 'ncv', 'cal', 'gar', 'adb', 'nar'];
+const COAL_PCT_ANALYTES = ['ash', 'tm', 'im', 'vm', 'fc', 'ts', 'sulfur', 'moisture'];
 const GRADE_PATTERN =
-  /^(au|cu|pb|zn|ag|ni|fe|sn|w|mo|co|pt|pd|as|sb|bi|cr|mn|ti|v|u|th|re|li|be|ta|nb|zr|hf|sc|y|la|ce|nd|pr|sm|eu|gd|tb|dy|ho|er|tm|yb|lu|mg|si|al|s|p|k|ca|na|ba|se|te|hg|cd|ga|ge|sr|tl|rb|cs)(\d?o\d?)?(_gpt|_ppm|_ppb|_pct|_kgm3|_gm3|_kg)?$/i;
+  /^(?:(au|cu|pb|zn|ag|ni|fe|sn|w|mo|co|pt|pd|as|sb|bi|cr|mn|ti|v|u|th|re|li|be|ta|nb|zr|hf|sc|y|la|ce|nd|pr|sm|eu|gd|tb|dy|ho|er|tm|yb|lu|mg|si|al|s|p|k|ca|na|ba|se|te|hg|cd|ga|ge|sr|tl|rb|cs)(\d?o\d?)?(_gpt|_ppm|_ppb|_pct|_kgm3|_gm3|_kg)?|(cv|gcv|ncv|cal|gar|adb|nar)(_kcalkg|_kcal_kg|_mjkg|_mj_kg)|(ash|tm|im|vm|fc|ts|sulfur|moisture)(_pct))$/i;
 const COMPOUND_GRADE_PATTERN =
   /\b(kadar|grade|prsn)\b.*\b(sno2|sn|fe2o3|fe|wo3|w|au|cu|pb|zn|ag|cuo|zno|pbo|moo3|mo)\b/i;
 
-const UNIT_SUFFIX = { gpt: 'gpt', ppm: 'ppm', ppb: 'ppb', pct: 'pct', kgm3: 'kgm3', gm3: 'gm3', kg: 'kgm3' };
+const UNIT_SUFFIX = { gpt: 'gpt', ppm: 'ppm', ppb: 'ppb', pct: 'pct', kgm3: 'kgm3', gm3: 'gm3', kg: 'kgm3', kcalkg: 'kcalkg', kcal_kg: 'kcalkg', mjkg: 'mjkg', mj_kg: 'mjkg' };
 
 function _unitFromSuffix(header) {
   const m = GRADE_PATTERN.exec(header.trim());
-  if (!m || !m[3]) return null;
-  const key = m[3].slice(1).toLowerCase(); // drop leading '_'
+  const tok = m && (m[3] || m[5] || m[7]);
+  if (!tok) return null;
+  const key = tok.slice(1).toLowerCase(); // drop leading '_'
   return UNIT_SUFFIX[key] || null;
 }
 
@@ -139,14 +142,26 @@ const _GRADE_UNIT_NOTATION = [
   [/^ppb$/, 'ppb'],
   [/^(kg\/m3|kgm3|kg_m3)$/, 'kgm3'],
   [/^(g\/m3|gm3|g_m3)$/, 'gm3'],
+  [/^(kcal\/kg|kcalkg|kcal_kg)$/, 'kcalkg'],
+  [/^(mj\/kg|mjkg|mj_kg)$/, 'mjkg'],
 ];
 function canonicalGradeName(header) {
   const s = String(header == null ? '' : header).trim().toLowerCase().replace(/\u00b3/g, '3');
+  const cm = s.match(/^([a-z]{2,8})(?:[\s_.\-]+|(?=[(\[%]))[(\[]?\s*([^()\[\]]+?)\s*[)\]]?$/);
+  if (cm && (COAL_ENERGY_ANALYTES.indexOf(cm[1]) >= 0 || COAL_PCT_ANALYTES.indexOf(cm[1]) >= 0)) {
+    const unitTok = cm[2].trim();
+    for (const [rx, unit] of _GRADE_UNIT_NOTATION) {
+      if (rx.test(unitTok)) {
+        if ((unit === 'kcalkg' || unit === 'mjkg') && COAL_ENERGY_ANALYTES.indexOf(cm[1]) >= 0) return cm[1] + '_' + unit;
+        if (unit === 'pct' && COAL_PCT_ANALYTES.indexOf(cm[1]) >= 0) return cm[1] + '_pct';
+      }
+    }
+  }
   const m = s.match(/^([a-z]{1,2})(\d?o\d?)?[\s_.\-]*[(\[]?\s*([^()\[\]]+?)\s*[)\]]?$/);
   if (!m || ELEMENT_SYMBOLS.indexOf(m[1]) < 0) return null;
   const unitTok = m[3].trim();
   for (const [rx, unit] of _GRADE_UNIT_NOTATION) {
-    if (rx.test(unitTok)) return m[1] + (m[2] || '') + '_' + unit;
+    if (rx.test(unitTok) && unit !== 'kcalkg' && unit !== 'mjkg') return m[1] + (m[2] || '') + '_' + unit;
   }
   return null;
 }

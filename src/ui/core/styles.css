@@ -688,7 +688,9 @@ tr:hover td { background: var(--bg-alt); }
   .panel h3 span { white-space: normal !important; overflow-wrap: break-word; }
   /* Dashboard card headers with flex+icon — allow wrap */
   #dashCollarTitle, #dashLithTitle { white-space: normal !important; word-break: break-word; }
-  #d3Plot, [id*="3d"], [id$="Plot3d"] { min-height: 360px !important; }
+  /* Not Plotly's toolbar: its random id (modebar-83da5d) can contain "3d", and a
+     360px toolbar covers the plot so touch never reaches it (WP-128). */
+  #d3Plot, [id*="3d"]:not(.modebar,button), [id$="Plot3d"] { min-height: 360px !important; }
   /* 3D view: reclaim the .card's own padding for the plot — every pixel of
      width matters for both readability and drag-gesture precision on a phone. */
   #d3Plot { margin-left: -20px; margin-right: -20px; width: calc(100% + 40px); }
@@ -1958,6 +1960,7 @@ nav.tabs .tab.tab-done::after {
  * STRIP LOG + SECTION (Tabs 8 + 9)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+.strip-log-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 #stripLogPlot { height: 640px; }
 @media (max-width: 768px) {
   #stripLogPlot { height: 520px; }

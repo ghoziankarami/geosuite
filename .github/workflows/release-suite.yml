@@ -55,7 +55,7 @@ jobs:
           want=$(python -c "import json;print(json.load(open('package.json'))['version'])")
           test "v$want" = "$TAG" || { echo "tag $TAG != package.json v$want"; exit 1; }
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 20
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1

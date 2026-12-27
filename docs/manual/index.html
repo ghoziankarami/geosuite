@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Orebit GeoSuite documentation; task-based guides, parameter reference and troubleshooting for drillhole preparation, exploratory analysis and mineral resource estimation. Offline-capable single file.">
-<title>Orebit GeoSuite Docs · v3.5.0</title>
+<title>Orebit GeoSuite Docs · v3.6.1</title>
 <link rel="canonical" href="https://geosuite.orebit.id/docs/">
 <meta name="theme-color" content="#f9faf6">
 <!-- version-sync-guard consumer: keep this meta as the single version anchor for this page -->
-<meta name="docs-version" content="v3.5.0">
+<meta name="docs-version" content="v3.6.1">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Orebit">
 <meta property="og:url" content="https://geosuite.orebit.id/docs/">
@@ -238,14 +238,16 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
 /* The manual adds a version, search and language controls to the shared bar. */
 @media (min-width:1081px){
   .ob-header .ob-nav{margin-left:0;gap:12px}
-  .ob-header .ob-bar{gap:14px}
+  .ob-header .ob-bar{max-width:1440px;gap:10px}
   .ob-controls .searchbtn{min-width:0;flex:none}
 }
 @media (min-width:1081px) and (max-width:1360px){
   .ob-controls .searchbtn .k{display:none}
 }
-@media (min-width:1081px) and (max-width:1240px){
-  .ob-controls .ver-pill,.ob-controls .searchbtn .lbl{display:none}
+@media (min-width:1081px) and (max-width:1320px){
+  .ob-header .ob-nav{gap:9px}
+  .ob-controls .ver-pill,.ob-controls .searchbtn .lbl,
+  .ob-header .ob-akun>a>span,.ob-header .ob-akun>button>span{display:none}
 }
 @media (max-width:1080px){
   :root{--topbar-h:56px;}
@@ -257,9 +259,9 @@ figure.shot figcaption{padding:8px 13px; font-size:12.5px; color:var(--muted); b
   .menubtn{display:inline-flex;}
   .sidebar{
     position:fixed; left:0; top:var(--topbar-h); z-index:55; background:var(--bg);
-    transform:translateX(-100%); transition:transform .2s ease; box-shadow:var(--shadow);
+    visibility:hidden; transform:translateX(-100%); transition:transform .2s ease; box-shadow:var(--shadow);
   }
-  .sidebar.open{transform:translateX(0);}
+  .sidebar.open{visibility:visible; transform:translateX(0);}
   .main{padding:24px 20px 70px;}
 }
 @media (max-width:620px){
@@ -305,15 +307,33 @@ html[data-theme="dark"] .ob-header,[data-theme="dark"] .ob-header{--ob-cta-bg:#1
 .ob-akun>button{padding:0 10px 0 5px}
 .ob-akun>button>span{max-width:96px;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .ob-akun i{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--ob-cta-bg);color:#fff;font:700 13px/1 Barlow,system-ui,sans-serif}
-.ob-akun-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:61;width:212px;padding:8px;border:1px solid var(--ob-line);border-radius:10px;background:var(--ob-bg);box-shadow:0 16px 36px -12px rgba(11,34,41,.35);display:grid}
+.ob-akun-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:61;width:min(292px,100vw - 24px);max-height:calc(100dvh - 80px);overflow:auto;padding:8px;border:1px solid var(--ob-line);border-radius:10px;background:var(--ob-bg);box-shadow:0 16px 36px -12px rgba(11,34,41,.35);display:grid}
 .ob-akun-menu[hidden]{display:none}
-.ob-akun-menu b,.ob-akun-menu small{padding:4px 10px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px/1.35 Barlow,system-ui,sans-serif}
+.ob-akun-menu>div{display:flex;align-items:center;gap:12px;padding:10px 10px 16px;border-bottom:1px solid var(--ob-line);margin-bottom:4px}
+.ob-akun-menu>div div{min-width:0}
+.ob-akun-menu i{width:44px;height:44px;flex:none;font-size:20px}
+.ob-akun-menu b,.ob-akun-menu small{display:block;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px/1.35 Barlow,system-ui,sans-serif}
 .ob-akun-menu small{padding-top:0;font-weight:500;font-size:13px;color:var(--ob-muted)}
-.ob-akun-menu a{display:flex;align-items:center;min-height:40px;padding:0 10px;border-radius:7px;color:var(--ob-ink);font:600 14.5px/1 Barlow,system-ui,sans-serif;text-decoration:none}
+.ob-akun-menu a{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 10px;border-radius:7px;color:var(--ob-ink);font:600 14.5px/1 Barlow,system-ui,sans-serif;text-decoration:none}
 .ob-akun-menu a:hover{background:color-mix(in srgb,var(--ob-accent) 12%,transparent);color:var(--ob-accent)}
-.ob-akun-menu small+a,.ob-akun-menu b+a{margin-top:7px}
+.ob-akun-menu>a{justify-content:flex-start;gap:12px}
+.ob-akun-menu>a:nth-of-type(4){border-top:1px solid var(--ob-line);border-radius:0;margin-top:4px;padding-top:4px;min-height:48px}
+.ob-akun-menu svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ob-akun-menu nav{display:flex;justify-content:space-between;border-block:1px solid var(--ob-line);margin:4px 0}
+.ob-akun-menu nav a,.ob-akun-menu>a:last-child{font-size:14px;font-weight:500;color:var(--ob-muted)}
+.ob-akun-menu a:focus-visible{outline:2px solid var(--ob-accent);outline-offset:-2px}
 .ob-top a:hover{text-decoration:none}
 .ob-top a:focus-visible,.ob-top button:focus-visible{outline:3px solid var(--ob-accent);outline-offset:2px}
+/* Leave room for wider fallback fonts and the signed-in account name. */
+@media(min-width:1081px) and (max-width:1239px){
+  .ob-bar{gap:10px}
+  .ob-header .ob-bar>.ob-brand{min-width:0}
+  .ob-nav{gap:11px;margin-left:0}
+  .ob-akun>a>span,.ob-akun>button>span{display:none}
+}
+@media(min-width:1081px){
+  .ob-nav:has(>a:nth-child(8)){gap:10px}
+}
 @media(max-width:1080px){
   .ob-bar{height:56px;padding:0 14px;gap:8px}
   .ob-bar>.ob-brand{margin-right:auto}
@@ -405,12 +425,12 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
 <a href="https://geosuite.orebit.id/">GeoSuite</a>
 <a href="https://pitopt.orebit.id/">PitOpt</a>
 <a href="https://orebit.id/explain/">Explore</a>
-<a href="https://orebit.id/mcp.html">MCP</a>
+<a href="https://orebit.id/mcp.html">Connect</a>
 <a href="https://blog.orebit.id/">Wiki</a>
 <a href="/docs/" aria-current="page"><span data-ob-l="en">Docs</span><span data-ob-l="id">Panduan</span></a>
 </nav>
 <div class="ob-controls"><!-- ob:slot-controls -->
-  <span class="ver-pill" id="verPill">v3.5.0</span>
+  <span class="ver-pill" id="verPill">v3.6.1</span>
   <button class="searchbtn" id="searchBtn" aria-label="Search / Cari dokumentasi">
     <span aria-hidden="true">⌕</span>
     <span class="lbl l-en">Search</span>
@@ -444,11 +464,26 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
   b.type = 'button'; b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', name);
   add('i', b, Array.from(name)[0].toUpperCase()); add('span', b, name.split(/\s+/)[0]);
   menu.className = 'ob-akun-menu'; menu.hidden = true;
-  add('b', menu, name); if (who.r) add('small', menu, String(who.r).slice(0, 40));
-  [[page, 'Profil saya', 'My profile'], ['https://geosuite.orebit.id/GeoSuite.html', 'GeoSuite'], ['https://atlas.orebit.id/app/', 'GeoAtlas'], ['https://pitopt.orebit.id/demo', 'PitOpt'],
-    ['https://orebit.id/explain/open-world.html', 'Orebit Explore'], [page + '?keluar=1', 'Keluar', 'Sign out']].forEach(function (l) { add('a', menu, l[1], l[2]).href = l[0]; });
+  var identity = add('div', menu), initial = add('i', identity, Array.from(name)[0].toUpperCase()), title = add('div', identity);
+  initial.setAttribute('aria-hidden', 'true'); add('b', title, name);
+  if (who.r) add('small', title, String(who.r).slice(0, 40));
+  var world = page.replace(/akun\/$/, 'explain/open-world.html');
+  function item(href, id, en, path) {
+    var a = add('a', menu, id, en), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS(svg.namespaceURI, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    line.setAttribute('d', path); svg.append(line); a.prepend(svg); a.href = href;
+  }
+  item(page, 'Profil saya', 'My profile', 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0');
+  item(page + '#kelola', 'Pengaturan akun', 'Account settings', 'M3 7h4m6 0h8M3 17h9m6 0h3M13 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
+  item(page + '#belajar', 'Pelatihan saya', 'My courses', 'M2 9l10-5 10 5-10 5zM6 11v6l6 3 6-3v-6M22 9v7');
+  item(world, 'Orebit Explore', 'Orebit Explore', 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 8l-2.5 5.5L8 16l2.5-5.5z');
+  item(world + '?bareng=1', 'Main bareng', 'Play together', 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20a7 6 0 0 1 14 0M16 5a3 3 0 0 1 0 6M18 14q4 1 4 6');
+  var tools = add('nav', menu);
+  [['https://geosuite.orebit.id/GeoSuite.html', 'GeoSuite'], ['https://atlas.orebit.id/app/', 'GeoAtlas'], ['https://pitopt.orebit.id/demo', 'PitOpt']].forEach(function (l) { add('a', tools, l[1]).href = l[0]; });
+  item(page + '?keluar=1', 'Keluar', 'Sign out', 'M10 4H4v16h6M10 12h11m-5-5 5 5-5 5');
   function show(v) { menu.hidden = !v; b.setAttribute('aria-expanded', String(v)); }
   b.onclick = function () { show(menu.hidden); };
+  box.addEventListener('focusout', function (e) { if (e.relatedTarget && !box.contains(e.relatedTarget)) show(false); });
   document.addEventListener('click', function (e) { if (!box.contains(e.target)) show(false); });
   box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { show(false); b.focus(); } });
   box.replaceChildren(b, menu);
@@ -457,7 +492,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
 <!-- /ob:header -->
 
 <div class="docs-mbar">
-  <button class="iconbtn menubtn" id="menuBtn" aria-label="Contents" aria-expanded="false">☰ <span class="l-en">Contents</span><span class="l-id">Daftar isi</span></button>
+  <button class="iconbtn menubtn" id="menuBtn" aria-controls="sidebar" aria-expanded="false"><span aria-hidden="true">☰</span> <span class="l-en">Contents</span><span class="l-id">Daftar isi</span></button>
 </div>
 <div class="shell">
   <nav class="sidebar" id="sidebar" aria-label="Documentation navigation"></nav>
@@ -505,7 +540,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
   </div>
   <div class="foot-bot">
     © Orebit.id 2026 · <span class="l-en">AGPL-3.0 · Source available</span><span class="l-id">AGPL-3.0 · Kode sumber tersedia</span> ·
-    <span style="color:var(--teal); font-weight:600;">v3.5.0</span>
+    <span style="color:var(--teal); font-weight:600;">v3.6.1</span>
   </div>
 </footer>
 
@@ -532,7 +567,7 @@ body.ob-type .ob-lead{font-size:clamp(17px,1.55vw,21px);line-height:1.5}
    A cell/label written as a plain string is language-neutral
    (parameter names, units, numbers) and is rendered as-is.
 ================================================================== */
-var VERSION = 'v3.5.0';
+var VERSION = 'v3.6.1';
 
 var DOCS = [
 /* ================================================================
@@ -2958,7 +2993,7 @@ var DOCS = [
   // Page/section titles use `en` + `id_` because `id` is the slug.
   function title(o){ return LANG === 'id' ? (o.id_ || o.en) : o.en; }
   function esc(s){
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
   function el(html){
     var d = document.createElement('div'); d.innerHTML = html; return d;
@@ -3221,6 +3256,12 @@ var DOCS = [
   var sidebar = document.getElementById('sidebar');
   var menuBtn = document.getElementById('menuBtn');
   function closeMenu(){ sidebar.classList.remove('open'); menuBtn.setAttribute('aria-expanded','false'); }
+  sidebar.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && sidebar.classList.contains('open') && menuBtn.offsetWidth) {
+      closeMenu();
+      menuBtn.focus();
+    }
+  });
   menuBtn.addEventListener('click', function(){
     var open = sidebar.classList.toggle('open');
     menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');

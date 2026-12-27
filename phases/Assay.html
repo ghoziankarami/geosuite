@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Assay — GeoSuite v3.5.0
+Orebit Assay — GeoSuite v3.6.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
-Build: assay-v3.5.0-source
+Build: assay-v3.6.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="assay-v3.5.0-source";</script>
+<script>window.OREBIT_BUILD_ID="assay-v3.6.1-source";</script>
 
 
 
@@ -33,7 +33,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.5.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.6.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Assay">
 <meta name="product-stage" content="Assay">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -732,70 +732,6 @@ function orebitConfirm(message, opts) {
   });
 }
 
-// ============= IndexedDB HELPERS =============
-// Shared by all 3 phases — orebit-project-store v1.0
-
-
-
-async function dbPut(record, opts) {
-  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    // Keep last 3 versions for undo/history
-    const getReq = store.get(record.name);
-    getReq.onsuccess = () => {
-      const existing = getReq.result;
-      const existingVersions = (existing && existing.versions) || [];
-      const latestN = (existing && existing.latest) || 0;
-      const newVersion = {
-        version: latestN + 1,
-        timestamp: new Date().toISOString(),
-        data: record,
-      };
-      const versions = [...existingVersions, newVersion].slice(-3); // keep last 3
-      const versionedRecord = Object.assign({}, record, {
-        versions,
-        latest: newVersion.version,
-      });
-      store.put(versionedRecord);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function dbGet(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(name);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbGetAll() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbDelete(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(name);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
 // Global error handler — catches unhandled errors in pywebview
 window.onerror = function(msg, url, line, col, error) {
   console.error('[Orebit] Unhandled error:', msg, 'at line', line, col);
@@ -1346,7 +1282,9 @@ async function applyBundle(bundle) {
       toast(t('asy.applyBundle.invalidBundleFileNoUsable'), 'bad');
       return;
     }
-    bundle = { ...bundle, data: conv };
+    // A Core project states its CRS in metadata; carry it like a CSV header does.
+    const crs = bundle.metadata?.crs;
+    bundle = { ...bundle, data: conv, schemaMeta: bundle.schemaMeta || (crs ? { units: {}, raw: [], crs: String(crs) } : null) };
   }
   if (!bundle.data) {
     toast(t('asy.applyBundle.invalidBundleFile'), 'bad');
@@ -2324,7 +2262,7 @@ function _renderSchemaBanner() {
   if (!meta && !conv.length && !DATA) return '';
   const parts = [];
   if (meta) {
-    parts.push(`<strong>${ICONS.clipboard} Schema detected:</strong> <code>${escapeHtml(meta.schema || '?')}</code>${meta.source ? ` from <code>${escapeHtml(meta.source)}</code>` : ''}`);
+    if (meta.schema || meta.source) parts.push(`<strong>${ICONS.clipboard} Schema detected:</strong> <code>${escapeHtml(meta.schema || '?')}</code>${meta.source ? ` from <code>${escapeHtml(meta.source)}</code>` : ''}`);
     const sourceScope=OrebitScreeningReport.sourceScope(meta).summary;
     if(sourceScope)parts.push('<p>'+escapeHtml(sourceScope)+'</p>');
     if (meta.notes) parts.push(`<div style="font-size:11px;color:var(--fg-mute);margin-top:2px;">${escapeHtml(meta.notes)}</div>`);
@@ -3051,7 +2989,7 @@ function computeDataQualityScoreP2() {
       schema: schemaScore + '/25',
       n: n,
       cvAvg: cvAvg.toFixed(2),
-      schemaSource: meta ? meta.source : 'no schema header',
+      schemaSource: meta?.source || 'no schema header',
       validationErrors: vc.bad,
       validationWarnings: vc.warn
     }
@@ -5598,13 +5536,11 @@ async function buildReviewedBoundaryMasterFile(opts){
         ...elements.map(id=>row.grades[id]?.mean??'')];
       out.push(values.map(csvSafeCell).join(','));
     }
-    const crs=window.OrebitHandoff.domain()?.crs;
-    const frameLine=crs?.kind==='epsg'&&Number.isInteger(Number(crs.epsg))?`# crs=EPSG:${Number(crs.epsg)}`:'';
     const metadata=[`# orebit-schema=v1 source=assay-reviewed-boundary composite=${preparation.compositeSpec.length}m`,
       `# source_revision=${preparation.sourceRevision} membership_revision=${preparation.membershipRevision}`,
       '# hard-boundary support is measured membership overlap; parent grades reused over split support remain correlated representativity assumptions',
       '# coordinates are interpolated only within measured assay coordinate stations; blank XYZ has explicit coordinate_status',
-      frameLine,_treatmentCsvHeader().trim(),_gradeUnitsCsvHeader(elements)].filter(Boolean).join('\n');
+      _crsCsvLine(),_treatmentCsvHeader().trim(),_gradeUnitsCsvHeader(elements)].filter(Boolean).join('\n');
     const filename=`reviewed-boundary-master-${preparation.compositeSpec.length}m.csv`;
     const current=()=>DATA===dataset&&OrebitHandoff.domain()===geology&&_assayHandoffSourceKey()===key&&JSON.stringify(OrebitAssayWorkflow.serialise().estimationSpec)===reviewKey;
     if(!current())throw Error('HANDOFF_SOURCE_CHANGED');
@@ -5621,18 +5557,39 @@ async function exportReviewedBoundaryComposites(opts){
     return file.result;
   }catch(error){const message=t('asy.prep.boundaryBlocked').replace('{reason}',error.code||error.message||'EXPORT_FAILED');if(mount){mount.textContent=message;mount.dataset.status='blocked';}toast(message,'warn');return false;}
 }
+// Measured spans of the approved Core solid for each DATA row, or null when there is nothing to carry.
+// Editing the data in Assay (top-cut, accepted labels) ends the match: the data goes on as it is, with a warning.
+async function approvedDomainSpans(domain){
+  if(domain?.handoff?.readiness!=='validated')return null;
+  const context=await window.OrebitAssayWorkflow?.estimationContext();
+  if(context?.membershipRevision)return Object.assign(context.parentObservationIds.map(id=>context.membershipByParent[id].spans),{revision:context.membershipRevision});
+  toast(t('asy.handoff.domainNotCarried'),'warn');
+  return null;
+}
 async function sendResourceHandoff(quiet,sameWindow,panel){
   if(!DATA?.rows?.length)return false;
   if (quiet !== true && typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return false;
   if(typeof OrebitRevision!=='undefined')OrebitRevision.register('Resource',()=>sendResourceHandoff(true));
+  await OrebitHandoff.domainReady();
   const dataset=DATA,geology=OrebitHandoff.domain(),key=_assayHandoffSourceKey(),reviewKey=JSON.stringify(window.OrebitAssayWorkflow?.serialise().estimationSpec);
   let pendingWindow;
   if(!window.__OREBIT_RT__&&quiet!==true&&sameWindow!==true){try{pendingWindow=window.open('','_blank');}catch(error){pendingWindow=null;}}
   try{
     const spec=window.OrebitAssayWorkflow?.serialise().estimationSpec;
     // A stale/invalid approved review must block, never silently fall back to
-    // the wider legacy population. No review retains the screening export.
-    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(()=>exportMasterForEstimation({_allowStale:true}));
+    // the wider legacy population. No review retains the screening export,
+    // cut and labelled at the solid the geologist approved in Core.
+    const domainSpans=spec?null:await approvedDomainSpans(geology);
+    if(!spec&&!domainSpans&&(geology?.handoff?.readiness==='validated'||geology?.domains?.some(d=>d.build?.review))){
+      if(quiet===true||!await orebitConfirm(t('asy.handoff.confirmDomainLoss'),{initialFocus:'cancel'})){
+        pendingWindow?.close();
+        return false;
+      }
+    }
+    // Support exactly on the solid face is never assigned, so perimeter holes can drop out. Say how much.
+    const metres=domainSpans?approvedDomainMetres(domainSpans):null,unassigned=metres?(metres.states.boundary||0)+(metres.states.ambiguous||0):0;
+    if(unassigned>0&&!quiet)toast(t('asy.handoff.domainBoundary').replace('{m}',unassigned.toFixed(1)).replace('{h}',boundaryOnlyHoles(domainSpans).length),'warn');
+    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(()=>exportMasterForEstimation({_allowStale:true,domainSpans}));
     if(!file)throw Error('HANDOFF_EXPORT_UNAVAILABLE');
     const current=()=>DATA===dataset&&OrebitHandoff.domain()===geology&&_assayHandoffSourceKey()===key&&JSON.stringify(OrebitAssayWorkflow.serialise().estimationSpec)===reviewKey;
     if(!current())throw Error('HANDOFF_SOURCE_CHANGED');
@@ -6054,7 +6011,7 @@ function renderStats() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${escapeHtml(meta.label)} (${escapeHtml(meta.unit)}) — ${t('asy.st.detailStats')}</h3>
-        <select id="statsElementSelect" onchange="renderStats()" style="padding:4px 10px;font-size:13px;">
+        <select id="statsElementSelect" aria-label="${t('asy.element')}" onchange="renderStats()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -6666,7 +6623,7 @@ function renderTopCut() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.tc.detailTitle').replace('{e}', escapeHtml(meta.label)).replace('{u}', escapeHtml(meta.unit))}</h3>
-        <select id="tcElementSelect" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
+        <select id="tcElementSelect" aria-label="${t('asy.element')}" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -7235,6 +7192,11 @@ function dataTreatmentLog() {
 // actually go; without the record travelling too, the receiver sees capped grades
 // with nothing saying they were capped. Every export already writes '#' comment
 // headers, so the record goes there.
+function _crsCsvLine() {
+  const frame = window.OrebitHandoff?.domain?.()?.crs;
+  const crs = frame?.kind === 'epsg' && Number.isInteger(Number(frame.epsg)) ? 'EPSG:' + Number(frame.epsg) : String(DATA?.schemaMeta?.crs || '').replace(/\s+/g, ' ').trim();
+  return crs ? '# crs=' + crs : '';
+}
 function _treatmentCsvHeader() {
   let items = [];
   try { items = dataTreatmentLog(); } catch (e) { return ''; }
@@ -7718,7 +7680,7 @@ function renderLithoBoxplot() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.lm.perLithoTitle').replace('{e}', meta.label).replace('{u}', meta.unit)}</h3>
-        <select id="lithoElementSelect" onchange="renderLithoBoxplot()" style="padding:4px 10px;font-size:13px;">
+        <select id="lithoElementSelect" aria-label="${t('asy.element')}" onchange="renderLithoBoxplot()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -10319,6 +10281,38 @@ function exportMasterForEstimation(opts) {
   return _exportScreeningMasterForEstimation(opts);
 }
 
+// Metres of assayed interval per membership state: what the solid took and what it left.
+function approvedDomainMetres(spans) {
+  const inside = Object.create(null), states = Object.create(null);
+  spans.flat().forEach(s => {
+    const len = s.exitMD - s.entryMD;
+    if (s.state === 'inside' && s.geologicalDomainId) inside[s.geologicalDomainId] = (inside[s.geologicalDomainId] || 0) + len;
+    else states[s.state] = (states[s.state] || 0) + len;
+  });
+  return { inside, states };
+}
+// Holes that touch the solid face but have no metre inside it: the domain loses them completely.
+function boundaryOnlyHoles(spans) {
+  const touch = new Set(), inside = new Set(), hi = colIdx('hole_id');
+  spans.forEach((row, i) => row.forEach(s => {
+    if (s.state === 'inside') inside.add(String(DATA.rows[i][hi]));
+    else if (s.state !== 'outside') touch.add(String(DATA.rows[i][hi]));
+  }));
+  return [...touch].filter(h => !inside.has(h));
+}
+function _approvedDomainCsvLines(spans) {
+  const lost = boundaryOnlyHoles(spans);
+  const { inside, states } = approvedDomainMetres(spans);
+  const rev = String(spans.revision ?? '').replace(/[\r\n]/g, ' ');
+  const parts = [
+    ...Object.keys(inside).sort().map(k => `${String(k).replace(/[\r\n]/g, ' ')}=${inside[k].toFixed(2)}`),
+    ...Object.keys(states).sort().map(k => `${String(k).replace(/[\r\n]/g, ' ')}=${states[k].toFixed(2)}`)
+  ];
+  return [`# approved domain: composites cut at the measured solid boundary; membership_revision=${rev}`,
+    `# approved domain metres: ${parts.join('; ')}; only a domain code is labelled, the rest is Unassigned`,
+    ...(lost.length ? [`# approved domain: ${lost.length} hole(s) lie on the solid boundary with no metre inside, a geologist should check them: ${lost.join(', ').replace(/[\r\n]/g, ' ')}`] : [])];
+}
+
 // Synchronous screening serializer for an unreviewed population/protocol fixture.
 // Reviewed UI actions go through exportMasterForEstimation or sendResourceHandoff.
 function _exportScreeningMasterForEstimation(opts) {
@@ -10328,7 +10322,8 @@ function _exportScreeningMasterForEstimation(opts) {
 
   const compLengthEl = document.getElementById('compLength');
   const compositeLen = (opts && opts.length) || (compLengthEl && parseFloat(compLengthEl.value)) || 1.0;
-  const result = computeComposites(compositeLen, 0.5, _compBreakAtLitho());
+  const domainSpans = opts?.domainSpans || null;
+  const result = computeComposites(compositeLen, 0.5, _compBreakAtLitho(), !domainSpans, domainSpans);
   if (!result || !result.composites.length) { toast(t('asy.exportMasterForEstimation.compositeComputationFailed'), 'bad'); return; }
 
   // Build a depth → domain lookup per hole from ALL raw intervals (not just the
@@ -10474,8 +10469,10 @@ function _exportScreeningMasterForEstimation(opts) {
     `# Generated by Orebit GeoSuite ${window.OREBIT_VERSION} · ${new Date().toISOString().replace('T',' ').slice(0,19)} · orebit.id`,
     `# orebit-schema=v1 source=phase2-eda composite=${compositeLen}m`,
     unitsLine,
+    ...(_crsCsvLine() ? [_crsCsvLine()] : []),
     ...(sgIdx >= 0 ? ['# auxiliary units: specific_gravity=unitless (dimensionless; not bulk density)'] : []),
-    '# notes: composited length-weighted; domain inherited from raw interval at midpoint; midx/midy/midz interpolated along the hole at the composite mid-depth',
+    ...(domainSpans ? _approvedDomainCsvLines(domainSpans) : []),
+    `# notes: composited length-weighted; ${domainSpans ? 'domain measured inside the approved solid' : 'domain inherited from raw interval at midpoint'}; midx/midy/midz interpolated along the hole at the composite mid-depth`,
     ...OrebitScreeningReport.sourceScope(DATA?.schemaMeta).lines,
     ...coverageLines,
     ...(capLines.length ? capLines : ['# topcut: none active']),

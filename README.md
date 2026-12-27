@@ -7,7 +7,9 @@
 Drillhole data to a screening block model, in one browser window, on Windows or on macOS.
 Free and open source. No account, licence key or paid tier. English and Bahasa Indonesia.
 
-**v3.5.0** ships the Unified Workspace, **Quick Estimate**, **5-Layer 3D Studio**, practice datasets (epithermal gold, nickel laterite, alluvial tin in `kg/m³`), and local Desktop MCP (PNG charts & confirmed PDF export). Open **`GeoSuite.html`** and you get one window: a searchable project tree, a **Project Dashboard**, one-click **Quick Estimate**, and the **Unified 5-Layer 3D Studio**. Core, Assay and Resource still exist as standalone pages, but the unified shell is the main door.
+**v3.6.1** fixes density aliases, approved-domain selection in Quick Estimate and CRS export. Recheck earlier models if you relied on these fields. Compare the exported block densities, selected samples and coordinate system with the original observations before using the results.
+
+GeoSuite includes the Unified Workspace, **Quick Estimate**, **5-Layer 3D Studio**, practice datasets (epithermal gold, nickel laterite, alluvial tin in `kg/m³`), and local Desktop MCP (PNG charts & confirmed PDF export). Open **`GeoSuite.html`** and you get one window: a searchable project tree, a **Project Dashboard**, one-click **Quick Estimate**, and the **Unified 5-Layer 3D Studio**. Core, Assay and Resource still exist as standalone pages, but the unified shell is the main door.
 
 | Entry | What it does |
 | --- | --- |
@@ -18,7 +20,7 @@ Free and open source. No account, licence key or paid tier. English and Bahasa I
 
 **Bahasa Indonesia:** GeoSuite mengolah data bor sampai model blok screening:
 validasi dan desurvey (Core), solid domain geologi, statistik dan komposit (Assay),
-variogram dan estimasi (Resource). Di v3.5.0 semuanya terbuka dari satu jendela
+variogram dan estimasi (Resource). Di v3.6.1, periksa ulang hasil lama yang memakai alias densitas, domain yang disetujui atau CRS dari CSV. Semua modul terbuka dari satu jendela
 `GeoSuite.html`: Project Dashboard, pohon proyek yang bisa dicari, Quick Estimate
 satu klik, 3D Studio lima lapis, dataset latihan (emas, nikel, timah `kg/m³`),
 serta Desktop MCP lokal. Gratis, tanpa akun, bisa offline.

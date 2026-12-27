@@ -196,7 +196,7 @@ function computeAssayComposites(cfg) {
           if (overlap <= 0) continue;
           totalWeight += overlap;
           const sourceIndex = sourceIndexByRow.get(r);
-          const parentObservationId = `assay:${sourceIndex}:${r[hi]}:${f}:${t}`;
+          const parentObservationId = r.parentObservationId || `assay:${sourceIndex}:${r[hi]}:${f}:${t}`;
           let contribution;
           if (firstParent === null) {
             firstParent = { parentObservationId, supportLength: 0, elements: {} };
@@ -336,12 +336,25 @@ function computeAssayComposites(cfg) {
   };
 }
 
+// Cut each interval at the measured solid boundary. Every part keeps its parent assay's grade and ID.
+// Only support inside exactly one accepted solid gets a domain; the rest stays Unassigned, not waste.
+function splitRowsAtDomainBoundary(rows, spans, hi, fi, ti, di) {
+  return rows.flatMap((row, index) => spans[index].map(span => {
+    const part = row.slice();
+    part[fi] = span.entryMD; part[ti] = span.exitMD;
+    part[di] = span.state === 'inside' && span.geologicalDomainId ? span.geologicalDomainId : 'Unassigned';
+    part.parentObservationId = `assay:${index}:${String(row[hi] ?? '')}:${String(row[fi] ?? '')}:${String(row[ti] ?? '')}`;
+    return part;
+  }));
+}
+
 // Single shared computeComposites() owner for Core and Assay.
 // Accepts either an explicit config object ({ mode: 'core'|'assay', ... }) or
 // each phase's existing positional signature:
 //   Core:  computeComposites(compLen, selectedGradeCols)
 //   Assay: computeComposites(length = 1.0, minLength = 0.5, breakAtLitho = false, cacheResult = true)
-function computeComposites(lengthOrConfig, minLengthOrCols, breakAtLitho, cacheResult) {
+// domainSpans (Assay only): measured solid membership per DATA row. It replaces the domain column.
+function computeComposites(lengthOrConfig, minLengthOrCols, breakAtLitho, cacheResult, domainSpans) {
   if (lengthOrConfig && typeof lengthOrConfig === 'object') {
     if (lengthOrConfig.mode === 'core') {
       return computeCoreComposites(lengthOrConfig.rows, lengthOrConfig.length, lengthOrConfig.gradeCols);
@@ -367,12 +380,12 @@ function computeComposites(lengthOrConfig, minLengthOrCols, breakAtLitho, cacheR
   const doCache = cacheResult === undefined ? true : cacheResult;
   const elemCols = availableElements();
   const result = computeAssayComposites({
-    rows: DATA.rows,
+    rows: domainSpans ? splitRowsAtDomainBoundary(DATA.rows, domainSpans, colIdx('hole_id'), colIdx('from_m'), colIdx('to_m'), (DATA.cols || DATA.columns).length) : DATA.rows,
     holeIdx: colIdx('hole_id'),
     fromIdx: colIdx('from_m'),
     toIdx: colIdx('to_m'),
     lithoIdx: colIdx('lithology'),
-    domainIdx: colIdx('domain'),
+    domainIdx: domainSpans ? (DATA.cols || DATA.columns).length : colIdx('domain'),
     densityIdx: colIdx('density'),
     sgIdx: colIdx('specific_gravity'),
     elemCols,

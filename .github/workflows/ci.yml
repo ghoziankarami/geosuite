@@ -63,6 +63,8 @@ jobs:
           python tests/test_module_handoff.py
           python tests/test_resource_compatibility.py
           python tests/test_project_capsule.py
+          python tests/test_resource_export_density.py
+          python tests/test_approved_domain_handoff.py
           OREBIT_CORPUS_DATASETS=01-emas-epitermal,02-nikel-laterit,03-timah-placer python tests/test_corpus_integrity.py
           python tests/test_screening_reports.py
           python tests/test_native_png_export.py

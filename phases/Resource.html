@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Resource — GeoSuite v3.5.0
+Orebit Resource — GeoSuite v3.6.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
-Build: resource-v3.5.0-source
+Build: resource-v3.6.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="resource-v3.5.0-source";</script>
+<script>window.OREBIT_BUILD_ID="resource-v3.6.1-source";</script>
 
 
 
@@ -32,7 +32,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.5.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.6.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Resource">
 <meta name="product-stage" content="Resource">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -666,8 +666,19 @@ const EMBEDDED_DATA = /* @orebit-inline: assets/sample/resource.json */;
 /* @orebit-inline: shared/ui/chat-panel.js */
 // Quick run arrival: expose the received Resource inputs for review. The
 // summary's explicit Estimate action starts the existing calculation owner.
-OrebitQuickRun.on('Resource', function () {
+OrebitQuickRun.on('Resource', async function () {
   resourceQuickElementConfirmation=null;
+  // One approved domain in the data is the scope the geologist chose. With several, the user picks.
+  const ds=DATA;
+  await OrebitHandoff.domainReady();
+  if(DATA!==ds)return;
+  const a=OrebitHandoff.domain(),c=a?.domains?.length===1?a.domains[0].code:null;
+  const carried=(_lastRawComments||[]).some(l=>/^approved domain:.*membership_revision=\S+/.test(l));
+  if(carried&&a?.handoff?.readiness==='validated'&&setupState.domain==='all'&&uniqueDomains().includes(c)){
+    renderSetupTab();
+    const s=_g('setupDomain');
+    if(s){s.value=c;s.dispatchEvent(new Event('change',{bubbles:true}));}
+  }
   showTab(1);
   // The handoff only prepares the Resource input. Let the user inspect the
   // actual element, units, support, grid and search values on the dashboard;
@@ -882,70 +893,6 @@ function orebitConfirm(message, opts) {
 // Version banner functions removed 2026-09-06 along with the banner markup —
 // see the comment where the element used to live. The profile menu carries the
 // version and a working updates link, so nothing here had a second job.
-
-// ============= IndexedDB HELPERS =============
-// Shared by all 3 phases — orebit-project-store v1.0
-
-
-
-async function dbPut(record, opts) {
-  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    // Keep last 3 versions for undo/history
-    const getReq = store.get(record.name);
-    getReq.onsuccess = () => {
-      const existing = getReq.result;
-      const existingVersions = (existing && existing.versions) || [];
-      const latestN = (existing && existing.latest) || 0;
-      const newVersion = {
-        version: latestN + 1,
-        timestamp: new Date().toISOString(),
-        data: record,
-      };
-      const versions = [...existingVersions, newVersion].slice(-3); // keep last 3
-      const versionedRecord = Object.assign({}, record, {
-        versions,
-        latest: newVersion.version,
-      });
-      store.put(versionedRecord);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function dbGet(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(name);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbGetAll() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbDelete(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(name);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
 
 // Global error handler — catches unhandled errors in pywebview
 window.onerror = function(msg, url, line, col, error) {
@@ -1246,7 +1193,8 @@ document.addEventListener('DOMContentLoaded', function() {
   // restoreResourceSession() refuses to reuse a fit from a different element.
   setTimeout(function() {
     try {
-      if (typeof restoreResourceSession !== 'function') return;
+      // A fast upload already restored its own session. Never replay it over newer user input.
+      if (!resourceSessionResumePending || typeof restoreResourceSession !== 'function') return;
       const p = restoreResourceSession();
       if (p) {
         resourceSessionResumePending = false;
@@ -1377,7 +1325,7 @@ async function loadBundle(bundle, options = {}) {
       rows: bundle.data.rows.map(r => Array.isArray(r) ? r.slice() : r),
       projectContexts: bundle.sourcePhase === 'Resource' ? bundle.parentContexts : [],
       projectDomain: bundle.sourcePhase === 'Resource' ? bundle.geologicalDomain : null,
-      declaredCrs: bundle.declaredCrs,
+      declaredCrs: bundle.declaredCrs ?? bundle.metadata?.crs,
       projectSettings: pendingSettings,
       upstreamTopcutLines: Array.isArray(bundle.upstreamTopcutLines) ? bundle.upstreamTopcutLines.slice() : undefined
     };
@@ -2644,6 +2592,13 @@ function ingestDataset(parsed, sourceName, rejected, manualUnit=null, seq=_inges
  // element and unit are read from the canonical name everywhere downstream.
  const gradeRenames = planGradeRenames(parsed.cols);
  if (Object.keys(gradeRenames).length) parsed.cols = parsed.cols.map(c => gradeRenames[c] || c);
+ // BD_TM3, bulk_density, "Density", density_comp... -> density, from the shared alias
+ // list. Tonnage reads only the canonical name; an unmapped header silently left the
+ // assumed default in force. SG is not in that list: it is not a dry bulk density.
+ if (!parsed.cols.includes('density')) {
+   const di = parsed.cols.findIndex(c => ALIAS_INDEX[_norm(c).replace(/_comp$/, '')] === 'density');
+   if (di >= 0) parsed.cols[di] = 'density';
+ }
 
  // Required columns check (post-aliasing).
  // midx/midy/midz are HARD required (needed for 3D block model).
@@ -2714,9 +2669,7 @@ function finalizeUploadLoad(parsed, fileName, elFound, report, manualUnit=null) 
  // setActiveDataset() clears _lastImportReport; the report of this upload belongs to the dataset just activated.
  if (report) window._lastImportReport = report;
  // A new source inherits only its own declared frame, never the previous sample's.
- const crsLine = meta?.raw?.find(line => /^crs=EPSG:\d+$/i.test(line));
- const declaredCrs = typeof parsed.declaredCrs === 'string' ? parsed.declaredCrs : crsLine?.slice(4) || '';
- setGeoCRS(declaredCrs);
+ setGeoCRS(typeof parsed.declaredCrs === 'string' ? parsed.declaredCrs : meta?.crs);
  _importedTopcutLines = Array.isArray(parsed.upstreamTopcutLines)
    ? parsed.upstreamTopcutLines.slice() : _extractTopcutLines(meta);
  // Apply DECLARED unit from CSV header (# units: <col>=<unit>) for the active element.
@@ -3006,6 +2959,7 @@ function applyColumnMapping() {
  const mappedReport = _resBuildImportReport(parsed, _pendingUpload.rejected);
  window._lastImportReport = mappedReport;
  OrebitHandoff.inheritImport(_pendingUpload, parsed);
+ parsed.declaredCrs ??= _pendingUpload.declaredCrs;
  _pendingUpload = null;
  const elFound = [gradeKey];
  if (hasPendingSchemaMeta) window._lastSchemaMeta = _lastSchemaMeta = pendingSchemaMeta;
@@ -3993,12 +3947,13 @@ async function computeVariogram() {
  const rows = rowsFiltered();
  const eli = colIdx(setupState.element);
  const xi = colIdx('midx'), yi = colIdx('midy'), zi = colIdx('midz');
- const dir = document.getElementById('varDir').value;
- const lag = +document.getElementById('varLag').value;
- const nLag = +document.getElementById('varN').value;
- const tol = +document.getElementById('varTol').value;
+ const g = id => document.getElementById(id);
+ const dir = g('varDir').value;
+ const lag = +g('varLag').value;
+ const nLag = +g('varN').value;
+ const tol = +g('varTol').value;
  clearVariogramSamplingIssue();
- const azInput=document.getElementById('varAzimuth'),dipInput=document.getElementById('varDip');
+ const azInput=g('varAzimuth'),dipInput=g('varDip');
  const customAz=dir==='custom'?Number(azInput?.value):0,customDip=dir==='custom'?Number(dipInput?.value):0;
  if(dir==='custom'&&(!Number.isFinite(customAz)||customAz<0||customAz>=360)){
   setVariogramSamplingIssue('res.variogram.status.invalidCustomAzimuth',{},'varAzimuth');return;
@@ -4013,7 +3968,7 @@ async function computeVariogram() {
  setVariogramSamplingIssue('res.variogram.status.invalidBins', {}, 'varN');
  return;
  }
- const maxHInput = document.getElementById('varMaxH');
+ const maxHInput = g('varMaxH');
  const maxHDraft = maxHInput.value.trim();
  let maxH = maxHDraft === '' ? null : Number(maxHDraft);
  if (maxHDraft !== '' && (!Number.isFinite(maxH) || maxH <= 0)) {
@@ -4044,8 +3999,8 @@ async function computeVariogram() {
  maxH = Math.max(lag * nLag, Math.min(fromBH, extentXY * 0.4, lag * 80));
  // Safety floor: never allow maxH below 1/3 of max extent or 3× lag×nLag
  maxH = Math.max(maxH, lag * nLag * 3, extentXY * 0.1 || 100);
- document.getElementById('varMaxH').value = maxH;
- document.getElementById('varMaxH').title = t('res.variogram.autoDistance').replace('{p90}', bh.p90NN.toFixed(0)).replace('{extent}', extentXY.toFixed(0));
+ maxHInput.value = maxH;
+ maxHInput.title = t('res.variogram.autoDistance').replace('{p90}', bh.p90NN.toFixed(0)).replace('{extent}', extentXY.toFixed(0));
  }
  const n = samples.length;
  if (n < 30) {
@@ -4144,8 +4099,8 @@ async function computeVariogram() {
  .replace('{bins}', `<strong>${lags.length}</strong>`)
  .replace('{pairs}', `<strong>${pairsTotal.toLocaleString('en-US')}</strong>`)
  .replace('{samples}', m.toLocaleString('en-US'));
- document.getElementById('varStatus').innerHTML = `${computedMsg}${m < n? t('res.variogram.status.subsampled').replace('{n}', n.toLocaleString('en-US')) : ''}. ${dir==='custom'?escapeHtml(formatVariogramDirection(descriptor)):''}`;
- const applyDirection=document.getElementById('varApplyOrientation');
+ g('varStatus').innerHTML = `${computedMsg}${m < n? t('res.variogram.status.subsampled').replace('{n}', n.toLocaleString('en-US')) : ''}. ${dir==='custom'?escapeHtml(formatVariogramDirection(descriptor)):''}`;
+ const applyDirection=g('varApplyOrientation');
  if(applyDirection)applyDirection.style.display=variogramDirectionNeedsApply()?'inline-block':'none';
 
  // Auto-suggest model (always render plot + persist session after auto-fit too)
@@ -4684,23 +4639,24 @@ async function computeDirectionalScan() {
  const samples = getSamples();
  const scanDataset = DATA, scanOwner = variogramState, scanSequence = ++_directionalScanSequence;
  const scanElement = setupState.element, scanDomain = setupState.domain, scanUnit = gradeUnitFor(scanElement);
- const statusNode = document.getElementById('dsStatus');
- const controls = ['dsStep','dsTol','dsLag','dsMaxH'].map(id=>document.getElementById(id));
+ const g = id => document.getElementById(id);
+ const statusNode = g('dsStatus');
+ const controls = ['dsStep','dsTol','dsLag','dsMaxH'].map(g);
  const controlValues = controls.map(node=>node.value);
  const current = () => scanSequence === _directionalScanSequence && DATA === scanDataset && variogramState === scanOwner
    && setupState.element === scanElement && setupState.domain === scanDomain && gradeUnitFor(scanElement) === scanUnit
-   && currentTab === 4 && document.getElementById('dsStatus') === statusNode
+   && currentTab === 4 && g('dsStatus') === statusNode
    && controls.every((node,i)=>node.value === controlValues[i]);
  const n = samples.length;
  if (n < 30) {
- document.getElementById('dsStatus').innerHTML =
- `<span style="color:var(--bad-ink);">Insufficient data (${n} samples). Need ≥ 30.</span>`;
+ statusNode.innerHTML =
+ `<span style="color:var(--bad-ink);">${t('res.variogram.status.insufficient').replace('{n}', n)}</span>`;
  return;
  }
  const step = controls[0].value.trim() ? Number(controls[0].value) : 22.5;
  const tolHor = controls[1].value.trim() ? Number(controls[1].value) : 22.5;
  const lag = controls[2].value.trim() ? Number(controls[2].value) : 50;
- let maxH = +document.getElementById('dsMaxH').value;
+ let maxH = +controls[3].value;
  if (!Number.isFinite(step) || step < 10 || step > 45 || !Number.isFinite(tolHor) || tolHor < 5 || tolHor > 45
    || !Number.isFinite(lag) || lag < 2 || (controls[3].value.trim() && (!Number.isFinite(maxH) || maxH <= 0))) {
    statusNode.textContent = t('res.vg.scanInvalid');
@@ -4753,7 +4709,7 @@ async function computeDirectionalScan() {
  if (performance.now() - sliceStart >= 12) {
    await new Promise(resolve=>setTimeout(resolve,0));
    if (!current()) {
-     if (document.getElementById('dsStatus') === statusNode && scanSequence === _directionalScanSequence)
+     if (g('dsStatus') === statusNode && scanSequence === _directionalScanSequence)
        statusNode.textContent = t('res.vg.scanChanged');
      return;
    }
@@ -4796,9 +4752,10 @@ async function computeDirectionalScan() {
  }
  variogramState.directionalScan.bestAzimuth = bestAz;
 
- document.getElementById('dsStatus').innerHTML =
- `Scan complete: <strong>${results.length}</strong> azimuth × ${nLag} lag bins · ${totalPairs.toLocaleString('en-US')} total pairs from ${m.toLocaleString('en-US')} samples${m < n? ` (subsampled from ${n.toLocaleString('en-US')})` : ''}.`;
- document.getElementById('dsAdoptBtn').disabled = bestAz === null;
+ g('dsStatus').innerHTML =
+ t('res.dirScan.complete').replace('{azimuths}', `<strong>${results.length}</strong>`).replace('{lags}', nLag).replace('{pairs}', totalPairs.toLocaleString('en-US'))
+   .replace('{used}', m.toLocaleString('en-US')).replace('{all}', n.toLocaleString('en-US'));
+ g('dsAdoptBtn').disabled = bestAz === null;
  await plotDirectionalScan();
 }
 
@@ -5106,7 +5063,7 @@ async function computeDownholeVariogram() {
  const n = samples.length;
  if (n < 20) {
  (_g('dhStatus') || {}).innerHTML =
- `<span style="color:var(--bad-ink);">Insufficient data (${n} samples).</span>`;
+ `<span style="color:var(--bad-ink);">${t('res.downhole.insufficient').replace('{n}', n)}</span>`;
  return;
  }
  const lag = +((_g('dhLag') || {}).value) || variogramState.downhole.lagSize || 2;
@@ -6523,25 +6480,21 @@ function resetDensityTable() {
 // reports can name the real source instead of just "variable".
 // Uses a spatial index on composites to find the nearest sample to each block center.
 function assignBlockDensities() {
-  blockState.densityAssigned = null;
-  if (!blockState.blocks) { blockState.blockDensities = null; blockState.densityAssigned = null; blockState.densitySource = null; return; }
+  // Every early return below leaves the uniform density in force.
+  blockState.blockDensities = blockState.densityAssigned = blockState.densitySource = null;
+  if (!blockState.blocks) return;
   // Volumetric (kg/m³) grade: density is forced to 1 and per-domain/per-sample
   // density is deliberately not applied (see generateBlocks() and _isVolGrade
   // above) -- contained metal is volume-based, not density-based, for this
   // commodity. Do not let tier 1 silently reintroduce a density source here.
-  const _volGrade = (typeof isVolumetricGrade === 'function') && isVolumetricGrade(setupState.element);
-  if (_volGrade) { blockState.blockDensities = null; blockState.densityAssigned = null; blockState.densitySource = null; return; }
+  if (isVolumetricGrade(setupState.element)) return;
 
   const densIdx = colIdx('density');
   const useSampleDensity = !blockState.densityTableActive && densIdx >= 0;
   const useLithoTable = blockState.densityTableActive && !!blockState.densityTable;
-  if (!useSampleDensity && !useLithoTable) {
-    blockState.blockDensities = null; blockState.densityAssigned = null;
-    blockState.densitySource = null;
-    return;
-  }
+  if (!useSampleDensity && !useLithoTable) return;
   const lithoIdx = useLithoTable ? colIdx('lithology') : -1;
-  if (useLithoTable && lithoIdx < 0) { blockState.blockDensities = null; blockState.densityAssigned = null; blockState.densitySource = null; return; }
+  if (useLithoTable && lithoIdx < 0) return;
 
   // Build sample list: a real measured density value per composite (tier 1),
   // or its lithology for the per-domain table lookup (tier 2) -- same
@@ -6560,7 +6513,7 @@ function assignBlockDensities() {
       if (litho) samples.push({ x, y, z, litho });
     }
   }
-  if (samples.length === 0) { blockState.blockDensities = null; blockState.densityAssigned = null; blockState.densitySource = null; return; }
+  if (samples.length === 0) return;
 
   // Build spatial index for nearest-sample lookup
   const cellSize = Math.max(...blockState.size) * 2;
@@ -6793,6 +6746,13 @@ function renderEstimation() {
 async function confirmEstimationCost() {
  const ID = document.documentElement.lang === 'id';
  const n = blockState.blocks ? blockState.blocks.length : 0;
+ if (!blockState.densityUserSet && !isVolumetricGrade(setupState.element)) {
+  const mask = blockState.densityAssigned;
+  const fallback = mask ? mask.reduce((total,v) => total + (v ? 0 : 1), 0) : colIdx('density') >= 0 ? n : 0;
+  if (fallback && !await orebitConfirm(t('res.confirmDensityFallback')
+    .replace('{count}', _us(fallback)).replace('{n}', _us(n)).replace('{density}', blockState.density),
+    {initialFocus:'cancel'})) return false;
+ }
  if (n <= ESTIMATE_CONFIRM_BLOCKS) return true;
  const secs = n / ESTIMATE_BLOCKS_PER_SEC;
  const pretty = _fmtEstDuration(secs, ID);
@@ -11482,6 +11442,7 @@ function _estimationParamsNote() {
     lines.push('# Covariance: ' + (m && m.struct1 ? 'explicit nested structure ranges' : m && m.covarianceMode === 'model-range' ? 'scalar isotropic fitted/model range; independent of search' : 'legacy search-coupled; refit to use physical model range'));
     lines.push(`# Search policy: maxPerHole=${searchState.maxPerHole||0} fallback=${!!searchState.secondPass} factor=${searchState.secondPassFactor||2} minN2=${searchState.secondPassMin||4}`);
   }
+  if (setupState.domain !== 'all') lines.push(`# Estimation domain: ${String(setupState.domain).replace(/[\r\n]/g, ' ')} (${rowsFiltered().length} of ${DATA.rows.length} composites)`);
   if (blockState) {
     // D11: name the real source. blockDensities is the ground truth (it is what
     // getBlockDensity() actually reads); densitySource only disambiguates WHICH
@@ -11489,9 +11450,11 @@ function _estimationParamsNote() {
     // never mislabel a plain uniform export.
     const dSrc = (blockState.blockDensities && blockState.densitySource === 'sample') ? 'per-sample density (from composite CSV)'
       : (blockState.blockDensities && blockState.densitySource === 'domain') ? 'per-domain table'
-      : (typeof isVolumetricGrade === 'function' && isVolumetricGrade(setupState.element)) ? 'not applied (volumetric grade, '+gradeUnitFor(setupState.element)+' x volume)'
-      : `uniform ${blockState.density} t/m³`;
-    lines.push(`# Block size: ${(blockState.size || []).join('x')}m · density: ${dSrc}`);
+      : isVolumetricGrade(setupState.element) ? 'not applied (volumetric grade, '+gradeUnitFor(setupState.element)+' x volume)'
+      : `uniform ${blockState.density} t/m³` + (blockState.densityUserSet ? '' : ' (assumed default, not measured)');
+    // Blocks with no sample nearby carry the uniform value even when the source is per-sample.
+    const noSample = blockState.blockDensities && blockState.densityAssigned ? blockState.densityAssigned.filter(v => !v).length : 0;
+    lines.push(`# Block size: ${(blockState.size || []).join('x')}m · density: ${dSrc}` + (noSample ? `; ${noSample} blocks without a nearby value use ${blockState.density} t/m³${blockState.densityUserSet ? '' : ' (assumed default)'}` : ''));
     lines.push(`# Sample envelope: ${blockState.envelopeMode||'xy'} radius=${blockState.envelopeRadius||25}m origin=${(blockState.origin||[]).join(',')}`);
     if (m && m.struct1) lines.push('# Nested variogram: ' + JSON.stringify({nugget:m.nugget,azDeg:m.azDeg,dipDeg:m.dipDeg,rakeDeg:_nf(m.rakeDeg)?m.rakeDeg:0,struct1:m.struct1,struct2:m.struct2||null}));
   }

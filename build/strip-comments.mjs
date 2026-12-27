@@ -426,7 +426,7 @@ export function generatedRanges(html) {
   }
   return ranges;
 }
-const SCRIPT = /(<script\b([^>]*)>)([\s\S]*?)(<\/script>)/gi;
+const SCRIPT = /(<script\b([^>]*)>)([\s\S]*?)(<\/script[^>]*>)/gi;
 const isJs = (attrs) => !/\bsrc\s*=/i.test(attrs) && (!/\btype\s*=/i.test(attrs) || /\btype\s*=\s*["']?(text\/javascript|module|application\/javascript)\b/i.test(attrs));
 const compiles = (code) => { try { new vm.Script(code); return true; } catch { return false; } };
 

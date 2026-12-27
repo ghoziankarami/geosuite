@@ -1554,7 +1554,9 @@
     slider.addEventListener('input', () => { view.ve = Number(slider.value); view.veAuto = false; render(); });
     const auto = el('button', 'btn secondary', t('dom.veAuto')); Object.assign(auto, {type:'button', id:'domainViewerVEAuto'});
     auto.addEventListener('click', () => { view.veAuto = true; render(); });
-    const veField = field(t('dom.ve'), slider, numberInput('domainViewerVE', 've', 0.1, 0.5), auto); veField.id = 'domainViewerVEField';
+    // The label names only the slider, its first control.
+    const veNumber = numberInput('domainViewerVE', 've', 0.1, 0.5); veNumber.setAttribute('aria-label', t('dom.ve'));
+    const veField = field(t('dom.ve'), slider, veNumber, auto); veField.id = 'domainViewerVEField';
     const zoomControls=el('div','domain-viewer-field');zoomControls.id='domainSectionZoom';
     const zoomButtons=[];
     for(const [id,key,run] of [['domainSectionZoomOut','dom.zoom.out',()=>zoomSection(1/1.25)],['domainSectionZoomIn','dom.zoom.in',()=>zoomSection(1.25)],['domainSectionZoomFit','dom.zoom.fit',fitSection]]){

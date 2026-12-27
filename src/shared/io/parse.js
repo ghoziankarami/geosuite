@@ -76,9 +76,12 @@ function _parseSchemaComments(text) {
       });
     }
     if (/^notes:/i.test(line)) meta.notes = line.replace(/^notes:\s*/i, '');
+    // Core writes "crs: EPSG:32748", Assay and older files "crs=EPSG:32748".
+    const crs = line.match(/^crs\s*[:=]\s*(.+)$/i);
+    if (crs && !/^not (declared|recorded)$/i.test(crs[1])) meta.crs = crs[1].slice(0, 200);
     cursor++;
   }
-  const hasMeta = meta.schema || meta.source || Object.keys(meta.units).length || meta.notes;
+  const hasMeta = meta.schema || meta.source || Object.keys(meta.units).length || meta.notes || meta.crs;
   _lastRawComments = meta.raw;
   return { meta: hasMeta ? meta : null, rest: lines.slice(cursor).join('\n') };
 }

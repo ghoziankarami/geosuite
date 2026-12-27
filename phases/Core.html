@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Core — GeoSuite v3.5.0
+Orebit Core — GeoSuite v3.6.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
-Build: core-v3.5.0-source
+Build: core-v3.6.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="core-v3.5.0-source";</script>
+<script>window.OREBIT_BUILD_ID="core-v3.6.1-source";</script>
 
 
 
@@ -32,7 +32,7 @@ Terms: https://geosuite.orebit.id/terms
 
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.5.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.6.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Core">
 <meta name="product-stage" content="Core">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -700,70 +700,6 @@ function orebitConfirm(message, opts) {
     overlay.appendChild(box);
     document.body.appendChild(overlay);
     openModalDialog(box, {overlay, label:message, close:()=>done(false), initialFocus:(opts.destructive || opts.initialFocus === 'cancel') ? cancel : ok});
-  });
-}
-
-// ============= IndexedDB HELPERS =============
-// Shared by all 3 phases — orebit-project-store v1.0
-
-
-
-async function dbPut(record, opts) {
-  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    // Keep last 3 versions for undo/history
-    const getReq = store.get(record.name);
-    getReq.onsuccess = () => {
-      const existing = getReq.result;
-      const existingVersions = (existing && existing.versions) || [];
-      const latestN = (existing && existing.latest) || 0;
-      const newVersion = {
-        version: latestN + 1,
-        timestamp: new Date().toISOString(),
-        data: record,
-      };
-      const versions = [...existingVersions, newVersion].slice(-3); // keep last 3
-      const versionedRecord = Object.assign({}, record, {
-        versions,
-        latest: newVersion.version,
-      });
-      store.put(versionedRecord);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function dbGet(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(name);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbGetAll() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbDelete(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(name);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -4292,7 +4228,7 @@ function renderUnitColumnPanel() {
       <td>${s ? s.mean.toFixed(s.mean < 1 ? 4 : 2) : '—'}</td>
       <td>${s ? s.max.toFixed(s.max < 1 ? 4 : 2) : '—'}</td>
       <td><span class="badge ${conflict ? 'warn' : 'good'}">${escapeHtml(detected)}</span></td>
-      <td><select data-unit-col="${escapeHtml(c)}" onchange="setUnit(this.getAttribute('data-unit-col'), this.value)" style="padding:3px 6px;font-size:12px;">${opts}</select></td>
+      <td><select aria-label="${escapeHtml(c)}" data-unit-col="${escapeHtml(c)}" onchange="setUnit(this.getAttribute('data-unit-col'), this.value)" style="padding:3px 6px;font-size:12px;">${opts}</select></td>
     </tr>`;
   }).join('');
 

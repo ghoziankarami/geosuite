@@ -589,7 +589,9 @@
       handleUpload({target:{files,value:''}});
       await _wIR(()=>W._lastImportReport!==null||W._pendingImport!==null||!!D.querySelector('#uploadStatus .hint.bad'));
       if(!io?.fromDisk)W.__orebitChatFiles=[];
-      const rep=W._lastImportReport,pend=W._pendingImport,sum=_aPS(false);
+      const rep=W._lastImportReport,pend=W._pendingImport,target=pend?pend.merged:rep&&DATA;
+      if(crs&&target)target.schemaMeta={...target.schemaMeta,crs};
+      const sum=_aPS(false);
       const ambiguous=pend?[{file:names.join(', '),missingRoles:_arr(rep?.missingRequired)?rep.missingRequired.slice():[],columnOptions:_arr(pend.merged?.columns)?pend.merged.columns.slice():[]}]:[];
       return ok({module:'Assay',imported:names,counts:sum.counts,crs:DATA?.schemaMeta?.crs||crs||null,columnGuesses:_mC(rep?.columnMap?.columns),needsMapping:!!pend,ambiguous,summary:sum});
     }
@@ -598,7 +600,9 @@
       const st=_byId('uploadStatus');if(st)st.textContent='';
       handleUploadEvent({target:{files:[files[0]],value:''}});
       await _wIR(()=>W._lastImportReport!==null||(typeof _pendingUpload<'u'&&!!_pendingUpload)||!!D.querySelector('#uploadStatus .hint.bad'));
-      if(crs&&typeof setGeoCRS=='function')setGeoCRS(crs);
+      // While columns wait for mapping, DATA is still the previous dataset: keep the CRS with the new file.
+      if(crs&&typeof _pendingUpload<'u'&&_pendingUpload)_pendingUpload.declaredCrs=crs;
+      else if(crs&&W._lastImportReport&&typeof setGeoCRS=='function')setGeoCRS(crs);
       if(!io?.fromDisk)W.__orebitChatFiles=[];
       const rep=W._lastImportReport,pend=(typeof _pendingUpload<'u'&&_pendingUpload)?_pendingUpload:null,sum=_rPS(false);
       const ambiguous=pend?[{file:files[0].name,missingRoles:_arr(rep?.missingRequired)?rep.missingRequired.slice():(_arr(pend.missing)?pend.missing.slice():[]),columnOptions:_arr(pend.parsed?.cols)?pend.parsed.cols.slice():[]}]:[];

@@ -111,23 +111,22 @@ a.card span{color:#4b5b68;font-size:13px}
     )
 
 
+def _release_version() -> str:
+    changelog = ROOT / "ops/scripts/orebit/geosuite-changelog.json"
+    if changelog.is_file():
+        return json.loads(changelog.read_text(encoding="utf-8"))[
+            "current"
+        ].removeprefix("v")
+    return json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+
+
 def _stamp_macos_version(app: Path) -> None:
-    """PyInstaller writes 0.0.0; set the version the release actually is."""
+    """PyInstaller writes 0.0.0, so stamp the actual release."""
     import plistlib
 
-    version = "0.0.0"
-    for candidate in (
-        ROOT / "ops/scripts/orebit/geosuite-changelog.json",
-        ROOT / "package.json",
-    ):
-        if candidate.is_file():
-            data = json.loads(candidate.read_text())
-            raw = data.get("current") or data.get("version") or ""
-            if raw:
-                version = str(raw).lstrip("v")
-                break
+    version = _release_version()
     info = app / "Contents" / "Info.plist"
-    if not info.is_file() or version == "0.0.0":
+    if not info.is_file():
         return
     with info.open("rb") as f:
         meta = plistlib.load(f)
@@ -163,10 +162,7 @@ def build_single() -> Path:
     bridge. `index.html` is the Core page; the module links navigate to the
     sibling pages served from the same directory.
     """
-    pages = [ROOT / "dist" / f"{m}.html" for m in MODULES]
-    shell_page = ROOT / "dist" / "GeoSuite.html"
-    if shell_page.is_file():
-        pages.append(shell_page)
+    pages = [ROOT / "dist" / f"{m}.html" for m in (*MODULES, "GeoSuite")]
     for page in pages:
         if not page.is_file():
             sys.exit(f"ERROR: {page} missing -- run node build/build.mjs first")
@@ -285,6 +281,14 @@ def main(argv: list[str]) -> int:
     run([sys.executable, "gen_version_info.py", "--out", str(WORK)])
     if "--skip-html" not in argv:
         run(["node", "build/build.mjs", *modules], cwd=ROOT)
+    version = _release_version()
+    for name in [*MODULES, "GeoSuite"] if "--single" in argv else modules:
+        page = ROOT / "dist" / f"{name}.html"
+        with page.open(encoding="utf-8") as stream:
+            if f'<meta name="product-version" content="v{version}">' not in stream.read(
+                2500
+            ):
+                sys.exit(f"ERROR: stale {page.name}, expected v{version}")
     if "--single" in argv:
         build_single()
         return 0

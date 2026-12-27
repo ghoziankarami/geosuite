@@ -206,6 +206,12 @@
   // that id rather than by loosely matching message types.
   var reqSeq = 0;
   var pendingReq = Object.create(null);
+  function settleRequest(type, payload) {
+    var settle = pendingReq[payload.requestId];
+    if (typeof settle !== "function") return false;
+    settle({ type: type, payload: payload });
+    return true;
+  }
   function request(engine, type, payload, timeoutMs) {
     return new Promise(function (resolve) {
       var requestId = type + "-" + (++reqSeq) + "-" + Date.now();
@@ -1117,18 +1123,12 @@
         emit("dirty", payload);
         break;
       case "engine:stepDone":
-        if (payload.requestId && pendingReq[payload.requestId]) {
-          pendingReq[payload.requestId]({ type: "done", payload: payload });
-          break;
-        }
+        if (settleRequest("done", payload)) break;
         if (payload.nodeId && NODES[payload.nodeId]) setStatus(payload.nodeId, "ok");
         emit("stepDone", payload);
         break;
       case "engine:stepBlocked":
-        if (payload.requestId && pendingReq[payload.requestId]) {
-          pendingReq[payload.requestId]({ type: "blocked", payload: payload });
-          break;
-        }
+        if (settleRequest("blocked", payload)) break;
         if (payload.nodeId && NODES[payload.nodeId] && payload.reason !== "export_failed") {
           setStatus(payload.nodeId, "needs_input");
         }

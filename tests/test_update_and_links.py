@@ -6,6 +6,7 @@ the shared contact action.
 """
 
 import http.server
+import json
 import socket
 import threading
 from pathlib import Path
@@ -19,6 +20,17 @@ DIST = ROOT / "dist"
 
 
 def main():
+    package = ROOT / "ops/opensource/public/package.json"
+    if not package.exists():
+        package = ROOT / "package.json"
+    version = "v" + json.loads(package.read_text(encoding="utf-8"))["version"]
+    for module in ("Core", "Assay", "Resource", "GeoSuite"):
+        head = (DIST / f"{module}.html").read_text(encoding="utf-8")[:2500]
+        assert f'<meta name="product-version" content="{version}">' in head, (
+            module,
+            version,
+        )
+
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -73,6 +85,7 @@ def main():
                 == "mailto:contact@orebit.id?subject=Orebit%20GeoSuite"
             )
             assert not help_menu.locator("[data-action^='report-']").count()
+            assert page.evaluate("window.OREBIT_VERSION") == version
             assert "-dirty" not in page.evaluate("window.OREBIT_BUILD_ID")
 
             # Failed / offline 03-latest.json check must not break boot or trigger a false update badge.

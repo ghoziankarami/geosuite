@@ -521,7 +521,7 @@ button:focus-visible, input:focus-visible {
   border: 1px solid transparent;
 }
 .pill-ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
-.pill-warn, .pill-needs_input { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+.pill-warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
 .pill-stale { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
 .pill-running { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); animation: pulse 1s infinite; }
 .pill-unrun, .pill-optional { background: transparent; color: var(--fg-mute); border-color: var(--border); font-weight: 500; }

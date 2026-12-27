@@ -194,7 +194,10 @@ report as an estimate without that review.
 A domain solid is an interpretation: check it against logs and sections. Density in the
 sample is an assumption. Quick Estimate uses fixed defaults and is meant for a first look,
 not for a Resource statement. Optional Google Drive, basemaps and update checks contact
-external services; see the [privacy policy](https://geosuite.orebit.id/privacy/).
+external services. Optional AI chat can send prompts, history, module summaries,
+CSV names, row counts, column names, selected images and tool results to your
+chosen endpoint. Desktop MCP listens on loopback. Authorized clients can forward
+results to an external provider. See the [privacy policy](https://geosuite.orebit.id/privacy/).
 
 ## Licence and attribution
 

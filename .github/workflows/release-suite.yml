@@ -84,6 +84,16 @@ jobs:
             python -m pip install -r desktop/requirements.txt
           fi
           python -m pip check
+          python -VV > PYTHON-DEPENDENCIES.txt
+          python -m pip list --format=freeze >> PYTHON-DEPENDENCIES.txt
+
+      - name: Record desktop build environment
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-dependencies-${{ runner.os }}-${{ github.sha }}
+          path: PYTHON-DEPENDENCIES.txt
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Set up Developer ID signing and notarization
         if: runner.os == 'macOS'

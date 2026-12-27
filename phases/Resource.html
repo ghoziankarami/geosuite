@@ -5971,7 +5971,7 @@ function renderBlockModel() {
   if(blockState.density!==1)blockState.massDensityBeforeVolumetric=blockState.density;
   blockState.density=1;
  }
- const [xExt, yExt, zExt] = _resourceExtents(samples);
+ const [xExt, yExt, zExt] = _blockGridExtents(samples);
  const sug = _suggestBlockSize(samples, zExt);
  if (!blockState.size) blockState.size = sug.size.slice();
  if(!blockState.blocks&&!blockState.envelopeRadiusUserSet&&blockState.envelopeMode==='xyz')blockState.envelopeRadius=Math.max(25,Math.ceil(Math.hypot(...blockState.size)/2));
@@ -5992,17 +5992,32 @@ function renderBlockModel() {
 
 // --- Block-count preview + auto-suggest (memory safety) ---
 // Compute grid dims & total for a given block size against current sample extent.
+function _blockGridExtents(samples, zSamples) {
+ const [xE, yE, zE] = _resourceExtents(samples);
+ // XYZ clips to drilled intervals even when the horizontal extent is buffered.
+ if (blockState.envelopeMode === 'xyz') {
+  let zbMin = Infinity, ztMax = -Infinity;
+  for (const s of zSamples || _samplesWithZBounds(samples)) {
+   const zb = _nf(s.zBot) ? s.zBot : s.z, zt = _nf(s.zTop) ? s.zTop : s.z;
+   if (zb < zbMin) zbMin = zb;
+   if (zt > ztMax) ztMax = zt;
+  }
+  if (_nf(zbMin) && _nf(ztMax)) return [xE, yE, [zbMin, ztMax]];
+ }
+ return [xE, yE, zE];
+}
 function _blockGridStats(bx, by, bz, preSamples, preExtents) {
  const samples = preSamples || (preExtents ? null : getSamples());
  const hasSamples = preExtents ? true : (samples && samples.length > 0);
  if (!hasSamples || bx <= 0 || by <= 0 || bz <= 0) return null;
- const [xE, yE, zE] = preExtents || _resourceExtents(samples);
+ const [xE, yE, zE] = preExtents || _blockGridExtents(samples);
  const x0 = xE[0], y0 = yE[0], z0 = zE[0];
  const x1 = xE[1], y1 = yE[1], z1 = zE[1];
  const nx = Math.ceil((x1 - x0) / bx) + 1;
  const ny = Math.ceil((y1 - y0) / by) + 1;
- const nz = Math.ceil((z1 - z0) / bz) + 1;
- return { nx, ny, nz, total: nx * ny * nz, ext: [x1 - x0, y1 - y0, z1 - z0] };
+ const layers = Math.ceil((z1 - z0) / bz);
+ const nz = blockState.envelopeMode === 'xyz' ? Math.max(1, layers) : layers + 1;
+ return { nx, ny, nz, origin: [x0, y0, z0], total: nx * ny * nz, ext: [x1 - x0, y1 - y0, z1 - z0] };
 }
 
 // Soft/hard thresholds. Above SOFT we warn; above HARD we block generation.
@@ -6109,11 +6124,11 @@ function setResourceBlockSize(dx, dy, dz) {
 function autoSuggestBlockSize() {
  const samples = getSamples();
  if (!samples || !samples.length) { toast(t('res.autoSuggestBlockSize.noDataSizeAgainst'), 'warn'); return; }
- const [, , zExt] = _resourceExtents(samples);
+ const extents = _blockGridExtents(samples), zExt = extents[2];
  const sug = _suggestBlockSize(samples, zExt), target = ESTIMATE_CONFIRM_BLOCKS;
  let [bxy, , bz] = sug.size, raised = false;
  for (let i = 0; i < 30; i++) {
-  const s = _blockGridStats(bxy, bxy, bz, samples);
+  const s = _blockGridStats(bxy, bxy, bz, samples, extents);
   if (!s || s.total <= target) break;
   bxy += 5; raised = true;
   if (i >= 10) bz += 1;
@@ -6122,8 +6137,8 @@ function autoSuggestBlockSize() {
  _g('bmY').value = bxy;
  _g('bmZ').value = bz;
  window._resourceBlockSizeDraft = { data: DATA, vals: [String(bxy), String(bxy), String(bz)] };
- updateBlockPreview();
- const s = _blockGridStats(bxy, bxy, bz, samples);
+ updateBlockPreview(samples, extents);
+ const s = _blockGridStats(bxy, bxy, bz, samples, extents);
  const hint = _g('blockPreview');
  if (hint && raised) {
   hint.insertAdjacentHTML('beforeend', `<div class="hint" style="margin-top:6px;font-size:12px;">${t('res.autoSuggestBlockSize.sizeRaised')
@@ -6182,25 +6197,10 @@ async function generateBlocks() {
 
  const samples = getSamples();
  if (samples.length === 0) { toast(t('res.autoSuggestBlockSize.noData'), 'warn'); return; }
- const zSamples = _samplesWithZBounds(samples);
- const [xE, yE, zE] = _resourceExtents(samples);
- const x0 = xE[0], y0 = yE[0];
- const x1 = xE[1], y1 = yE[1];
  const sparse = blockState.envelopeMode === 'xyz';
- let z0 = zE[0], z1 = zE[1];
- if (sparse) {
-  let zbMin = Infinity, ztMax = -Infinity;
-  for (const s of zSamples) {
-   const zb = _nf(s.zBot) ? s.zBot : s.z, zt = _nf(s.zTop) ? s.zTop : s.z;
-   if (zb < zbMin) zbMin = zb;
-   if (zt > ztMax) ztMax = zt;
-  }
-  if (_nf(zbMin) && _nf(ztMax)) { z0 = zbMin; z1 = ztMax; }
- }
- const nx = Math.ceil((x1 - x0) / bx) + 1;
- const ny = Math.ceil((y1 - y0) / by) + 1;
- const nz = sparse ? Math.max(1, Math.ceil((z1 - z0) / bz)) : (Math.ceil((z1 - z0) / bz) + 1);
- const total = nx * ny * nz;
+ const zSamples = sparse ? _samplesWithZBounds(samples) : null;
+ const extents = _blockGridExtents(samples, zSamples);
+ const {nx, ny, nz, origin:[x0,y0,z0], total} = _blockGridStats(bx, by, bz, samples, extents);
  if (sparse && !(_nf(blockState.envelopeRadius) && blockState.envelopeRadius > 0)) {
   toast(t('res.summary.supportInvalid'), 'warn');
   return;
@@ -6347,7 +6347,7 @@ async function generateBlocks() {
  estimState = { results: null, done: false };
  classState = { thresholds: null, labels: null };
  renderBlockGridSummary(samples.length);
- updateBlockPreview(samples, [xE, yE, zE]);   // replace the "Building grid…" progress line with the final count
+ updateBlockPreview(samples, extents);   // replace the "Building grid…" progress line with the final count
  saveResourceSession();
  if (typeof logPipeline === 'function') logPipeline('Block model', `${bx}×${by}×${bz} m → ${_us(blocks.length)} blocks (envelope-masked)`);
  }

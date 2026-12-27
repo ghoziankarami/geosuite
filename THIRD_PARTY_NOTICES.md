@@ -12,6 +12,21 @@ all compatible with AGPL-3.0. Their licence headers are kept intact in the files
 | three.js | 0.149.0 | MIT | `vendor/three.min.js` | https://github.com/mrdoob/three.js |
 | Inter (font) | — | SIL Open Font License 1.1 | `src/assets/fonts/*.face.css` | https://github.com/rsms/inter |
 
+# Desktop build inventory
+
+The desktop app packages Python and pywebview 6.2.1 with PyInstaller 6.22.3.
+Windows uses the system WebView2 runtime and macOS uses system WebKit.
+The following lists cover build inputs, including tools that may be absent from
+the installed app. Consult the upstream packages for their licence terms.
+
+- Windows uses the exact versions and hashes in `desktop/requirements-windows.lock`
+  and `desktop/requirements-windows-build.lock`. These cover the .NET bridge
+  (pythonnet, clr-loader), cffi, pycparser, bottle, proxy-tools, typing-extensions,
+  altgraph, packaging, pefile, PyInstaller hooks, pywin32-ctypes, setuptools and
+  wheel. The setup executable is built with Inno Setup 6.7.4.
+- macOS uses `desktop/requirements.txt` with platform-specific transitive packages
+  including PyObjC and macholib. Record the resolved environment for each build.
+
 # Data
 
 | Data | Where | Licence and attribution |

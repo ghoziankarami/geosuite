@@ -136,12 +136,20 @@ def native_master(browser, base, folder):
 def inspect_grid(page, bounds):
     result = page.evaluate("""()=>({
       bounds:_resourceExtents(getSamples()), rows:DATA.rows.length,samples:getSamples().length,
-      unit:gradeUnitFor(setupState.element),preview:_blockGridStats(75,75,8),
+      unit:gradeUnitFor(setupState.element),xyz:_blockGridStats(75,75,8),
+      preview:(()=>{const mode=blockState.envelopeMode;
+        try{blockState.envelopeMode='xy';return _blockGridStats(75,75,8);}
+        finally{blockState.envelopeMode=mode;}})(),
       unchanged:window.__largeExtentRaw===JSON.stringify(DATA.rows),failures:__largeExtentFailures
     })""")
     check(result["bounds"] == bounds, "full Resource sample bounds match the independent oracle")
     dims = [math.ceil((hi - lo) / size) + 1 for (lo, hi), size in zip(bounds, [75, 75, 8])]
     check([result["preview"][key] for key in ["nx", "ny", "nz"]] == dims and result["preview"]["total"] == math.prod(dims), "existing grid preview uses the complete independently bounded population")
+    dims[2] = math.ceil(30 / 8)
+    xyz = result["xyz"]
+    check(xyz["origin"] == [bounds[0][0], bounds[1][0], -30] and
+          [xyz[k] for k in ("nx", "ny", "nz")] == dims and xyz["total"] == math.prod(dims),
+          "XYZ preview keeps collar-to-toe layers with or without horizontal buffer")
     check(result["rows"] == N and result["samples"] == N and result["unit"] == "g/t" and result["unchanged"] and not result["failures"], "extent mode changes preserve every raw row, eligible sample and assigned unit")
 
 

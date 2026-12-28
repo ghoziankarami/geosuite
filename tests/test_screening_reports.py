@@ -151,6 +151,23 @@ try:
    host.evaluate('result=>window.result=result',result)
    saved=frame.locator('body').evaluate('''e=>e.ownerDocument.defaultView.downloadFile("mine.orebit","mine1","application/json")''')
    check(saved==(result=='mine.orebit') and host.evaluate('window.receipt')==['mine.orebit','mine1','application/json'],'Desktop parent project bridge: '+str(result))
+  host.evaluate("delete window.pywebview")
+  frame.locator('body').evaluate("""e=>{
+    const w=e.ownerDocument.defaultView;
+    Object.defineProperty(w.navigator,'vendor',{value:'Apple Computer, Inc.'});
+    w.beginReport=()=>{w.pendingReport=w.OrebitScreeningReport.save(new w.jspdf.jsPDF(),'Resource','sample.pdf')};
+    w.beginReport();
+  }""")
+  dialog=frame.locator('dialog[open]:has(a[download="sample.pdf"])')
+  dialog.locator('button').click()
+  check(frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.pendingReport') is False,'Closing the Safari dialog without an action does not record a download')
+  frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.beginReport()')
+  check(dialog.locator('a[target="_blank"]').get_attribute('href')==dialog.locator('a[download]').get_attribute('href'),'Open and download share the generated PDF')
+  with host.expect_download() as report:
+   dialog.locator('a[download]').click()
+  check(report.value.suggested_filename=='sample.pdf' and report.value.path().read_bytes().startswith(b'%PDF-'),'Safari fallback link downloads the actual PDF')
+  dialog.locator('button').click()
+  check(frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.pendingReport') and dialog.count()==0,'Requested report closes without leaving a stale link')
   host.close()
   r.locator('#reportCutoff').fill('0')
   check(r.evaluate("setupState.reportCutoff===0 && document.querySelector('#resourceReportSelectionSummary').textContent.includes('0')"),'Zero cutoff updates preview before blur')

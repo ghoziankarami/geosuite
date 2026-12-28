@@ -321,6 +321,42 @@
    const labels={gpt:'g/t',pct:'%',kgm3:'kg/m3',gm3:'g/m3',unitless:''};
    return Object.prototype.hasOwnProperty.call(labels,unit)?labels[unit]:String(unit||'');
  }
+ // Safari can discard a scripted download after asynchronous chart rendering.
+ function offerPdf(pdf,filename){
+   const id=document.documentElement.lang==='id';
+   const dialog=document.createElement('dialog');
+   const title=document.createElement('h3');
+   title.textContent=id?'PDF siap':'PDF ready';
+   dialog.setAttribute('aria-label',title.textContent);
+   const name=document.createElement('p');
+   name.textContent=filename;
+   const open=document.createElement('a'),download=document.createElement('a');
+   open.textContent=id?'Buka PDF':'Open PDF';
+   open.target='_blank';
+   open.rel='noopener';
+   download.textContent=id?'Unduh PDF':'Download PDF';
+   download.download=filename;
+   const close=document.createElement('button');
+   close.type='button';
+   close.textContent=id?'Tutup':'Close';
+   close.onclick=()=>dialog.close();
+   open.className=download.className=close.className='btn';
+   dialog.append(title,name,open,' ',download,' ',close);
+   const url=URL.createObjectURL(pdf.output('blob'));
+   open.href=download.href=url;
+   document.body.append(dialog);
+   return new Promise(resolve=>{
+     let requested=false;
+     open.onclick=download.onclick=()=>{requested=true;};
+     dialog.onclose=()=>{
+       dialog.remove();
+       // Allow a pending navigation or download to claim the blob.
+       setTimeout(()=>URL.revokeObjectURL(url),requested?60000:0);
+       resolve(requested);
+     };
+     dialog.showModal();
+   });
+ }
  async function save(pdf,module,filename){
    footers(pdf,module);const data=pdf.output('datauristring');
    const api=orebitFileApi();
@@ -329,6 +365,8 @@
      const path=await api.save_file(filename,data.slice(data.indexOf(',')+1),'application/pdf');
      if(!path)return false;
      if(String(path).startsWith('ERROR'))throw Error(path);
+   }else if(navigator.vendor==='Apple Computer, Inc.' && typeof HTMLDialogElement!=='undefined'){
+     saved=await offerPdf(pdf,filename);
    }else{
      try{saved=await window.orebitSaveFile(filename,data,'application/pdf');}
      catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);}

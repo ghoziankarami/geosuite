@@ -10390,7 +10390,7 @@ if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
 
  const btn = _g('pdf-export-btn');
  const originalButtonLabel = btn?.textContent ?? '';
- if (btn) { btn.disabled = true; btn.textContent = '<span style="color:var(--accent);">⋯</span> ' + (t('res.maybeShowSupportMoment.generating')); }
+ if (btn) { btn.disabled = true; btn.textContent = '⋯ ' + t('res.maybeShowSupportMoment.generating'); }
 
  // Capture a Plotly div as PNG dataURL.
  // Primary: Plotly.toImage (vector-perfect). Fallback: html2canvas (DOM screenshot).

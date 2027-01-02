@@ -55,10 +55,11 @@ def capture(page, name, selector=None):
     receipt.write_text(json.dumps(records, indent=2)+'\n')
 
 
-def workshop_checkpoint(page, name):
-    if not CAPTURE:
-        return
-    output=Path(CAPTURE).parent/'checkpoints'
+def workshop_checkpoint(page, name, output=None):
+    if output is None:
+        if not CAPTURE:
+            return
+        output=Path(CAPTURE).parent/'checkpoints'
     output.mkdir(parents=True,exist_ok=True)
     if page.locator('#orebit-support-moment').is_visible():
         page.locator('#orebit-support-moment .support-dismiss-btn').click()
@@ -176,7 +177,7 @@ def main():
             core.locator('#domainSolidTopo').select_option('collars');core.locator('#domainSolidBuild').click()
             core.wait_for_function('()=>!!window.__domainSolid')
             check(core.evaluate('Math.abs(window.__domainSolid.volume-60000)<1e-6'),'Native contacts produce the independent 100×100×6 =60,000 m³ solid')
-            check(core.locator('#domainSolidAcceptBtn').is_disabled(),'Native build cannot approve itself without reviewer/rationale')
+            check(core.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'&&OrebitCoreDomain.summaries().length===0"),'Native build cannot approve itself before an explicit click')
             core.locator('#domainSolidReview').check();core.locator('#domainSolidReviewer').fill('Synthetic pipeline reviewer')
             core.locator('#domainSolidReason').fill('Synthetic test: inspect actual top/base contacts and independent prism volume.')
             core.locator('#domainSolidAcceptBtn').click()
@@ -189,7 +190,19 @@ def main():
             core.wait_for_function("()=>{const traces=document.getElementById('domainViewer3d')?.data||[];return traces.length===1&&traces[0].type==='mesh3d'&&traces[0].name==='SAP'}")
             check(core.evaluate("document.getElementById('domainViewer3d').data.length===1&&document.getElementById('domainViewer3d').data[0].type==='mesh3d'&&document.getElementById('domainViewer3d').data[0].name==='SAP'"),'Selecting the reviewed SAP layer shows only its visible 3D solid')
             capture(core,'06-core-domain-solid-selected','#domainViewer3d')
-            workshop_checkpoint(core,'02-Core-domain-reviewed')
+            checkpoint='02-Core-domain-reviewed'
+            folder=Path(CAPTURE).parent/'checkpoints' if CAPTURE else Path(tmp)
+            workshop_checkpoint(core, checkpoint, folder)
+            reopened_core=context.new_page()
+            reopened_core.goto(core.url)
+            ready(reopened_core)
+            reopened_core.locator('.orebit-avatar').click()
+            with reopened_core.expect_file_chooser() as chooser:
+                reopened_core.locator('[data-act="import"]').click()
+            chooser.value.set_files(str(folder/(checkpoint+'.orebit')))
+            reopened_core.wait_for_function("()=>OrebitCoreDomain.summaries().some(d=>d.code==='SAP' && d.build.volume===60000 && !d.build.stale)")
+            check(raw_core(reopened_core)==original,'Reopened reviewed Core project preserves all four SAP-36 source tables')
+            reopened_core.close()
             core.locator('.domain-steps [data-domain-step="handoff"]').click()
             assay_before=assay.evaluate('JSON.stringify(DATA.rows)')
             footer_next=core.locator('#tab14 .workflow-stage-bar-next')
@@ -257,7 +270,6 @@ def main():
             reviewed=Path(tmp)/'reviewed.csv';download.value.save_as(str(reviewed))
             if CAPTURE:
                 shutil.copyfile(reviewed,Path(CAPTURE).parent/'reviewed-resource-composites.csv')
-            workshop_checkpoint(assay,'03-Assay-reviewed')
             saved_spec=assay.evaluate('OrebitAssayWorkflow.serialise().estimationSpec')
             assay.locator('.orebit-avatar').click()
             assay.once('dialog',lambda dialog:dialog.accept('reviewed-Assay.orebit'))
@@ -265,6 +277,8 @@ def main():
                 assay.locator('[data-act="export"]').click()
                 choose_stale_export(assay)
             assay_project=Path(tmp)/'reviewed-Assay.orebit';project_download.value.save_as(str(assay_project))
+            if CAPTURE:
+                shutil.copyfile(assay_project,folder/'03-Assay-reviewed.orebit')
             reopened_assay=context.new_page();reopened_assay.goto(f'http://127.0.0.1:{server.server_port}/Assay.html');ready(reopened_assay)
             reopened_assay.evaluate('''()=>{const original=applyBundle;window.__assayImportFinished=false;
               window.applyBundle=async(...args)=>{const result=await original(...args);window.__assayImportFinished=true;return result;};}''')
@@ -364,6 +378,11 @@ def main():
                 resource.locator('#tab12 button[onclick="exportBlockCSV(\'audit\')"]').click()
             audit=Path(tmp)/'resource-audit.csv';audit_download.value.save_as(str(audit))
             audit_rows=list(csv.DictReader(line for line in audit.read_text().splitlines() if line and not line.startswith('#')))
+            # Audit CSV identifies cells by centre coordinates at millimetre precision.
+            ids={(round(b['cx'],3),round(b['cy'],3),round(b['cz'],3)):b['idx'] for b in estimate['blocks']}
+            expected_ids=[b['idx'] for b in estimate['blocks']]
+            report_ids=[ids[tuple(float(row[k]) for k in ('X','Y','Z'))] for row in audit_rows]
+            check(len(ids)==len(expected_ids) and report_ids==expected_ids,'Audit CSV preserves every native block ID in order')
             check(abs(sum(float(row['SUPPORT_VOLUME_M3']) for row in audit_rows)-supported_volume)<1e-6,'Native audit CSV conserves every analytic filled support volume')
             check(all(row['SUPPORT_DOMAINS']=='SAP' for row in audit_rows if float(row['SUPPORT_VOLUME_M3'])>0),'Native audit CSV names the actual reviewed SAP domain on each supported parent')
             check(resource.evaluate('!window._gtCurveSnapshot?.useClass'),'First Report export starts with the visible all-classes scope before any GT visit')
@@ -412,7 +431,6 @@ def main():
                 check((grade is None and total==0) or (total>0 and abs(grade-sum(w*g for w,g in selected)/total)<1e-8),'Native cutoff mean uses the same supported-tonnage population')
             capture(resource,'16-resource-grade-tonnage','#gtMin')
             check(resource.evaluate('JSON.stringify(DATA.rows)')==resource_rows,'CV/swath/grade-tonnage preserve original reviewed composites')
-            workshop_checkpoint(resource,'04-Resource-estimated')
             if resource.locator('#orebit-support-moment').is_visible():
                 resource.locator('#orebit-support-moment .support-dismiss-btn').click()
             resource.locator('.orebit-avatar').click()
@@ -420,6 +438,8 @@ def main():
             with resource.expect_download() as downloaded:
                 resource.locator('[data-act="export"]').click()
             project=Path(tmp)/'native-pipeline-Resource.orebit';downloaded.value.save_as(str(project))
+            if CAPTURE:
+                shutil.copyfile(project,folder/'04-Resource-estimated.orebit')
             saved=json.loads(project.read_text())
             check(saved['parentContexts'][0]['project']['sourcePhase']=='Assay' and saved['geologicalDomain']['handoff']['volume']==60000,'Native project export retains reviewed geology plus nested Assay/Core provenance')
             tampered=json.loads(project.read_text());tampered['parentContexts'][0]['project']['interpretation']={'changedReview':True}

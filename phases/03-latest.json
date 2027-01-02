@@ -1,0 +1,5 @@
+{
+  "version": "v3.6.1",
+  "date": "2026-12-27",
+  "notes": "Resource reads documented density headers, reports fallback density and retains the declared CRS. Quick Estimate carries the approved domain. Recheck previous results affected by these inputs."
+}

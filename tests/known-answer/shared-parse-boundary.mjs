@@ -60,6 +60,7 @@ vm.runInContext(fs.readFileSync(PARSE_JS, 'utf8'), sandbox, { filename: PARSE_JS
 const {
   parseDrillholeCSV, parseResultToObjectRows, parseResultToArrayRows, parseResultToColsRows,
   parseDrillholeCSVTokens, detectDecimalConvention, coerceTokenRows, coerceTokenRowsToColumns, cellNumber, parseCSV,
+  parseLabQualifierToken, extractLabQualifiersFromTokens,
 } = sandbox;
 if (typeof parseDrillholeCSV !== 'function') {
   console.error('FATAL: parseDrillholeCSV did not load from parse.js');
@@ -289,6 +290,75 @@ section('parseCSV: unified entry point (Assay rows mode & Resource columns mode)
   let threw = false;
   try { parseCSV('hole_id,from_m\n', { mode: 'columns' }); } catch (e) { threw = /empty or contains only a header/i.test(e.message); }
   assert('columns mode throws on header-only CSV', threw);
+}
+
+section('CSV shape: no silent column shift (WP-150)');
+{
+  const H = 'hole_id,from_m,to_m,au_gpt,ni_pct';
+  const codes = text => (parseDrillholeCSV(text).shapeErrors || []).map(e => e.code);
+  const first = text => parseDrillholeCSV(text).rows[0];
+
+  // An unquoted decimal comma with a blank last grade looks like one row with a trailing delimiter.
+  const mixed = parseDrillholeCSV(H + '\nG0,0,4,1,25,\nG1,0,4,2,1.5\n');
+  eq('blank extra column on only some rows is refused', (mixed.shapeErrors || []).map(e => [e.code, e.line, e.columns]), [['CSV_UNEVEN_COLUMNS', 2, [6]]]);
+  eq('a refused file yields no rows', mixed.rows, []);
+  eq('blank extra columns of different widths are refused', codes(H + '\nG0,0,4,1,2,\nG1,0,4,2,1.5,,\n'), ['CSV_UNEVEN_COLUMNS', 'CSV_UNEVEN_COLUMNS']);
+  eq('the same blank extra column on every row is accepted', codes(H + '\nG0,0,4,2.25,1.5,\nG1,0,4,2,1.5,\n'), []);
+  eq('an all-blank spreadsheet row does not count as uneven', codes(H + '\nG0,0,4,2.25,1.5\n,,,,,,\n'), []);
+  eq('a value past the header is refused', codes(H + '\nG0,0,4,1,25,1.5\n'), ['CSV_EXTRA_VALUE']);
+  eq('a value under a blank trailing header is refused', codes(H + ',\nG0,0,4,1,25,1.5\n'), ['CSV_EXTRA_VALUE']);
+
+  eq('empty trailing spreadsheet columns are accepted', codes(H + ',,\nG0,0,4,1.25,1.5,,\n'), []);
+  eq('empty trailing spreadsheet columns keep the grades', [first(H + ',,\nG0,0,4,1.25,1.5,,\n').au_gpt, first(H + ',,\nG0,0,4,1.25,1.5,,\n').ni_pct], [1.25, 1.5]);
+  eq('an unnamed leading index column is accepted', codes(',' + H + ',\n0,G0,0,4,1.25,1.5,\n'), []);
+  eq('two blank headers that hold values are refused', codes('hole_id,,from_m,,to_m\nG0,a,0,b,4\n'), ['CSV_DUPLICATE_HEADER']);
+
+  const cased = parseDrillholeCSV('hole_id,from_m,to_m,au_gpt,AU_GPT\nG0,0,4,1.25,9\n');
+  eq('headers that differ only in case are duplicates', (cased.shapeErrors || []).map(e => [e.code, e.header, e.columns]), [['CSV_DUPLICATE_HEADER', 'au_gpt, AU_GPT', [4, 5]]]);
+  eq('short rows are still reported, not fatal', [codes(H + '\nG0,0,4\nG1,0,4,1,2\n'), parseDrillholeCSV(H + '\nG0,0,4\nG1,0,4,1,2\n').rejected.length], [[], 1]);
+}
+
+section('laboratory qualifiers: parseLabQualifierToken & extractLabQualifiersFromTokens (WP-152 / GSQ-03)');
+{
+  assert('parseLabQualifierToken is exported by parse.js', typeof parseLabQualifierToken === 'function');
+  assert('extractLabQualifiersFromTokens is exported by parse.js', typeof extractLabQualifiersFromTokens === 'function');
+  eq('"<0.2" with dot decimal', parseLabQualifierToken('<0.2', '.'), { token: '<0.2', kind: 'below', limit: 0.2 });
+  eq('">10" with dot decimal', parseLabQualifierToken('>10', '.'), { token: '>10', kind: 'above', limit: 10 });
+  eq('"< 0.05" trims outer whitespace and preserves inner text', parseLabQualifierToken('  < 0.05  ', '.'), { token: '< 0.05', kind: 'below', limit: 0.05 });
+  eq('"<0,2" with comma decimal', parseLabQualifierToken('<0,2', ','), { token: '<0,2', kind: 'below', limit: 0.2 });
+  eq('">10,5" with comma decimal', parseLabQualifierToken('>10,5', ','), { token: '>10,5', kind: 'above', limit: 10.5 });
+  for (const plain of ['0.1', '10', '0', '', '   ', 'NA', '<LOD', '<dl', 'bad', '<abc', '>', null, undefined]) {
+    eq(`non-qualifier ${JSON.stringify(plain)} returns null`, parseLabQualifierToken(plain, '.'), null);
+  }
+
+  const dotCsv = 'hole_id,from_m,to_m,au_gpt,note\nH1,0,1,<0.2,<0.2\nH1,1,2,0.1,ok\nH1,2,3,>10,>10\nH1,3,4,10,exact\nH1,4,5,0,zero\nH1,5,6,,blank\n';
+  const dotTok = parseDrillholeCSVTokens(dotCsv);
+  const dotQual = extractLabQualifiersFromTokens(dotTok.headers, dotTok.tokenRows, '.', {
+    roles: { hole_id: 'hole_id', from_m: 'from', to_m: 'to', au_gpt: 'grade', note: 'other_text' },
+    gradeColumns: new Set(['au_gpt']),
+  });
+  eq('dot CSV extracts only grade qualifiers in deterministic order', dotQual, {
+    version: 1,
+    entries: [
+      { row: 0, column: 'au_gpt', token: '<0.2', kind: 'below', limit: 0.2 },
+      { row: 2, column: 'au_gpt', token: '>10', kind: 'above', limit: 10 },
+    ],
+  });
+
+  const semiCsv = 'hole_id;from_m;to_m;Au (g/t);lithology\nH1;0;1;<0,2;<0,2\nH1;1;2;0,1;SAP\nH1;2;3;>10,5;>10,5\n';
+  const semiTok = parseDrillholeCSVTokens(semiCsv, { delimiter: 'semicolon' });
+  const semiQual = extractLabQualifiersFromTokens(semiTok.headers, semiTok.tokenRows, ',', {
+    roles: { hole_id: 'hole_id', from_m: 'from', to_m: 'to', 'Au (g/t)': 'grade', lithology: 'category' },
+    columnMap: { 'Au (g/t)': 'au_gpt' },
+  });
+  eq('semicolon CSV maps header names and skips literal code columns', semiQual, {
+    version: 1,
+    entries: [
+      { row: 0, column: 'au_gpt', token: '<0,2', kind: 'below', limit: 0.2 },
+      { row: 2, column: 'au_gpt', token: '>10,5', kind: 'above', limit: 10.5 },
+    ],
+  });
+  eq('coerced values remain half-DL / lower-bound unchanged', coerceTokenRows(dotTok, '.').rows.map(r => (r.au_gpt && typeof r.au_gpt === 'object') ? r.au_gpt.value : r.au_gpt), [0.1, 0.1, 10, 10, 0, null]);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -29,6 +29,8 @@
 
     // Merged parameters: every ring is evaluated at the vertices of all rings.
     const params = merge(list.map(s => s.ring.t));
+    // Bound interpolation before allocating the station × parameter grid.
+    if ((list.length + (endRule === 'half' ? 2 : 0)) * params.length + 2 > 10000) throw Error('DOMAIN_LOFT_BUDGET');
     const rings = list.map(s => ({station:s.station, p:params.map(t => at(s.ring, t))}));
     const M = params.length, first = rings[0], last = rings[rings.length - 1];
     const before = endRule === 'zero' ? 0 : (rings[1].station - first.station) / 2;
@@ -37,7 +39,6 @@
       rings.unshift({station:first.station - before, p:first.p});
       rings.push({station:last.station + after, p:last.p});
     }
-    if (rings.length * M + 2 > 10000) throw Error('DOMAIN_LOFT_BUDGET');
 
     const v = [], f = [];
     for (const r of rings) for (const q of r.p) v.push(g.unproject(plane, [q[0], q[1], r.station]));
@@ -137,5 +138,24 @@
     return out;
   }
 
-  root.OrebitDomainLoft = Object.freeze({RULES, loft});
+  // Preview and Build share station placement and vertex correspondence.
+  function sectionLoft(sections,endRule,correspondence) {
+    const P=root.OrebitGeometryPrimitives, first=sections[0];
+    const plane=P.sectionPlane([...first.origin,0],first.azimuth);
+    const placed=sections.map(s=>{
+      const d=[s.origin[0]-first.origin[0],s.origin[1]-first.origin[1],0];
+      const local=P.sectionPlane([...s.origin,0],s.azimuth);
+      // An opposite view reverses local h, never the world coordinates.
+      if(s.normal&&Math.hypot(...P.cross(P.unit(s.normal),local.normal))>1e-9)throw Error('DOMAIN_LOFT_NOT_PARALLEL');
+      const sign=P.dot(local.u,plane.u)<0?-1:1,du=P.dot(d,plane.u);
+      const ring=s.points.map(([h,rl])=>[sign*h+du,-rl]);
+      return {s,ring,normal:local.normal,station:P.dot(d,plane.normal)};
+    });
+    // The section plane's v axis points down from z = 0, so local v is −RL.
+    const r=loft({plane,endRule,correspondence,
+      sections:placed.map(x=>({station:x.station,normal:x.normal,ring:x.ring}))});
+    return {first,plane,placed,r};
+  }
+
+  root.OrebitDomainLoft = Object.freeze({RULES, loft, sectionLoft});
 })(typeof window === 'undefined' ? globalThis : window);

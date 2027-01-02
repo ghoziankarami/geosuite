@@ -598,6 +598,7 @@ def run_workload(browser, base, folder, item, index, args, core, controls, load_
         assert page.evaluate("gradeUnitFor(setupState.element)") == unit
         # Oracle uses the actual native CSV, independently of Resource bounds.
         samples = []
+        intervals = {}
         for row in native_rows:
             try:
                 values = [float(row[k]) for k in ["midx", "midy", "midz", element]]
@@ -605,6 +606,11 @@ def run_workload(browser, base, folder, item, index, args, core, controls, load_
                 continue
             if all(math.isfinite(v) for v in values):
                 samples.append(values)
+                start, end = float(row["from_m"]), float(row["to_m"])
+                assert math.isfinite(start) and math.isfinite(end) and end > start
+                intervals.setdefault(row["hole_id"], []).append(
+                    ((start + end) / 2, end - start, values[2])
+                )
         assert samples, "No valid spatial samples in native input"
         bounds = [
             [min(p[a] for p in samples), max(p[a] for p in samples)] for a in range(3)
@@ -622,6 +628,25 @@ def run_workload(browser, base, folder, item, index, args, core, controls, load_
         for selector, size in zip(["#bmX", "#bmY", "#bmZ"], [100, 100, 10]):
             page.locator(selector).fill(str(size))
 
+        # Project native intervals along each hole independently of the JS model.
+        bottom, top = math.inf, -math.inf
+        for hole in intervals.values():
+            depths, _, elevations = zip(*hole)
+            depth_span = max(depths) - min(depths)
+            rise = max(elevations) - min(elevations)
+            slope = min(1, rise / depth_span) if depth_span and rise else 1
+            for _, length, z in hole:
+                half = length * 0.5 * slope
+                bottom, top = min(bottom, z - half), max(top, z + half)
+        origin = [bounds[0][0], bounds[1][0], bottom]
+        dims = [math.ceil((hi - lo) / 100) + 1 for lo, hi in bounds[:2]]
+        dims.append(max(1, math.ceil((top - bottom) / 10)))
+        preview = page.evaluate("""()=>{
+          const {nx,ny,nz,origin,total}=_blockGridStats(100,100,10);
+          return {dims:[nx,ny,nz],origin,total,mode:blockState.envelopeMode};
+        }""")
+        assert preview["mode"] == "xyz"
+
         def grid():
             page.locator("#bmGenBtn").click()
             page.wait_for_function("()=>!!blockState.blocks?.length", timeout=90000)
@@ -629,13 +654,11 @@ def run_workload(browser, base, folder, item, index, args, core, controls, load_
         bench.action("coarse_generate_grid", grid)
         grid_info = page.evaluate("""()=>({dims:blockState.dims,size:blockState.size,origin:blockState.origin,count:blockState.blocks.length,
           aligned:blockState.blocks.every(b=>['cx','cy','cz'].every((k,a)=>Math.abs((b[k]-blockState.origin[a])/blockState.size[a]-.5-Math.round((b[k]-blockState.origin[a])/blockState.size[a]-.5))<1e-8))})""")
-        dims = [
-            math.ceil((hi - lo) / size) + 1
-            for (lo, hi), size in zip(bounds, [100, 100, 10])
-        ]
-        assert grid_info["dims"] == dims and grid_info["origin"] == [
-            b[0] for b in bounds
-        ]
+        for candidate in (preview, grid_info):
+            assert candidate["dims"] == dims and candidate["origin"] == origin, (
+                candidate, dims, origin
+            )
+        assert preview["total"] == math.prod(dims)
         assert (
             grid_info["size"] == [100, 100, 10]
             and grid_info["aligned"]
@@ -650,6 +673,7 @@ def run_workload(browser, base, folder, item, index, args, core, controls, load_
         }
         run["invariants"]["resource_raw_unchanged"] = raw
         run["outputs"]["Resource"] = {
+            "preview": preview,
             "grid": grid_info,
             "sha256": checksum(page, "blockState.blocks")["sha256"],
             "scope": "100x100x10m sample-proximity screening grid; no grade estimation/tonnage or default-grid performance inferred",

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!-- OREBIT_BUILD_START
-Orebit Assay — GeoSuite v3.5.0
+Orebit Assay — GeoSuite v3.6.1
 Copyright (c) 2026 Orebit (Ghozian Islam Karami). AGPL-3.0-only.
-Build: assay-v3.5.0-source
+Build: assay-v3.6.1-source
 Terms: https://geosuite.orebit.id/terms
 -- OREBIT_BUILD_END -->
-<script>window.OREBIT_BUILD_ID="assay-v3.5.0-source";</script>
+<script>window.OREBIT_BUILD_ID="assay-v3.6.1-source";</script>
 
 
 
@@ -33,7 +33,7 @@ Terms: https://geosuite.orebit.id/terms
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="product-version" content="v3.5.0"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
+<meta name="product-version" content="v3.6.1"><script>window.OREBIT_VERSION=(document.querySelector('meta[name="product-version"]')||{content:""}).content;</script>
 <meta name="product-name" content="Orebit Assay">
 <meta name="product-stage" content="Assay">
 <!-- CSP: data remains local; optional online services and release checks use explicit origins. -->
@@ -732,70 +732,6 @@ function orebitConfirm(message, opts) {
   });
 }
 
-// ============= IndexedDB HELPERS =============
-// Shared by all 3 phases — orebit-project-store v1.0
-
-
-
-async function dbPut(record, opts) {
-  if (typeof OrebitProjectStore !== 'undefined') return OrebitProjectStore.put(record, opts);
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    // Keep last 3 versions for undo/history
-    const getReq = store.get(record.name);
-    getReq.onsuccess = () => {
-      const existing = getReq.result;
-      const existingVersions = (existing && existing.versions) || [];
-      const latestN = (existing && existing.latest) || 0;
-      const newVersion = {
-        version: latestN + 1,
-        timestamp: new Date().toISOString(),
-        data: record,
-      };
-      const versions = [...existingVersions, newVersion].slice(-3); // keep last 3
-      const versionedRecord = Object.assign({}, record, {
-        versions,
-        latest: newVersion.version,
-      });
-      store.put(versionedRecord);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function dbGet(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(name);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbGetAll() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function dbDelete(name) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(name);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
 // Global error handler — catches unhandled errors in pywebview
 window.onerror = function(msg, url, line, col, error) {
   console.error('[Orebit] Unhandled error:', msg, 'at line', line, col);
@@ -1108,19 +1044,27 @@ const COL_ALIASES = {
 let _p2ProjectName = null;
 let _p2SaveStatus = 'idle';
 let _assayUploadSeq = 0;
+let _assayLabQualifiers = null;
+let _assayLabTreatment = null;
+let _assaySurveyCurves = null;
+let _coreParentCurveCache = { revision: null, curves: null };
 
 // buildBundle() is inlined from src/shared/io/project-capsule.js above.
 registerBundleSource('Assay', () => {
   const cp = typeof OrebitHandoff === 'object' ? OrebitHandoff.checkpointReturnRecord() : null;
+  const bundleData = (_assayLabQualifiers && DATA)
+    ? Object.assign({}, DATA, { labQualifiers: JSON.parse(JSON.stringify(_assayLabQualifiers)) })
+    : DATA;
   return {
     sourcePhase: 'Assay',
     defaultName: 'Untitled EDA Project',
     phase: 'P2',
     includeHandoff: true,
     geologicalDomain: typeof OrebitHandoff === 'object' && !cp ? OrebitHandoff.domain() : null,
-    data: DATA,
+    data: bundleData,
     fields: {
       schemaMeta: DATA?.schemaMeta || _lastSchemaMeta || null,
+      ...(_assayLabTreatment ? { labTreatment: JSON.parse(JSON.stringify(_assayLabTreatment)) } : {}),
       assayCheckpointReturn: cp,
       // Carry forward user-assigned units so P3 respects the unit choice
       units: Object.assign({},DATA?.units||{},Object.fromEntries(availableElements().map(col=>[col,elementMeta(col).unit||'unitless']))),
@@ -1227,6 +1171,10 @@ function _resetDatasetState(treatments, projectName) {
   if (window.OrebitScreeningWorkflow?.reset) window.OrebitScreeningWorkflow.reset();
   if (window.OrebitScreeningReport?.reset) window.OrebitScreeningReport.reset();
   _compositeCache = null;
+  _assayLabQualifiers = null;
+  _assayLabTreatment = null;
+  _assaySurveyCurves = null;
+  _coreParentCurveCache = { revision: null, curves: null };
   window._pendingImport = null;
   window._lastImportReport = null;
   window._domainTagged = null;
@@ -1326,7 +1274,14 @@ function _coreBundleToAssay(bundle) {
     const file = { name: bundle.name || 'Core import', headers: parsed[0], rows: parsed.slice(1) };
     const merged = mergeSingle(file);
     if (!merged || merged.unmapped || !merged.rows || !merged.rows.length) return null;   // unmapped = no hole id: a bundle has no mapper, keep the old null-fallback
-    return { rows: merged.rows, cols: merged.columns, name: bundle.name || 'Core import', units:merged.units || {} };
+    const out = { rows: merged.rows, cols: merged.columns, name: bundle.name || 'Core import', units: merged.units || {}, schemaMeta: _lastSchemaMeta || null };
+    if (bundle.phase1?.labQualifiers && typeof OrebitScreeningReport === 'object') {
+      const parentRows = Array.isArray(bundle.phase1.source_rows?.assay) ? bundle.phase1.source_rows.assay.length : merged.rows.length;
+      out.labTreatment = OrebitScreeningReport.summarizeLabQualifiers(bundle.phase1.labQualifiers, parentRows, 'explicit-source');
+    } else if (typeof OrebitScreeningReport === 'object') {
+      out.labTreatment = OrebitScreeningReport.parseLabQualifiersMeta(_lastSchemaMeta).summary;
+    }
+    return out;
   } catch (e) { console.warn('[applyBundle] core transform failed', e); return null; }
 }
 
@@ -1346,7 +1301,11 @@ async function applyBundle(bundle) {
       toast(t('asy.applyBundle.invalidBundleFileNoUsable'), 'bad');
       return;
     }
-    bundle = { ...bundle, data: conv };
+    // A Core project states its CRS in metadata; carry it like a CSV header does.
+    const crs = bundle.metadata?.crs;
+    const convSchemaMeta = conv.schemaMeta || _lastSchemaMeta || null;
+    const mergedMeta = bundle.schemaMeta || (convSchemaMeta ? (crs && !convSchemaMeta.crs ? { ...convSchemaMeta, crs: String(crs) } : convSchemaMeta) : (crs ? { units: {}, raw: [], crs: String(crs) } : null));
+    bundle = { ...bundle, data: conv, schemaMeta: mergedMeta, ...(conv.labTreatment && !bundle.labTreatment ? { labTreatment: conv.labTreatment } : {}) };
   }
   if (!bundle.data) {
     toast(t('asy.applyBundle.invalidBundleFile'), 'bad');
@@ -1402,6 +1361,16 @@ async function applyBundle(bundle) {
   // entry point that must wipe leftover schema metadata from the previous dataset.
   _lastSchemaMeta = bundle.schemaMeta || null;
   window._lastSchemaMeta = _lastSchemaMeta;
+  _assayLabQualifiers = bundle.data?.labQualifiers ? JSON.parse(JSON.stringify(bundle.data.labQualifiers)) : null;
+  if (bundle.labTreatment) {
+    _assayLabTreatment = JSON.parse(JSON.stringify(bundle.labTreatment));
+  } else if (_assayLabQualifiers && typeof OrebitScreeningReport === 'object') {
+    _assayLabTreatment = OrebitScreeningReport.summarizeLabQualifiers(_assayLabQualifiers, DATA.rows.length, 'direct-import');
+  } else if (typeof OrebitScreeningReport === 'object') {
+    _assayLabTreatment = OrebitScreeningReport.parseLabQualifiersMeta(_lastSchemaMeta).summary;
+  } else {
+    _assayLabTreatment = null;
+  }
   window._lastUnitConversions = [];
   window._lastUnitAssumptions = [];
   if (window.OrebitAssayWorkflow) window.OrebitAssayWorkflow.restore(bundle.interpretation);
@@ -1417,6 +1386,7 @@ async function applyBundle(bundle) {
     dataHeader.innerHTML = `Dataset loaded: <strong>${DATA.rows.length.toLocaleString('en-US')} samples · ${holes} holes · ${DATA.columns.length} columns</strong>.`;
   }
   if (typeof refreshDQBadgeP2 === 'function') refreshDQBadgeP2();
+  if (typeof renderDataProvenance === 'function') renderDataProvenance();
   _p2ProjectName = bundle.name;
   updateP2ProjectDisplay();
   if (typeof renderUploadPreview === 'function') renderUploadPreview(DATA);
@@ -2160,17 +2130,50 @@ function handleUpload(event) {
 
 function processUploadedFiles(files) {
   const status = document.getElementById('uploadStatus');
-  // Keep raw file texts so a later number-format / delimiter override can
-  // re-parse from source (tryNumber output is lossy once parsed).
-  if (typeof window !== 'undefined') window._lastUploadedFiles = files;
+  const prevSchemaMeta = _lastSchemaMeta;
+  const prevRejected = typeof window !== 'undefined' ? window._lastRejected : undefined;
   const rejected = [];   // D17: every row the parser refused, across all files, for the import report
-  const parsed = files.map(f => {
-    const rows = parseCSV(f.text);
-    if (rows.length < 2) throw new Error(`${f.name} is empty or has no data rows`);
+  const fatalErrors = [];
+  const parsed = [];
+  for (const f of files) {
+    let rows;
+    try {
+      rows = parseCSV(f.text, { fileName: f.name });
+    } catch (err) {
+      if (err && Array.isArray(err.csvShapeErrors) && err.csvShapeErrors.length) {
+        err.csvShapeErrors.forEach(e => fatalErrors.push(e));
+        continue;
+      }
+      _lastSchemaMeta = prevSchemaMeta;
+      if (typeof window !== 'undefined') { window._lastSchemaMeta = prevSchemaMeta; window._lastRejected = prevRejected; }
+      throw err;
+    }
+    if (rows.length < 2) {
+      _lastSchemaMeta = prevSchemaMeta;
+      if (typeof window !== 'undefined') { window._lastSchemaMeta = prevSchemaMeta; window._lastRejected = prevRejected; }
+      throw new Error(`${f.name} is empty or has no data rows`);
+    }
     (window._lastRejected || []).forEach(r => rejected.push(
       files.length > 1 ? Object.assign({}, r, { reason: `${f.name}: ${r.reason}` }) : r));
-    return { name: f.name, headers: rows[0], rows: rows.slice(1), schemaMeta:_lastSchemaMeta };
-  });
+    parsed.push({ name: f.name, headers: rows[0], rows: rows.slice(1), schemaMeta: _lastSchemaMeta });
+  }
+  if (fatalErrors.length) {
+    _lastSchemaMeta = prevSchemaMeta;
+    if (typeof window !== 'undefined') {
+      window._lastSchemaMeta = prevSchemaMeta;
+      window._lastRejected = prevRejected;
+      window._lastCsvShapeErrors = fatalErrors;
+    }
+    if (typeof window !== 'undefined') window._refusedUploadFiles = files; // import options retry this batch first
+    status.innerHTML = csvShapeErrorHtml(fatalErrors, ICONS.error);
+    return;
+  }
+  // Keep raw file texts only after every file in the batch passed structural validation.
+  if (typeof window !== 'undefined') {
+    window._lastCsvShapeErrors = [];
+    window._lastUploadedFiles = files;
+    window._refusedUploadFiles = null;
+  }
 
   // CRITICAL: resolve the decimal/thousands convention ONCE, from the combined
   // evidence of every uploaded file, BEFORE any value is parsed by tryNumber.
@@ -2233,21 +2236,45 @@ function _stageImport(merged, rejected, fileCount) {
   const sgHeaders = new Set(['sg', 'specific_gravity', 'specificgravity', 'sg_dimensionless']);
   if (!merged.columns.includes('specific_gravity')) {
     const sg = merged.columns.find(c => sgHeaders.has(_norm(c)));
-    if (sg) merged.columns = merged.columns.map(c => c === sg ? 'specific_gravity' : c);
+    if (sg) {
+      merged.columns = merged.columns.map(c => c === sg ? 'specific_gravity' : c);
+      if (merged._rawTokens) merged._rawTokens.headers = merged._rawTokens.headers.map(c => c === sg ? 'specific_gravity' : c);
+    }
   }
   // "Au (g/t)", "Ni %", "Cu%" -> au_gpt / ni_pct / cu_pct (shared/io/columns.js).
   // Audit 2026-09-25: such a file used to import as "complete" with ZERO grade
   // elements, because every downstream reader derives the element and unit
   // from the canonical column name.
   const gradeRenames = planGradeRenames(merged.columns);
-  if (Object.keys(gradeRenames).length) merged.columns = merged.columns.map(c => gradeRenames[c] || c);
+  if (Object.keys(gradeRenames).length) {
+    merged.columns = merged.columns.map(c => gradeRenames[c] || c);
+    if (merged._rawTokens) merged._rawTokens.headers = merged._rawTokens.headers.map(c => gradeRenames[c] || c);
+  }
   // The shared ColumnMap vocabulary is wider than COL_ALIASES: a header it can
   // classify (e.g. a depth-from spelling COL_ALIASES lacks) is renamed to the
   // canonical name downstream code reads, instead of gating on a role whose
   // named column does not exist (jebakan #9).
   const first = _assayImportReport(merged, rejected);
   const renames = planCanonicalRenames(first.columnMap, _ASSAY_CANON, merged.columns);
-  if (Object.keys(renames).length) merged.columns = merged.columns.map(c => renames[c] || c);
+  if (Object.keys(renames).length) {
+    merged.columns = merged.columns.map(c => renames[c] || c);
+    const rt = merged._rawTokens;
+    if (rt && Array.isArray(rt.tokenRows) && rt.tokenRows.length === merged.rows.length) {
+      rt.headers = rt.headers.map(c => renames[c] || c);
+      const textTargets = new Set(['hole_id', 'lithology', 'domain']);
+      const renamedTargets = new Set(Object.values(renames));
+      for (let ci = 0; ci < merged.columns.length; ci++) {
+        const colName = merged.columns[ci];
+        if (!renamedTargets.has(colName) || !textTargets.has(colName)) continue;
+        const ri = rt.headers.indexOf(colName);
+        if (ri < 0) continue;
+        const role = colName === 'hole_id' ? 'hole_id' : colName === 'domain' ? 'domain' : 'category';
+        for (let r = 0; r < merged.rows.length; r++) {
+          merged.rows[r][ci] = parseCoerceCellForRole(rt.tokenRows[r][ri], role, rt.decimal);
+        }
+      }
+    }
+  }
   const report = Object.keys(renames).length ? _assayImportReport(merged, rejected) : first;
   report.gradeCodes = merged.gradeCodes || null;
   window._lastImportReport = report;
@@ -2277,13 +2304,38 @@ function cancelPendingImport() {
   if (el) { el.innerHTML = ''; el.style.display = 'none'; }
 }
 
+function _resolveAssayLabMetadata(merged) {
+  if (typeof OrebitScreeningReport !== 'object') return { qualifiers: null, treatment: null };
+  const parsedMeta = OrebitScreeningReport.parseLabQualifiersMeta(merged?.schemaMeta || _lastSchemaMeta);
+  if (parsedMeta.valid) return { qualifiers: null, treatment: parsedMeta.summary };
+  if (merged?.schemaMeta?.schema === 'v1' || _lastSchemaMeta?.schema === 'v1') {
+    return { qualifiers: null, treatment: parsedMeta.summary };
+  }
+  const rt = merged?._rawTokens;
+  if (rt && Array.isArray(rt.tokenRows) && typeof extractLabQualifiersFromTokens === 'function') {
+    const gradeCols = new Set(typeof availableElements === 'function' ? availableElements() : []);
+    const quals = extractLabQualifiersFromTokens(rt.headers, rt.tokenRows, rt.decimal, {
+      gradeColumns: gradeCols.size ? gradeCols : undefined
+    });
+    if (!quals.entries.length) return { qualifiers: null, treatment: null };
+    const treatment = OrebitScreeningReport.summarizeLabQualifiers(quals, merged.rows.length, 'direct-import');
+    return { qualifiers: quals, treatment };
+  }
+  return { qualifiers: null, treatment: null };
+}
+
 function _activateImport(merged, report) {
   const fromHandoff = window.__orebitHandoffRefresh === true;
   const status = document.getElementById('uploadStatus');
   setActiveDataset(merged, {source: DATASET_SOURCE.UPLOAD, treatments: {}, projectName: null});
-  // setActiveDataset() -> _resetDatasetState() clears _lastImportReport; this report belongs to
-  // the dataset just activated, so it is the last import again (the test contract reads it).
+  // setActiveDataset() -> _resetDatasetState() clears _lastImportReport and lab qualifier metadata;
+  // restore the records belonging to the dataset just activated.
   window._lastImportReport = report;
+  const labMeta = _resolveAssayLabMetadata(merged);
+  _assayLabQualifiers = labMeta.qualifiers;
+  _assayLabTreatment = labMeta.treatment;
+  _assaySurveyCurves = merged?._surveyCurves || null;
+  if (typeof renderDataProvenance === 'function') renderDataProvenance();
   // The old inline `DATA.columns = DATA.columns || DATA.cols || DATA.headers || []`
   // block (and its `DATA.cols = DATA.columns; DATA.headers = DATA.columns;` mirrors)
   // is now redundant: createDataset() inside setActiveDataset() does the same
@@ -2324,10 +2376,14 @@ function _renderSchemaBanner() {
   if (!meta && !conv.length && !DATA) return '';
   const parts = [];
   if (meta) {
-    parts.push(`<strong>${ICONS.clipboard} Schema detected:</strong> <code>${escapeHtml(meta.schema || '?')}</code>${meta.source ? ` from <code>${escapeHtml(meta.source)}</code>` : ''}`);
+    if (meta.schema || meta.source) parts.push(`<strong>${ICONS.clipboard} Schema detected:</strong> <code>${escapeHtml(meta.schema || '?')}</code>${meta.source ? ` from <code>${escapeHtml(meta.source)}</code>` : ''}`);
     const sourceScope=OrebitScreeningReport.sourceScope(meta).summary;
     if(sourceScope)parts.push('<p>'+escapeHtml(sourceScope)+'</p>');
+    const labNoticeText=_assayLabTreatment?OrebitScreeningReport.formatLabTreatment(_assayLabTreatment):'';
+    if(labNoticeText)parts.push(`<p id="assayLabTreatmentNotice">${escapeHtml(labNoticeText)}</p>`);
     if (meta.notes) parts.push(`<div style="font-size:11px;color:var(--fg-mute);margin-top:2px;">${escapeHtml(meta.notes)}</div>`);
+  } else if (_assayLabTreatment) {
+    parts.push(`<p id="assayLabTreatmentNotice">${escapeHtml(OrebitScreeningReport.formatLabTreatment(_assayLabTreatment))}</p>`);
   }
   if (conv.length) {
     const items = conv.map(c => `<li><code>${escapeHtml(c.raw)}</code> → <code>${escapeHtml(c.field)}</code> (÷${c.divisor.toLocaleString('en-US')})</li>`).join('');
@@ -2372,6 +2428,7 @@ function renderDataProvenance() {
          <tr><td data-i18n="asy.pv.loaded" style="font-weight:600;">${t('asy.pv.loaded')}</td><td>${new Date().toLocaleString('en-US')}</td></tr>
          ${conv.length ? `<tr><td data-i18n="asy.pv.unitConversions" style="font-weight:600;">${t('asy.pv.unitConversions')}</td><td>${conv.map(c => `${escapeHtml(c.raw)}→${escapeHtml(c.field)}`).join(', ')}</td></tr>` : ''}
          ${meta && meta.units && Object.keys(meta.units).length ? `<tr><td data-i18n="asy.pv.declaredUnits" style="font-weight:600;">${t('asy.pv.declaredUnits')}</td><td>${Object.entries(meta.units).map(([k,v]) => `${escapeHtml(k)}=${escapeHtml(v)}`).join(', ')}</td></tr>` : ''}
+         ${_assayLabTreatment && typeof OrebitScreeningReport === 'object' ? `<tr id="assayLabTreatmentRow"><td data-i18n="asy.pv.labLimitTreatment" style="font-weight:600;">${t('asy.pv.labLimitTreatment')}</td><td>${escapeHtml(OrebitScreeningReport.formatLabTreatment(_assayLabTreatment))}</td></tr>` : ''}
       </table>
     </div>`;
 }
@@ -2391,19 +2448,24 @@ function mergeSingle(file) {
       detectedRawName[field] = String(headers[idx]).toLowerCase().trim().replace(/[\s\-]/g,'_');
     }
   });
+  const dec = _activeDecimal();
+  const roles = resolveParseColumnRoles(headers, file.rows, null, dec);
+  const unwrapParsed = v => (v !== null && typeof v === 'object') ? v.value : v;
   if (detected.hole_id === undefined) {
     // Nothing recognisable as a hole id. This used to return null -- a dead end
     // ("Could not parse data") with no way to say which column it is. Hand back
     // the file's own columns untouched; the import gate reports the missing
     // roles and the manual mapper takes over (Tahap 3 fallback).
-    return {
+    const unmapped = {
       columns: headers.slice(),
-      rows: file.rows.map(r => headers.map((_, i) => tryNumber(r[i]))),
+      rows: file.rows.map(r => headers.map((_, i) => unwrapParsed(parseCoerceCellForRole(r[i], roles[i], dec)))),
       detectedMap: {},
       headers,
       schemaMeta: _lastSchemaMeta,
       unmapped: true
     };
+    _attachRawTokens(unmapped, headers, file.rows, dec);
+    return unmapped;
   }
 
   // Sprint F: unit conversion table.
@@ -2461,30 +2523,41 @@ function mergeSingle(file) {
   }
   for(const {h} of extras) {const declared=incomingUnit(h,h);if(declared)units[h]=declared;}
 
-  const rows = file.rows.map(r => {
+  const outCols = [...finalCols, ...extras.map(x => x.h)];
+  const holeOutIdx = finalCols.indexOf('hole_id');
+  const rows = [];
+  const keptTokenRows = [];
+  for (let ri = 0; ri < file.rows.length; ri++) {
+    const r = file.rows[ri];
     const out = finalCols.map(c => {
       const idx = detected[c];
       const v = r[idx];
-      if (c === 'hole_id' || c === 'lithology') return String(v || '').trim();
-      const num = tryNumber(v);
+      if (c === 'hole_id' || c === 'lithology') {
+        return parseCoerceCellForRole(v, c === 'hole_id' ? 'hole_id' : 'category', dec);
+      }
+      const num = unwrapParsed(parseCoerceCellForRole(v, 'other_numeric', dec));
       // Sprint F: apply unit conversion at parse time
       if (typeof num === 'number' && conversions[c] && conversions[c] !== 1) {
         return num / conversions[c];
       }
       return num;
     });
-    extras.forEach(x => out.push(tryNumber(r[x.i])));
-    return out;
-  }).filter(r => r[colIdx('hole_id')]); // drop blank hole_id
+    extras.forEach(x => out.push(unwrapParsed(parseCoerceCellForRole(r[x.i], roles[x.i], dec))));
+    if (holeOutIdx >= 0 && (out[holeOutIdx] === null || out[holeOutIdx] === '')) continue; // drop blank hole_id
+    rows.push(out);
+    keptTokenRows.push([...finalCols.map(c => r[detected[c]]), ...extras.map(x => r[x.i])]);
+  }
 
-  return {
-    columns: [...finalCols, ...extras.map(x => x.h)],
+  const merged = {
+    columns: outCols,
     rows,
     detectedMap: detected,
     headers,
     units,
     schemaMeta: meta // Sprint F
   };
+  _attachRawTokens(merged, outCols, keptTokenRows, dec);
+  return merged;
 }
 
 /* @orebit-inline: shared/geostat/desurvey.js */
@@ -2593,8 +2666,9 @@ function mergeMultiFile(files) {
         if (traces[h] !== undefined) return traces[h];
         const sv = (surveyByHole[h] || []).slice().sort((a, b) => a.depth - b.depth);
         const uniq = sv.filter((s, i) => i === 0 || s.depth !== sv[i - 1].depth);
-        if (!uniq.length || uniq[0].depth > 0) uniq.unshift({ depth: 0, dip: positiveDown ? 90 : -90, azimuth: 0 });
         traces[h]=[];curves[h]=null;
+        if (!uniq.length) return traces[h];
+        if (uniq[0].depth > 0) uniq.unshift({ depth: 0, dip: positiveDown ? 90 : -90, azimuth: 0 });
         if (!invalidSurveyHoles.has(h)) {
           try {
             traces[h]=traceFromSurveys({x:lookup.midx,y:lookup.midy,z:lookup.midz,depth:maxTo[h]},uniq,incFromVert);
@@ -2620,6 +2694,9 @@ function mergeMultiFile(files) {
           if(zi>=0)r[zi]=pos?.z??null;
         }
       });
+      if (Object.values(curves).some(Boolean)) {
+        Object.defineProperty(merged, '_surveyCurves', { value: curves, enumerable: false, configurable: true });
+      }
     }
   }
   return merged;
@@ -2727,6 +2804,37 @@ function applyP2ColumnMapping() {
   if (subject.cols) subject.cols = newCols.slice();
   if (subject.headers) subject.headers = newCols.slice();
 
+  // Re-evaluate renamed target columns directly from original raw CSV tokens
+  // so leading zeros and literal codes like 'NA' are never lost or coerced via
+  // a previously parsed number.
+  const rt = (subject._rawTokens && Array.isArray(subject._rawTokens.tokenRows) && subject._rawTokens.tokenRows.length === subject.rows.length)
+    ? subject._rawTokens : null;
+  if (rt) {
+    rt.headers = rt.headers.map(c => renames[c] || c);
+    const roleForTarget = {
+      hole_id: 'hole_id',
+      lithology: 'category',
+      domain: 'domain',
+      from_m: 'other_numeric',
+      to_m: 'other_numeric',
+      midx: 'other_numeric',
+      midy: 'other_numeric',
+      midz: 'other_numeric',
+    };
+    const unwrapParsed = v => (v !== null && typeof v === 'object') ? v.value : v;
+    const renamedTargets = new Set(Object.values(renames));
+    for (let ci = 0; ci < newCols.length; ci++) {
+      const target = newCols[ci];
+      if (!renamedTargets.has(target) || !roleForTarget[target]) continue;
+      const ri = rt.headers.indexOf(target);
+      if (ri < 0) continue;
+      const role = roleForTarget[target];
+      for (let r = 0; r < subject.rows.length; r++) {
+        subject.rows[r][ci] = unwrapParsed(parseCoerceCellForRole(rt.tokenRows[r][ri], role, rt.decimal));
+      }
+    }
+  }
+
   if (pend) {
     // Pending import: the user's choices re-run the SAME gate. Only when every
     // required role is present does the dataset replace the active one.
@@ -2735,8 +2843,23 @@ function applyP2ColumnMapping() {
     const hi = newCols.indexOf('hole_id');
     if (subject.unmapped && hi >= 0) {
       // Rows of an unmapped file were coerced generically; a hole id is text, blank ones are not data.
-      subject.rows = subject.rows.filter(r => String(r[hi] == null ? '' : r[hi]).trim() !== '');
-      subject.rows.forEach(r => { r[hi] = String(r[hi]).trim(); });
+      if (rt) {
+        const ri = rt.headers.indexOf('hole_id');
+        const nextRows = [];
+        const nextTokens = [];
+        for (let r = 0; r < subject.rows.length; r++) {
+          const val = ri >= 0 ? parseCoerceCellForRole(rt.tokenRows[r][ri], 'hole_id', rt.decimal) : null;
+          if (val === null || val === '') continue;
+          subject.rows[r][hi] = val;
+          nextRows.push(subject.rows[r]);
+          nextTokens.push(rt.tokenRows[r]);
+        }
+        subject.rows = nextRows;
+        rt.tokenRows = nextTokens;
+      } else {
+        subject.rows = subject.rows.filter(r => String(r[hi] == null ? '' : r[hi]).trim() !== '');
+        subject.rows.forEach(r => { r[hi] = String(r[hi]).trim(); });
+      }
     }
     const report = _assayImportReport(subject, pend.rejected);
     window._lastImportReport = report;
@@ -2787,7 +2910,7 @@ function reparseWithConvention() {
     window._numberFormatMode = _numberFormatMode;
     window._delimiterMode = _delimiterMode;
   }
-  const files = (typeof window !== 'undefined' && window._lastUploadedFiles) || null;
+  const files = (typeof window !== 'undefined' && (window._refusedUploadFiles || window._lastUploadedFiles)) || null;
   if (!files || !files.length) {
     // No raw files cached (e.g. came from Stage 01 IndexedDB) — can't re-parse.
     const status = document.getElementById('uploadStatus');
@@ -2824,6 +2947,7 @@ function resetToSample() {
   // besides upload and applyBundle. D19: this used to skip the reset entirely,
   // leaving _capLog, _gradePipeline and unit overrides from whatever was active
   // before Reset to Sample was clicked.
+  window.OrebitShellBridge?.bumpDatasetRevision?.(); // an explicit reset is the newest dataset choice
   setActiveDataset(EMBEDDED_DATA, {source: DATASET_SOURCE.SAMPLE, treatments: {}, projectName: null});
   // _lastSchemaMeta is cleared HERE, not inside setActiveDataset(): this entry
   // point does NOT call parseCSV(), so no freshly-parsed metadata exists to
@@ -3051,7 +3175,7 @@ function computeDataQualityScoreP2() {
       schema: schemaScore + '/25',
       n: n,
       cvAvg: cvAvg.toFixed(2),
-      schemaSource: meta ? meta.source : 'no schema header',
+      schemaSource: meta?.source || 'no schema header',
       validationErrors: vc.bad,
       validationWarnings: vc.warn
     }
@@ -4269,6 +4393,9 @@ function renderBivariate() {
   const scN = scatterCols.length;
   const scatterGrid = { rows: scN, columns: scN, pattern: 'independent' };
 
+  // Limit SVG nodes only. Plotly keeps every pair in the trace, and
+  // recalculates the visible subset when zooming.
+  const markerLimit = 500;
   const scatterTraces = [];
   // Determine color grouping: by lithology if available, else by domain
   const lithoIdx2 = colIdx('lithology');
@@ -4305,7 +4432,7 @@ function renderBivariate() {
             scatterTraces.push({
               x: xs, y: ys,
               type: 'scatter', mode: 'markers',
-              marker: { size: 3, color: lithoColor(g), opacity: 0.5 },
+              marker: { maxdisplayed: markerLimit, size: 3, color: lithoColor(g), opacity: 0.5 },
               name: g,
               xaxis: xref, yaxis: yref,
               showlegend: row === 0 && col === 1,
@@ -4321,7 +4448,7 @@ function renderBivariate() {
           scatterTraces.push({
             x: xs, y: ys,
             type: 'scatter', mode: 'markers',
-            marker: { size: 3, color: 'var(--plot-c1)', opacity: 0.3 },
+            marker: { maxdisplayed: markerLimit, size: 3, color: 'var(--plot-c1)', opacity: 0.3 },
             name: 'samples',
             xaxis: xref, yaxis: yref,
             showlegend: row === 0 && col === 1
@@ -4454,6 +4581,7 @@ function renderBivariate() {
         ${t('asy.renderBivariate.lShapeClusterThresholdEffect')}
       </p>
       ${scatterIsCompact && n > scN ? `<p class="hint" data-bv-scatter-compact="true" data-shown="${scN}" data-total="${n}">${t('asy.bv.mobileScatterCompact').replace('{shown}', scN).replace('{total}', n)}</p>` : ''}
+      ${scatterTraces.some(tr => tr.mode === 'markers' && tr.x.length > markerLimit) ? '<p class="hint" data-bv-limited>' + t('asy.bv.limitedMarkers') + '</p>' : ''}
       <div id="bvScatter" style="height:${scN * 220}px;"></div>
     </div>`;
 
@@ -4548,6 +4676,7 @@ function renderPairRegression() {
   const sign = intercept >= 0 ? '+' : '−';
   const eqStr = `y = ${slopeStr}x ${sign} ${Math.abs(intercept).toFixed(4)}`;
 
+  const markerLimit = 2000;
   // Build selector options HTML
   const optX = numericCols.map(c => `<option value="${escapeHtml(c.name)}" ${c.name===xCol.name?'selected':''}>${escapeHtml(plotLabel(c.label + ' (' + (c.unit||c.name) + ')'))}</option>`).join('');
   const optY = numericCols.map(c => `<option value="${escapeHtml(c.name)}" ${c.name===yCol.name?'selected':''}>${escapeHtml(plotLabel(c.label + ' (' + (c.unit||c.name) + ')'))}</option>`).join('');
@@ -4569,6 +4698,7 @@ function renderPairRegression() {
         <span style="font-size:13px;"><strong>n:</strong> ${n.toLocaleString('en-US')}</span>
       </div>
       <p style="font-size:12px;color:var(--fg-mute);margin:0 0 8px 0;">${t('asy.bv.olsHintFull')}</p>
+      ${n > markerLimit ? '<p class="hint" data-bv-limited>' + t('asy.bv.limitedMarkers') + '</p>' : ''}
       <div class="grid-2">
         <div id="pairScatterPlot" style="height:360px;"></div>
         <div id="pairResidPlot" style="height:360px;"></div>
@@ -4583,7 +4713,7 @@ function renderPairRegression() {
       scatterTraces2.push({
         x: pts.map(p => p.x), y: pts.map(p => p.y),
         type: 'scatter', mode: 'markers',
-        marker: { size: 4, color: lithoColor(l), opacity: 0.6 },
+        marker: { maxdisplayed: markerLimit, size: 4, color: lithoColor(l), opacity: 0.6 },
         name: l
       });
     });
@@ -4591,7 +4721,7 @@ function renderPairRegression() {
     scatterTraces2.push({
       x: paired.map(p => p.x), y: paired.map(p => p.y),
       type: 'scatter', mode: 'markers',
-      marker: { size: 4, color: 'var(--plot-c1)', opacity: 0.4 },
+      marker: { maxdisplayed: markerLimit, size: 4, color: 'var(--plot-c1)', opacity: 0.4 },
       name: 'samples'
     });
   }
@@ -4621,7 +4751,7 @@ function renderPairRegression() {
   Plotly.newPlot('pairResidPlot', [{
     x: paired.map(p => p.x), y: residuals,
     type: 'scatter', mode: 'markers',
-    marker: { size: 4, color: residColors, opacity: 0.5 },
+    marker: { maxdisplayed: markerLimit, size: 4, color: residColors, opacity: 0.5 },
     name: 'residuals'
   }, {
     x: [xMin, xMax], y: [0, 0],
@@ -5588,7 +5718,8 @@ async function buildReviewedBoundaryMasterFile(opts){
       membershipSourceRevision:await _opcAssayDataRevision({columns,rows:DATA.rows}),parentObservationIds:context.parentObservationIds};
     const preparation=window.OrebitEstimationSpec.prepareComposites(source,membership,spec,
       {length:Number(requestedLength??document.getElementById('compLength')?.value??_reportCompositeLength()),minimumLength:0,breakAtLithology:_compBreakAtLitho()});
-    const result=window.OrebitEstimationSpec.aggregatePreparedComposites(source,preparation),elements=spec.elements.map(e=>e.elementId);
+    const posProvider=typeof _resolveAssayPositionProvider==='function'?_resolveAssayPositionProvider():{positionAt:null};
+    const result=window.OrebitEstimationSpec.aggregatePreparedComposites(source,preparation,undefined,{positionAt:posProvider.positionAt}),elements=spec.elements.map(e=>e.elementId);
     if(!result.composites.length)throw Error('NO_REVIEWED_COMPOSITES');
     const out=['hole_id,from_m,to_m,comp_length,informed_length,coverage,parent_support_m,parent_observation_ids,parent_contributions,midx,midy,midz,domain,coordinate_status,'+elements.join(',')];
     for(const row of result.composites){
@@ -5598,13 +5729,13 @@ async function buildReviewedBoundaryMasterFile(opts){
         ...elements.map(id=>row.grades[id]?.mean??'')];
       out.push(values.map(csvSafeCell).join(','));
     }
-    const crs=window.OrebitHandoff.domain()?.crs;
-    const frameLine=crs?.kind==='epsg'&&Number.isInteger(Number(crs.epsg))?`# crs=EPSG:${Number(crs.epsg)}`:'';
     const metadata=[`# orebit-schema=v1 source=assay-reviewed-boundary composite=${preparation.compositeSpec.length}m`,
       `# source_revision=${preparation.sourceRevision} membership_revision=${preparation.membershipRevision}`,
       '# hard-boundary support is measured membership overlap; parent grades reused over split support remain correlated representativity assumptions',
       '# coordinates are interpolated only within measured assay coordinate stations; blank XYZ has explicit coordinate_status',
-      frameLine,_treatmentCsvHeader().trim(),_gradeUnitsCsvHeader(elements)].filter(Boolean).join('\n');
+      _crsCsvLine(),_treatmentCsvHeader().trim(),
+      ...(typeof OrebitScreeningReport === 'object' ? [OrebitScreeningReport.labQualifiersCsvLine(_assayLabTreatment)] : []),
+      _gradeUnitsCsvHeader(elements)].filter(Boolean).join('\n');
     const filename=`reviewed-boundary-master-${preparation.compositeSpec.length}m.csv`;
     const current=()=>DATA===dataset&&OrebitHandoff.domain()===geology&&_assayHandoffSourceKey()===key&&JSON.stringify(OrebitAssayWorkflow.serialise().estimationSpec)===reviewKey;
     if(!current())throw Error('HANDOFF_SOURCE_CHANGED');
@@ -5621,18 +5752,138 @@ async function exportReviewedBoundaryComposites(opts){
     return file.result;
   }catch(error){const message=t('asy.prep.boundaryBlocked').replace('{reason}',error.code||error.message||'EXPORT_FAILED');if(mount){mount.textContent=message;mount.dataset.status='blocked';}toast(message,'warn');return false;}
 }
+// Measured spans of the approved Core solid for each DATA row, or null when there is nothing to carry.
+// Editing the data in Assay (top-cut, accepted labels) ends the match: the data goes on as it is, with a warning.
+async function approvedDomainSpans(domain){
+  if(domain?.handoff?.readiness!=='validated')return null;
+  const context=await window.OrebitAssayWorkflow?.estimationContext();
+  if(context?.membershipRevision)return Object.assign(context.parentObservationIds.map(id=>context.membershipByParent[id].spans),{revision:context.membershipRevision});
+  toast(t('asy.handoff.domainNotCarried'),'warn');
+  return null;
+}
+function _buildCoreParentCurves() {
+  if (typeof OrebitHandoff !== 'object' || typeof OrebitHandoff.contexts !== 'function' || typeof OrebitMinimumCurvature !== 'object' || typeof traceFromSurveys !== 'function') return null;
+  const ctx = OrebitHandoff.contexts().find(c => c?.project?.sourcePhase === 'Core' && c.project.phase1?.collar_csv && c.project.phase1?.survey_csv);
+  if (!ctx) return null;
+  const proj = ctx.project;
+  const coordSrc = String(proj.metadata?.coordinate_mode || proj.metadata?.coordinate_source || proj.metadata?.coordinateSource || '');
+  if (coordSrc === 'supplied-assay-midpoints') return null;
+  if (Array.isArray(DATA?.schemaMeta?.raw) && DATA.schemaMeta.raw.some(l => /^coordinates:\s*supplied-assay-midpoints/i.test(String(l).trim()))) return null;
+  if (typeof proj.phase1.merged_csv === 'string' && /^#\s*coordinates:\s*supplied-assay-midpoints/im.test(proj.phase1.merged_csv)) return null;
+  const scopeLine = Array.isArray(DATA?.schemaMeta?.raw)
+    ? (DATA.schemaMeta.raw.find(l => typeof l === 'string' && l.trim().startsWith('validation-scope: {')) || '')
+    : '';
+  const rev = proj.sourceCapsule?.revision ? `${proj.sourceCapsule.revision}|${scopeLine}` : null;
+  if (rev && _coreParentCurveCache.revision === rev) return _coreParentCurveCache.curves;
+  try {
+    const parseTbl = csv => {
+      const tok = parseDrillholeCSVTokens(csv);
+      if ((tok.shapeErrors && tok.shapeErrors.length) || !tok.headers.length) return [];
+      const dec = detectDecimalConvention(tok.tokenRows, 'auto');
+      return parseResultToObjectRows(coerceTokenRows(tok, dec));
+    };
+    const collarRows = parseTbl(proj.phase1.collar_csv);
+    const surveyRows = parseTbl(proj.phase1.survey_csv);
+    if (!collarRows.length || !surveyRows.length) return null;
+    // Core.html already converts collar/survey coordinates to metres on import
+    // (_coreApplyLengthUnit) and records metadata.source_length_unit purely as
+    // import provenance; multiplying by 0.3048 here would double-convert.
+    const lenFactor = 1;
+    const excludedHoles = new Set();
+    if (scopeLine) {
+      try {
+        const parsedScope = JSON.parse(scopeLine.trim().slice('validation-scope: '.length));
+        if (parsedScope?.schema === 'orebit-core-validation-scope' && parsedScope?.version === 1 && Array.isArray(parsedScope.excluded)) {
+          parsedScope.excluded.forEach(row => { if (row?.hole_id) excludedHoles.add(String(row.hole_id).trim()); });
+        }
+      } catch (_e) {}
+    }
+    const findKey = (obj, names) => Object.keys(obj).find(k => names.includes(k.toLowerCase().replace(/[\s\-]/g, '_')));
+    const collarByHole = Object.create(null);
+    collarRows.forEach(r => {
+      const hk = findKey(r, ['hole_id', 'holeid', 'bhid', 'dhid']);
+      const xk = findKey(r, ['x', 'midx', 'easting', 'east']);
+      const yk = findKey(r, ['y', 'midy', 'northing', 'north']);
+      const zk = findKey(r, ['z', 'midz', 'rl', 'elevation', 'elev']);
+      const dk = findKey(r, ['depth', 'max_depth', 'eoh', 'td', 'total_depth']);
+      const h = hk ? String(r[hk] ?? '').trim() : '';
+      if (!h || excludedHoles.has(h)) return;
+      const x = xk ? cellNumber(r[xk]) * lenFactor : NaN, y = yk ? cellNumber(r[yk]) * lenFactor : NaN, z = zk ? cellNumber(r[zk]) * lenFactor : NaN;
+      if (isFinite(x) && isFinite(y) && isFinite(z)) collarByHole[h] = { x, y, z, depth: dk ? cellNumber(r[dk]) * lenFactor : 0 };
+    });
+    const surveyByHole = Object.create(null);
+    surveyRows.forEach(r => {
+      const hk = findKey(r, ['hole_id', 'holeid', 'bhid', 'dhid']);
+      const dk = findKey(r, ['depth', 'md', 'at', 'survey_depth']);
+      const dipK = findKey(r, ['dip', 'incl', 'inclination']);
+      const azK = findKey(r, ['azimuth', 'azm', 'azi', 'bearing']);
+      const h = hk ? String(r[hk] ?? '').trim() : '';
+      if (!h || excludedHoles.has(h)) return;
+      const d = dk ? cellNumber(r[dk]) * lenFactor : NaN, dip = dipK ? cellNumber(r[dipK]) : NaN, az = azK ? cellNumber(r[azK]) : NaN;
+      if (isFinite(d) && isFinite(dip) && isFinite(az)) (surveyByHole[h] = surveyByHole[h] || []).push({ depth: d, dip, azimuth: az });
+    });
+    const allDips = [].concat(...Object.values(surveyByHole)).map(s => s.dip).filter(d => Math.abs(d) > 1).sort((a, b) => a - b);
+    const positiveDown = allDips.length > 0 && allDips[Math.floor(allDips.length / 2)] > 0;
+    const incFromVert = positiveDown ? (dip => Math.PI / 180 * (90 - dip)) : (dip => Math.PI / 180 * (90 + dip));
+    const curves = Object.create(null);
+    const maxTo = Object.create(null);
+    const hi = colIdx('hole_id'), ti = colIdx('to_m');
+    if (typeof DATA !== 'undefined' && DATA?.rows && hi >= 0 && ti >= 0) {
+      DATA.rows.forEach(r => { const h = String(r[hi]).trim(), t = cellNumber(r[ti]); if (isFinite(t) && !(maxTo[h] >= t)) maxTo[h] = t; });
+    }
+    Object.keys(collarByHole).forEach(h => {
+      const sv = (surveyByHole[h] || []).slice().sort((a, b) => a.depth - b.depth);
+      const uniq = sv.filter((s, i) => i === 0 || s.depth !== sv[i - 1].depth);
+      if (!uniq.length) return;
+      if (OrebitMinimumCurvature.issues(uniq.map(row => ({ ...row, hole_id: h })), incFromVert).length) return;
+      if (uniq[0].depth > 0) uniq.unshift({ depth: 0, dip: positiveDown ? 90 : -90, azimuth: 0 });
+      try {
+        const reach = Math.max(isFinite(collarByHole[h].depth) ? collarByHole[h].depth : 0, maxTo[h] || 0, uniq[uniq.length - 1].depth);
+        const trace = traceFromSurveys({ x: collarByHole[h].x, y: collarByHole[h].y, z: collarByHole[h].z, depth: reach }, uniq, incFromVert);
+        curves[h] = OrebitMinimumCurvature.prepare(trace, uniq, incFromVert);
+      } catch (_e) {}
+    });
+    const out = Object.keys(curves).length ? curves : null;
+    if (rev) _coreParentCurveCache = { revision: rev, curves: out };
+    return out;
+  } catch (_e) { return null; }
+}
+
+function _resolveAssayPositionProvider() {
+  if (_assaySurveyCurves && Object.values(_assaySurveyCurves).some(Boolean)) {
+    return { positionAt: (hole, md) => _assaySurveyCurves[String(hole)]?.atMD(md) ?? null, basis: 'survey' };
+  }
+  const parentCurves = _buildCoreParentCurves();
+  if (parentCurves) {
+    return { positionAt: (hole, md) => parentCurves[String(hole)]?.atMD(md) ?? null, basis: 'survey' };
+  }
+  return { positionAt: null, basis: 'midpoint-only' };
+}
+
 async function sendResourceHandoff(quiet,sameWindow,panel){
   if(!DATA?.rows?.length)return false;
   if (quiet !== true && typeof OrebitRevision !== 'undefined' && !(await OrebitRevision.confirmExport())) return false;
   if(typeof OrebitRevision!=='undefined')OrebitRevision.register('Resource',()=>sendResourceHandoff(true));
+  await OrebitHandoff.domainReady();
   const dataset=DATA,geology=OrebitHandoff.domain(),key=_assayHandoffSourceKey(),reviewKey=JSON.stringify(window.OrebitAssayWorkflow?.serialise().estimationSpec);
   let pendingWindow;
   if(!window.__OREBIT_RT__&&quiet!==true&&sameWindow!==true){try{pendingWindow=window.open('','_blank');}catch(error){pendingWindow=null;}}
   try{
     const spec=window.OrebitAssayWorkflow?.serialise().estimationSpec;
     // A stale/invalid approved review must block, never silently fall back to
-    // the wider legacy population. No review retains the screening export.
-    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(()=>exportMasterForEstimation({_allowStale:true}));
+    // the wider legacy population. No review retains the screening export,
+    // cut and labelled at the solid the geologist approved in Core.
+    const domainSpans=spec?null:await approvedDomainSpans(geology);
+    if(!spec&&!domainSpans&&(geology?.handoff?.readiness==='validated'||geology?.domains?.some(d=>d.build?.review))){
+      if(quiet===true||!await orebitConfirm(t('asy.handoff.confirmDomainLoss'),{initialFocus:'cancel'})){
+        pendingWindow?.close();
+        return false;
+      }
+    }
+    // Support exactly on the solid face is never assigned, so perimeter holes can drop out. Say how much.
+    const metres=domainSpans?approvedDomainMetres(domainSpans):null,unassigned=metres?(metres.states.boundary||0)+(metres.states.ambiguous||0):0;
+    if(unassigned>0&&!quiet)toast(t('asy.handoff.domainBoundary').replace('{m}',unassigned.toFixed(1)).replace('{h}',boundaryOnlyHoles(domainSpans).length),'warn');
+    const file=spec?await buildReviewedBoundaryMasterFile():OrebitHandoff.capture(()=>exportMasterForEstimation({_allowStale:true,domainSpans}));
     if(!file)throw Error('HANDOFF_EXPORT_UNAVAILABLE');
     const current=()=>DATA===dataset&&OrebitHandoff.domain()===geology&&_assayHandoffSourceKey()===key&&JSON.stringify(OrebitAssayWorkflow.serialise().estimationSpec)===reviewKey;
     if(!current())throw Error('HANDOFF_SOURCE_CHANGED');
@@ -6054,7 +6305,7 @@ function renderStats() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${escapeHtml(meta.label)} (${escapeHtml(meta.unit)}) — ${t('asy.st.detailStats')}</h3>
-        <select id="statsElementSelect" onchange="renderStats()" style="padding:4px 10px;font-size:13px;">
+        <select id="statsElementSelect" aria-label="${t('asy.element')}" onchange="renderStats()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -6666,7 +6917,7 @@ function renderTopCut() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.tc.detailTitle').replace('{e}', escapeHtml(meta.label)).replace('{u}', escapeHtml(meta.unit))}</h3>
-        <select id="tcElementSelect" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
+        <select id="tcElementSelect" aria-label="${t('asy.element')}" onchange="renderTopCut()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -7235,6 +7486,11 @@ function dataTreatmentLog() {
 // actually go; without the record travelling too, the receiver sees capped grades
 // with nothing saying they were capped. Every export already writes '#' comment
 // headers, so the record goes there.
+function _crsCsvLine() {
+  const frame = window.OrebitHandoff?.domain?.()?.crs;
+  const crs = frame?.kind === 'epsg' && Number.isInteger(Number(frame.epsg)) ? 'EPSG:' + Number(frame.epsg) : String(DATA?.schemaMeta?.crs || '').replace(/\s+/g, ' ').trim();
+  return crs ? '# crs=' + crs : '';
+}
 function _treatmentCsvHeader() {
   let items = [];
   try { items = dataTreatmentLog(); } catch (e) { return ''; }
@@ -7718,7 +7974,7 @@ function renderLithoBoxplot() {
     <div class="card" style="border-left:4px solid ${meta.color};">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;color:var(--fg);">${colorSwatch(meta.color)}${t('asy.lm.perLithoTitle').replace('{e}', meta.label).replace('{u}', meta.unit)}</h3>
-        <select id="lithoElementSelect" onchange="renderLithoBoxplot()" style="padding:4px 10px;font-size:13px;">
+        <select id="lithoElementSelect" aria-label="${t('asy.element')}" onchange="renderLithoBoxplot()" style="padding:4px 10px;font-size:13px;">
           ${elems.map(e => `<option value="${escapeHtml(e)}" ${e===elemCol?'selected':''}>${escapeHtml(plotLabel(elementMeta(e).label + ' (' + elementMeta(e).unit + ')'))}</option>`).join('')}
         </select>
       </div>
@@ -10319,6 +10575,38 @@ function exportMasterForEstimation(opts) {
   return _exportScreeningMasterForEstimation(opts);
 }
 
+// Metres of assayed interval per membership state: what the solid took and what it left.
+function approvedDomainMetres(spans) {
+  const inside = Object.create(null), states = Object.create(null);
+  spans.flat().forEach(s => {
+    const len = s.exitMD - s.entryMD;
+    if (s.state === 'inside' && s.geologicalDomainId) inside[s.geologicalDomainId] = (inside[s.geologicalDomainId] || 0) + len;
+    else states[s.state] = (states[s.state] || 0) + len;
+  });
+  return { inside, states };
+}
+// Holes that touch the solid face but have no metre inside it: the domain loses them completely.
+function boundaryOnlyHoles(spans) {
+  const touch = new Set(), inside = new Set(), hi = colIdx('hole_id');
+  spans.forEach((row, i) => row.forEach(s => {
+    if (s.state === 'inside') inside.add(String(DATA.rows[i][hi]));
+    else if (s.state !== 'outside') touch.add(String(DATA.rows[i][hi]));
+  }));
+  return [...touch].filter(h => !inside.has(h));
+}
+function _approvedDomainCsvLines(spans) {
+  const lost = boundaryOnlyHoles(spans);
+  const { inside, states } = approvedDomainMetres(spans);
+  const rev = String(spans.revision ?? '').replace(/[\r\n]/g, ' ');
+  const parts = [
+    ...Object.keys(inside).sort().map(k => `${String(k).replace(/[\r\n]/g, ' ')}=${inside[k].toFixed(2)}`),
+    ...Object.keys(states).sort().map(k => `${String(k).replace(/[\r\n]/g, ' ')}=${states[k].toFixed(2)}`)
+  ];
+  return [`# approved domain: composites cut at the measured solid boundary; membership_revision=${rev}`,
+    `# approved domain metres: ${parts.join('; ')}; only a domain code is labelled, the rest is Unassigned`,
+    ...(lost.length ? [`# approved domain: ${lost.length} hole(s) lie on the solid boundary with no metre inside, a geologist should check them: ${lost.join(', ').replace(/[\r\n]/g, ' ')}`] : [])];
+}
+
 // Synchronous screening serializer for an unreviewed population/protocol fixture.
 // Reviewed UI actions go through exportMasterForEstimation or sendResourceHandoff.
 function _exportScreeningMasterForEstimation(opts) {
@@ -10328,7 +10616,8 @@ function _exportScreeningMasterForEstimation(opts) {
 
   const compLengthEl = document.getElementById('compLength');
   const compositeLen = (opts && opts.length) || (compLengthEl && parseFloat(compLengthEl.value)) || 1.0;
-  const result = computeComposites(compositeLen, 0.5, _compBreakAtLitho());
+  const domainSpans = opts?.domainSpans || null;
+  const result = computeComposites(compositeLen, 0.5, _compBreakAtLitho(), !domainSpans, domainSpans);
   if (!result || !result.composites.length) { toast(t('asy.exportMasterForEstimation.compositeComputationFailed'), 'bad'); return; }
 
   // Build a depth → domain lookup per hole from ALL raw intervals (not just the
@@ -10405,10 +10694,15 @@ function _exportScreeningMasterForEstimation(opts) {
       .sort((a, b) => a.d - b.d)
       .filter((p, i, a) => i === 0 || p.d > a[i - 1].d);
   });
+  const posProvider = _resolveAssayPositionProvider();
   const xyzAtDepth = (hole, depth) => {
+    if (typeof posProvider.positionAt === 'function') {
+      const sp = posProvider.positionAt(hole, depth);
+      return (sp && isFinite(sp.x) && isFinite(sp.y) && isFinite(sp.z)) ? sp : null;
+    }
     const st = stationsByHole[hole] || [];
     if (!st.length) return null;
-    if (st.length === 1) return st[0];
+    if (st.length === 1) return Math.abs(depth - st[0].d) < 1e-9 ? st[0] : null;
     let i = 0;
     while (i < st.length - 2 && st[i + 1].d < depth) i++;
     const a = st[i], b = st[i + 1], f = (depth - a.d) / (b.d - a.d);
@@ -10474,9 +10768,13 @@ function _exportScreeningMasterForEstimation(opts) {
     `# Generated by Orebit GeoSuite ${window.OREBIT_VERSION} · ${new Date().toISOString().replace('T',' ').slice(0,19)} · orebit.id`,
     `# orebit-schema=v1 source=phase2-eda composite=${compositeLen}m`,
     unitsLine,
+    ...(_crsCsvLine() ? [_crsCsvLine()] : []),
     ...(sgIdx >= 0 ? ['# auxiliary units: specific_gravity=unitless (dimensionless; not bulk density)'] : []),
-    '# notes: composited length-weighted; domain inherited from raw interval at midpoint; midx/midy/midz interpolated along the hole at the composite mid-depth',
+    ...(domainSpans ? _approvedDomainCsvLines(domainSpans) : []),
+    `# notes: composited length-weighted; ${domainSpans ? 'domain measured inside the approved solid' : 'domain inherited from raw interval at midpoint'}; ${posProvider.basis === 'survey' ? 'midx/midy/midz located on the measured drillhole trace at the composite mid-depth' : 'midx/midy/midz interpolated along supplied assay stations at the composite mid-depth'}`,
+    `# coordinate-basis: ${posProvider.basis}`,
     ...OrebitScreeningReport.sourceScope(DATA?.schemaMeta).lines,
+    ...(OrebitScreeningReport.labQualifiersCsvLine(_assayLabTreatment) ? [OrebitScreeningReport.labQualifiersCsvLine(_assayLabTreatment)] : []),
     ...coverageLines,
     ...(capLines.length ? capLines : ['# topcut: none active']),
     ...treatmentLines,
@@ -11222,6 +11520,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
     OrebitScreeningReport.append(pdf,'Assay',[
         ['Grade statistics population',`Finite nonnegative current values including zeros: n=0; loaded rows ${DATA.rows.length}`],
         ['Actual treatment record',_treatmentCsvHeader()],
+        ['Laboratory limit treatment',OrebitScreeningReport.formatLabTreatment(_assayLabTreatment)],
         ['Method justification',methodBasis],
         ['Result',noGrades]
       ]);
@@ -11910,6 +12209,7 @@ if (!DATA) { toast(t('asy.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
       ['Commodity',elemCol],
       ['Grade statistics population',`Finite nonnegative current values including zeros: n=${vals.length}. This is not an archived pre-treatment raw population.`],
       ['Actual treatment record',_treatmentCsvHeader()],
+      ['Laboratory limit treatment',OrebitScreeningReport.formatLabTreatment(_assayLabTreatment)],
       ['Hypothetical sensitivity','P99 capping in comparison tables is illustrative only. It is not applied to the reported composite population.'],
       ['Domain definition',domainDescription],
       ['Statistical population decisions',(window._domainDecisionHistory || []).map(event=>event.action+' · '+event.at+' · '+event.reason).join('\n') || 'No statistical population decision applied'],

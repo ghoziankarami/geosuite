@@ -36,6 +36,32 @@ close(pinch.volume,4000/3,'pinch end rule closes to a point half the spacing bey
 ok(zero.extension.before===0 && half.extension.before===5 && pinch.extension.after===5,'end extensions are recorded');
 ok(zero.validation.geologistReview===false,'geologist review is never implied');
 
+const reversed=L.sectionLoft([
+  {origin:[0,0],azimuth:90,points:square(10,[15,5])},
+  {origin:[0,10],azimuth:270,points:square(10,[-15,5])}
+],'zero','rightmost').r;
+close(reversed.volume,1000,'opposite viewing direction preserves volume');
+ok(reversed.status==='solid'&&reversed.mesh.v.every(([x])=>x>=10-1e-8&&x<=20+1e-8),'opposite viewing direction keeps world vertices on the same side');
+const many=Array.from({length:2498},(_,station)=>({station,ring:square(10)}));
+refuses(()=>run(many,'half'),'DOMAIN_LOFT_BUDGET','half extensions count before allocating the interpolation grid');
+
+// SAP-36 (domain_native_fixture.py, grid_size=6): on each east-west
+// section the roof deepens 5 m across 100 m, with constant 6 m thickness.
+const sapPlane=P.sectionPlane([700000,9800000,100],90);
+const sapSection=station=>{
+  const top=4+station/40;
+  return {station,ring:[[0,top],[100,top+5],[100,top+11],[0,top+6]]};
+};
+const sapDraft=run([40,60].map(sapSection),'zero',sapPlane);
+const sapFull=run([0,20,40,60,80,100].map(sapSection),'zero',sapPlane);
+for(const [solid,width] of [[sapDraft,20],[sapFull,100]]) {
+  const expected=100*6*width;
+  close(solid.volume,expected,'SAP-36 volume at section width '+width);
+  close(Math.abs(independentSurfaceVolume(solid.mesh)),expected,'SAP-36 surface integral');
+  ok(solid.status==='solid' && solid.validation.geologistReview===false,'SAP-36 requires separate review');
+}
+close(sapDraft.volume/sapFull.volume,0.2,'two central sections cannot represent the entire domain');
+
 // Frustum: 10 x 10 to 20 x 20, 10 m apart = h/3 (A1 + A2 + sqrt(A1 A2)).
 close(run([{station:0,ring:square(10)},{station:10,ring:square(20)}],'zero').volume,10/3*(100+400+200),'square frustum volume');
 // Sheared prism: same square shifted 5 m along the section; Cavalieri keeps 1,000 m3.

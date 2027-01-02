@@ -120,6 +120,264 @@ def native_literal_headers(browser, base, language, viewport):
         context.close()
 
 
+def case_lab_limit_roundtrip(browser, base):
+    """GSQ-03 / WP-152: laboratory qualifiers survive import, edits, undo, row delete, save/reopen and tamper checks."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 900})
+    try:
+        page = ctx.new_page()
+        page_errors = []
+        page.on('pageerror', lambda e: page_errors.append(str(e)))
+        page.goto(f'{base}/Core.html', wait_until='load', timeout=60000)
+        page.wait_for_function('() => window.__i18nBooted === true && typeof safeRender === "function"')
+        page.evaluate('''() => {
+          document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove());
+          window.__labQualRenderErrors=[];const orig=window.safeRender;
+          window.safeRender=(l,fn)=>orig(l,()=>{try{return fn();}catch(e){window.__labQualRenderErrors.push(l+':'+e.message);throw e;}});
+          safeRender('labqual-canary',()=>{throw Error('labqual-canary');});
+        }''')
+        check(page.evaluate("window.__labQualRenderErrors.splice(0).some(v=>v.includes('labqual-canary'))"),
+              'GSQ-03 swallowed-render detector canary is live')
+
+        # 1) Upload dot-decimal assay CSV with six distinct cases: <0.2, 0.1, >10, 10, 0, blank
+        dot_csv = (
+            'hole_id,from_m,to_m,au_gpt\n'
+            'LH1,0,1,<0.2\n'
+            'LH1,1,2,0.1\n'
+            'LH1,2,3,>10\n'
+            'LH1,3,4,10\n'
+            'LH1,4,5,0\n'
+            'LH1,5,6,\n'
+        ).encode('utf-8')
+        collar_csv = b'hole_id,x,y,z,depth\nLH1,100,200,300,10\n'
+        survey_csv = b'hole_id,depth,dip,azimuth\nLH1,0,-90,0\n'
+        geology_csv = b'hole_id,from_m,to_m,lithology\nLH1,0,6,SAP\n'
+        page.locator('#fileInput').set_input_files([
+            {'name': 'collar.csv', 'mimeType': 'text/csv', 'buffer': collar_csv},
+            {'name': 'survey.csv', 'mimeType': 'text/csv', 'buffer': survey_csv},
+            {'name': 'assay.csv', 'mimeType': 'text/csv', 'buffer': dot_csv},
+            {'name': 'geology.csv', 'mimeType': 'text/csv', 'buffer': geology_csv},
+        ])
+        page.wait_for_function('() => !STATE.isSample.assay && STATE.assay.length === 6 && STATE.assay[0].hole_id === "LH1"')
+
+        saved = page.evaluate("""async () => {
+          const bundle = await OrebitProject.save('lab-qual-core');
+          return {
+            values: STATE.assay.map(r => r.au_gpt),
+            qualifiers: bundle.phase1.labQualifiers,
+            revision: bundle.sourceCapsule.revision,
+            bundle,
+          };
+        }""")
+        check(saved['values'][:6] == [0.1, 0.1, 10, 10, 0, None],
+              'Core keeps numeric half-DL / lower-bound / equality / blank assay values')
+        entries = (saved['qualifiers'] or {}).get('entries', [])
+        check([(q['row'], q['token'], q['kind'], q['limit']) for q in entries] == [
+            (0, '<0.2', 'below', 0.2),
+            (2, '>10', 'above', 10),
+        ], 'Core records exact labQualifiers for <0.2 and >10 while omitting plain 0.1, 10, 0, blank')
+
+        # 2) Save .orebit & reopen preserves qualifiers and exact capsule revision
+        reopened = page.evaluate("""async (bundle) => {
+          const original = JSON.stringify(bundle.phase1.labQualifiers);
+          const originalRev = bundle.sourceCapsule.revision;
+          resetToSample({notify: false});
+          const afterReset = STATE.labQualifiers;
+          await applyBundle(bundle, {quiet: true});
+          const resaved = await OrebitProject.save('lab-qual-core-reopened');
+          return {
+            afterResetNull: afterReset === null,
+            restored: JSON.stringify(STATE.labQualifiers),
+            original,
+            originalRev,
+            resavedRev: resaved.sourceCapsule.revision,
+          };
+        }""", saved['bundle'])
+        check(reopened['afterResetNull'] and reopened['restored'] == reopened['original'] and reopened['resavedRev'] == reopened['originalRev'],
+              'Core save/reopen restores exact labQualifiers and capsule revision; resetToSample clears them')
+
+        # 3) Cell edit + Undo restores qualifier; row delete + Undo restores qualifier; committed delete reindexes row 2 -> row 1
+        edit_res = page.evaluate("""async () => {
+          setCellValue('assay', 0, 'au_gpt', 0.5, false);
+          const clearedDuringEdit = _activeLabQualifier(0, 'au_gpt');
+          undoLast();
+          const restoredAfterEditUndo = _activeLabQualifier(0, 'au_gpt');
+          deleteRow('assay', 0, false);
+          undoLast();
+          const deletedClearedAfterUndo = !STATE.deletedIdx.assay.has(0);
+          const qualAfterDeleteUndo = _activeLabQualifier(0, 'au_gpt');
+          deleteRow('assay', 0, false);
+          applyChanges('assay');
+          const afterCommit = JSON.parse(JSON.stringify(STATE.labQualifiers));
+          return { clearedDuringEdit, restoredAfterEditUndo, deletedClearedAfterUndo, qualAfterDeleteUndo, afterCommit };
+        }""")
+        check(edit_res['clearedDuringEdit'] is None and edit_res['restoredAfterEditUndo'] == {'token': '<0.2', 'kind': 'below', 'limit': 0.2},
+              'Core cell edit clears qualifier and Undo restores it')
+        check(edit_res['deletedClearedAfterUndo'] and edit_res['qualAfterDeleteUndo'] == {'token': '<0.2', 'kind': 'below', 'limit': 0.2},
+              'Core row delete + Undo preserves row and its qualifier')
+        check([(q['row'], q['token'], q['kind'], q['limit']) for q in edit_res['afterCommit']['entries']] == [
+            (1, '>10', 'above', 10),
+        ], 'Committed deletion of row 0 reindexes qualifier from row 2 to row 1')
+
+        # 3b) UI editCell no-op preserves existing qualifier (B1); new-row add -> qualify -> delete -> Undo -> delete -> apply/save (B2)
+        ui_res = page.evaluate("""async () => {
+          showTab(5);
+          rerenderTable('assay');
+          const cell = document.querySelector('#tab5 tr[data-idx="1"] td[data-col="au_gpt"]');
+          const beforeVal = STATE.assay[1].au_gpt;
+          const beforeQual = _activeLabQualifier(1, 'au_gpt');
+          editCell(cell, 'assay', 1, 'au_gpt', false);
+          const inp = cell.querySelector('input');
+          const seeded = inp ? inp.value : null;
+          if (inp) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          const afterNoopQual = _activeLabQualifier(1, 'au_gpt');
+          const afterNoopVal = STATE.assay[1].au_gpt;
+          // New row add + qualify + delete + undo + delete + apply + save
+          const baseLen = STATE.assay.length;
+          addNewRow('assay');
+          addNewRow('assay');
+          setCellValue('assay', baseLen, 'au_gpt', 0.1, true, null, { hasLabQualifier: true, labQualifier: { token: '<0.2', kind: 'below', limit: 0.2 } });
+          setCellValue('assay', baseLen + 1, 'au_gpt', 10, true, null, { hasLabQualifier: true, labQualifier: { token: '>10', kind: 'above', limit: 10 } });
+          deleteRow('assay', baseLen, true);
+          const afterDelSecondRowQual = _activeLabQualifier(baseLen, 'au_gpt');
+          undoLast();
+          const afterUndoFirstQual = _activeLabQualifier(baseLen, 'au_gpt');
+          const afterUndoSecondQual = _activeLabQualifier(baseLen + 1, 'au_gpt');
+          deleteRow('assay', baseLen, true);
+          applyChanges('assay');
+          const savedAfterNewDel = await OrebitProject.save('lab-qual-new-row-del');
+          return {
+            beforeVal, beforeQual, seeded, afterNoopQual, afterNoopVal,
+            afterDelSecondRowQual, afterUndoFirstQual, afterUndoSecondQual,
+            finalEntries: savedAfterNewDel.phase1.labQualifiers.entries,
+            finalRowCount: STATE.assay.length,
+            baseLen,
+          };
+        }""")
+        check(ui_res['seeded'] == '>10' and ui_res['afterNoopQual'] == {'token': '>10', 'kind': 'above', 'limit': 10} and ui_res['afterNoopVal'] == ui_res['beforeVal'],
+              'editCell seeds qualifier token and preserves it on no-op Enter (B1)')
+        check(ui_res['afterDelSecondRowQual'] == {'token': '>10', 'kind': 'above', 'limit': 10}
+              and ui_res['afterUndoFirstQual'] == {'token': '<0.2', 'kind': 'below', 'limit': 0.2}
+              and ui_res['afterUndoSecondQual'] == {'token': '>10', 'kind': 'above', 'limit': 10},
+              'Deleting and undoing a qualified new row shifts and restores new-row qualifiers (B2)')
+        check(ui_res['finalRowCount'] == ui_res['baseLen'] + 1
+              and [(q['row'], q['token']) for q in ui_res['finalEntries']] == [(1, '>10'), (ui_res['baseLen'], '>10')],
+              'Committed new-row deletion saves valid reindexed qualifiers with zero leakage (B2)')
+
+        # 4) Rejection checks (invalid row index, non-grade role, bad limit/token mismatch, cross-decimal 10x/100x, duplicate pair, tampered sealed bundle)
+        reject_res = page.evaluate("""async (bundle) => {
+          const cols = ['hole_id', 'from_m', 'to_m', 'au_gpt'];
+          const badCases = [
+            ['bad-row', {version:1, entries:[{row:99, column:'au_gpt', token:'<0.2', kind:'below', limit:0.2}]}],
+            ['non-grade', {version:1, entries:[{row:0, column:'hole_id', token:'<0.2', kind:'below', limit:0.2}]}],
+            ['limit-mismatch', {version:1, entries:[{row:0, column:'au_gpt', token:'<0.2', kind:'below', limit:0.5}]}],
+            ['kind-mismatch', {version:1, entries:[{row:0, column:'au_gpt', token:'<0.2', kind:'above', limit:0.2}]}],
+            ['cross-dec-dot-10x', {version:1, entries:[{row:0, column:'au_gpt', token:'<0.2', kind:'below', limit:2}]}],
+            ['cross-dec-comma-10x', {version:1, entries:[{row:0, column:'au_gpt', token:'<0,2', kind:'below', limit:2}]}],
+            ['cross-dec-dot-100x', {version:1, entries:[{row:0, column:'au_gpt', token:'<0.05', kind:'below', limit:5}]}],
+            ['cross-dec-above-10x', {version:1, entries:[{row:0, column:'au_gpt', token:'>10.5', kind:'above', limit:105}]}],
+            ['duplicate-pair', {version:1, entries:[{row:0, column:'au_gpt', token:'<0.2', kind:'below', limit:0.2}, {row:0, column:'au_gpt', token:'<0.5', kind:'below', limit:0.5}]}],
+          ];
+          const results = {};
+          for (const [name, payload] of badCases) {
+            try { validateLabQualifiers(payload, cols, 6); results[name] = 'ACCEPTED'; }
+            catch (e) { results[name] = e.code || e.message; }
+          }
+          await applyBundle(bundle, {quiet: true});
+          const beforeRev = (await OrebitProject.save('lab-qual-before-refusal')).sourceCapsule.revision;
+          const tampered = structuredClone(bundle);
+          tampered.phase1.labQualifiers.entries[0].token = '<0.5';
+          tampered.phase1.labQualifiers.entries[0].limit = 0.5;
+          let tamperCode = '';
+          try { await applyBundle(tampered, {quiet: true}); } catch (e) { tamperCode = e.code || e.message; }
+          const afterRev = (await OrebitProject.save('lab-qual-after-refusal')).sourceCapsule.revision;
+          return { results, tamperCode, revUnchanged: beforeRev === afterRev };
+        }""", saved['bundle'])
+        for case_name, code in reject_res['results'].items():
+            check(code == 'PROJECT_LAB_QUALIFIERS_INVALID', f'validateLabQualifiers rejects {case_name}: {code}')
+        check(reject_res['tamperCode'] == 'PROJECT_SOURCE_REVISION_MISMATCH:assay' and reject_res['revUnchanged'],
+              'Tampered labQualifiers on sealed Core bundle is refused and active revision is unchanged')
+
+        # 5) Semicolon CSV with comma decimal <0,2
+        semi_csv = (
+            'hole_id;from_m;to_m;au_gpt\n'
+            'LH1;0;1;<0,2\n'
+            'LH1;1;2;0,5\n'
+        ).encode('utf-8')
+        page.locator('#fileInput').set_input_files([
+            {'name': 'assay_semi.csv', 'mimeType': 'text/csv', 'buffer': semi_csv},
+        ])
+        page.wait_for_function('() => STATE.assay.length === 2 && STATE.assay[0].au_gpt === 0.1')
+        semi_qual = page.evaluate("""async () => {
+          const b = await OrebitProject.save('lab-qual-semi');
+          showTab(5);
+          rerenderTable('assay');
+          const cell = document.querySelector('#tab5 tr[data-idx="1"] td[data-col="au_gpt"]');
+          editCell(cell, 'assay', 1, 'au_gpt', false);
+          const inp = cell.querySelector('input');
+          if (inp) { inp.value = '<0,2'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }
+          const commaEditQual = _activeLabQualifier(1, 'au_gpt');
+          const commaEditVal = (STATE.edits.assay.get(1) || {}).au_gpt;
+          undoLast();
+          return { vals: STATE.assay.map(r => r.au_gpt), qual: b.phase1.labQualifiers, rev: b.sourceCapsule.revision, commaEditQual, commaEditVal };
+        }""")
+        check(semi_qual['vals'] == [0.1, 0.5] and [(q['row'], q['token'], q['kind'], q['limit']) for q in semi_qual['qual']['entries']] == [(0, '<0,2', 'below', 0.2)],
+              'Semicolon CSV with <0,2 preserves qualifier and 0.1 numeric value')
+        check(semi_qual['commaEditQual'] == {'token': '<0,2', 'kind': 'below', 'limit': 0.2} and semi_qual['commaEditVal'] == 0.1,
+              'editCell accepts comma-decimal qualifier <0,2 in comma-decimal dataset (B1)')
+
+        # 6) Clean dataset replacement clears old qualifiers and yields entries: []
+        clean_csv = b'hole_id,from_m,to_m,au_gpt\nLH1,0,1,0.5\nLH1,1,2,1.5\n'
+        page.locator('#fileInput').set_input_files([
+            {'name': 'assay_clean.csv', 'mimeType': 'text/csv', 'buffer': clean_csv},
+        ])
+        page.wait_for_function('() => STATE.assay.length === 2 && STATE.assay[0].au_gpt === 0.5')
+        clean_qual = page.evaluate('() => JSON.parse(JSON.stringify(STATE.labQualifiers))')
+        check(clean_qual == {'version': 1, 'entries': []},
+              'Clean assay replacement clears previous qualifiers and records entries: []')
+
+        check(not page_errors and not page.evaluate('window.__labQualRenderErrors.length'),
+              'GSQ-03 Core lab-qualifier roundtrip has no page or swallowed-render errors')
+    finally:
+        ctx.close()
+
+    # 7) Optional data.labQualifiers seal / validate / tamper checks on Assay & Resource
+    for mod in ('Assay', 'Resource'):
+        mctx = browser.new_context()
+        try:
+            mp = mctx.new_page()
+            merrs = []
+            mp.on('pageerror', lambda e: merrs.append(str(e)))
+            mp.goto(f'{base}/{mod}.html', wait_until='load', timeout=60000)
+            mp.wait_for_function('() => window.__i18nBooted === true && typeof sealProjectCapsule === "function"')
+            res = mp.evaluate("""async (phase) => {
+              const baseBundle = {
+                schema: 'orebit-project', schemaVersion: 3, sourcePhase: phase,
+                data: { cols: ['hole_id', 'from_m', 'to_m', 'au_gpt'], rows: [['H1', 0, 1, 0.1]] },
+              };
+              const withoutQual = structuredClone(baseBundle);
+              await sealProjectCapsule(withoutQual);
+              const withQual = structuredClone(baseBundle);
+              withQual.data.labQualifiers = { version: 1, entries: [{ row: 0, column: 'au_gpt', token: '<0.2', kind: 'below', limit: 0.2 }] };
+              await sealProjectCapsule(withQual);
+              const valid = await validateProjectCapsule(withQual);
+              const tampered = structuredClone(withQual);
+              tampered.data.labQualifiers.entries[0].limit = 0.4;
+              tampered.data.labQualifiers.entries[0].token = '<0.4';
+              let tamperCode = '';
+              try { await validateProjectCapsule(tampered); } catch (e) { tamperCode = e.code || e.message; }
+              return {
+                revDiffers: withoutQual.sourceCapsule.revision !== withQual.sourceCapsule.revision,
+                validRev: valid.revision === withQual.sourceCapsule.revision,
+                tamperCode,
+              };
+            }""", mod)
+            check(res['revDiffers'] and res['validRev'] and res['tamperCode'].startswith('PROJECT_SOURCE_REVISION_MISMATCH'),
+                  f'{mod} optional data.labQualifiers seals into capsule revision and rejects tamper')
+            check(not merrs, f'{mod} optional data.labQualifiers check has no page errors')
+        finally:
+            mctx.close()
+
+
 try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -573,6 +831,7 @@ try:
         finally:
             qck_ctx.close()
 
+        case_lab_limit_roundtrip(browser, f'http://127.0.0.1:{server.server_port}')
         browser.close()
 finally:
     server.shutdown()

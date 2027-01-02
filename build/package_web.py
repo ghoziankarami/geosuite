@@ -11,6 +11,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = [
+    "GeoSuite.html",
     "Core.html",
     "Assay.html",
     "Resource.html",
@@ -35,6 +36,13 @@ def package(root, output, source_ref="local-unrecorded"):
         raise ValueError("Incomplete build; missing: " + ", ".join(missing))
     version = json.loads((root / "package.json").read_text())["version"]
     files = {"dist/" + name: (dist / name).read_bytes() for name in REQUIRED}
+    for name, data in files.items():
+        if (
+            name.endswith(".html")
+            and f'<meta name="product-version" content="v{version}">'.encode()
+            not in data[:2500]
+        ):
+            raise ValueError(f"Stale {name}, expected v{version}")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         files[name] = (root / name).read_bytes()
     files["START-HERE.txt"] = (
@@ -42,7 +50,7 @@ def package(root, output, source_ref="local-unrecorded"):
         "Extract the whole ZIP, including dist/vendor and dist/pwa.\n"
         "From this folder run: python3 -m http.server 8767 --bind 127.0.0.1 -d dist\n"
         "Windows: py -3 -m http.server 8767 --bind 127.0.0.1 -d dist\n"
-        "Open http://127.0.0.1:8767/Core.html (also Assay.html and Resource.html).\n"
+        "Open http://127.0.0.1:8767/GeoSuite.html (also Core.html, Assay.html and Resource.html).\n"
         "Keep the server running. Do not open HTML using file://.\n"
         "Local calculations work offline. Drive, satellite maps and updates need internet.\n"
         "Keep the same host and port to retain browser storage; export project backups.\n"

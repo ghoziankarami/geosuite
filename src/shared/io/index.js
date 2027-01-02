@@ -125,6 +125,40 @@ function openDB() {
   });
 }
 
+function dbPut(record, opts) {
+  return OrebitProjectStore.put(record, opts);
+}
+
+async function dbGet(name) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).get(name);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbGetAll() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbDelete(name) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(name);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 function ensurePlotly() {
   return window._plotlyReady;
 }
@@ -208,6 +242,7 @@ var OrebitHandoff = (function () {
   }
   function activated(input, dataset, projectContexts, projectDomain) {
     var token = importSources.get(input), record = pendingDomain;
+    window.OrebitShellBridge?.datasetActivated?.(!!record && token === record);
     domainJob++;domainValidation=Promise.resolve();
     received = null; boundDataset = null; boundSample = false; pendingDomain = null; receivedContexts = []; returnedCheckpointReturn=null;
     if (Array.isArray(projectContexts) && projectContexts.length) receivedContexts = projectContexts.slice();

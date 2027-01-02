@@ -80,7 +80,7 @@ def select(page, code):
 
 
 def review(page, code, overlap=False):
-    check(page.locator('#domainSolidAcceptBtn').is_disabled(), 'candidate cannot approve itself')
+    check(page.evaluate("(c)=>!OrebitCoreDomain.summaries().some(d=>d.code===c&&d.build?.review&&!d.build?.stale)", code), 'candidate cannot approve itself')
     page.locator('#domainSolidReviewer').fill('Synthetic multi-domain reviewer')
     page.locator('#domainSolidReason').fill('Synthetic test: inspect separate domain identity, contacts/rings and independent volume.')
     page.locator('#domainSolidReview').check()

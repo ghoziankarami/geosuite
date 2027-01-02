@@ -44,6 +44,25 @@ const VENDOR_DIR = firstDirWith("plotly.min.js", path.join(ROOT, "vendor"), path
 verifyVendorAssets(VENDOR_DIR, path.join(HERE, "vendor-lock.json"));
 
 const ALL_PHASES = ["Core", "Assay", "Resource"];
+// The public tag, desktop resources, installed modules and CSV exports must agree.
+const privateTree = SRC_DIR === path.join(ROOT, "exe-wrapper", "pywebview", "phases");
+const packageRoot = privateTree ? path.join(ROOT, "ops/opensource/public") : ROOT;
+const release = "v" + JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
+const latest = JSON.parse(readFileSync(path.join(SRC_DIR, "03-latest.json"), "utf8"));
+if (!/^v\d+\.\d+\.\d+$/.test(release) || latest.version !== release)
+  throw new Error(`Release mismatch: package ${release}, 03-latest.json ${latest.version}`);
+if (privateTree) {
+  const log = JSON.parse(readFileSync(path.join(ROOT, "ops/scripts/orebit/geosuite-changelog.json"), "utf8"));
+  const first = log.releases[0];
+  if (log.current !== release || first.version !== release || first.date !== latest.date || first.highlights_en !== latest.notes)
+    throw new Error(`Release mismatch: changelog and 03-latest.json must describe ${release}`);
+}
+for (const name of ALL_PHASES) {
+  const head = readFileSync(path.join(SRC_DIR, name + ".html"), "utf8").slice(0, 2500);
+  if (!head.includes(`<meta name="product-version" content="${release}">`) ||
+      !head.includes(`window.OREBIT_BUILD_ID="${name.toLowerCase()}-${release}-`))
+    throw new Error(`Release mismatch: ${name}.html must declare ${release}`);
+}
 const requested = process.argv.slice(2);
 const phases = (requested.length ? requested : ALL_PHASES).filter((name) => name !== "GeoSuite");
 
@@ -223,12 +242,11 @@ function replaceOnce(buf, from, to) {
 
 function stampSourceDigest(buf, name) {
   const head = buf.subarray(0, 2500).toString("utf8");
-  const version = head.match(/<meta name="product-version" content="(v[0-9.]+)"/)?.[1];
   const existing = head.match(/window\.OREBIT_BUILD_ID="([^"]+)";/)?.[1];
-  if (!version || !existing || !existing.startsWith(name.toLowerCase() + "-"))
+  if (!existing)
     throw new Error(`${name}: missing version or invalid source build stamp`);
   const digest = createHash("sha256").update(buf).digest("hex").slice(0, 12);
-  const id = `${name.toLowerCase()}-${version}-${digest}`;
+  const id = `${name.toLowerCase()}-${release}-${digest}`;
   return replaceOnce(replaceOnce(buf, `Build: ${existing}`, `Build: ${id}`),
     `window.OREBIT_BUILD_ID="${existing}";`, `window.OREBIT_BUILD_ID="${id}";`);
 }
@@ -316,7 +334,7 @@ for (const name of phases) {
 const SHELL_SRC = path.join(ROOT, "src", "ui", "shell", "GeoSuite.html");
 const SHELL_BUDGET = 200 * 1024;
 if (existsSync(SHELL_SRC)) {
-  const shellBytes = resolveInlineMarkers(readFileSync(SHELL_SRC), "GeoSuite");
+  const shellBytes = resolveInlineMarkers(Buffer.from(readFileSync(SHELL_SRC, "utf8").replaceAll("@orebit-version@", release)), "GeoSuite");
   const shellDst = path.join(DIST_DIR, "GeoSuite.html");
   writeFileSync(shellDst, compactInlineStyles(compactNonGeneratedHtml(shellBytes, "GeoSuite"), "GeoSuite"));
   const shellStripped = stripScriptComments(readFileSync(shellDst), "GeoSuite");

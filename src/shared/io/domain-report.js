@@ -20,8 +20,8 @@
       if(r.method==='surface-pair'){parts.push(say('Upper surface: ','Surface atas: ')+r.upperSurface);parts.push(say('Lower surface: ','Surface bawah: ')+r.lowerSurface);parts.push(say('Lateral support: intersection only; no extrapolation.','Dukungan lateral: hanya irisan; tanpa extrapolation.'));}
       if(r.endRule)parts.push(say('End rule: ','Aturan ujung: ')+r.endRule);
       if(b?.review){
-        parts.push(say('Reviewer: ','Peninjau: ')+b.review.reviewer+' | '+b.review.at);
-        parts.push(say('Review rationale: ','Alasan tinjauan: ')+b.review.reason);
+        parts.push(say('Reviewer: ','Peninjau: ')+(b.review.reviewer||say('Name not provided','Nama tidak dicantumkan'))+' | '+b.review.at);
+        parts.push(say('Review rationale: ','Alasan tinjauan: ')+(b.review.reason||say('No note recorded','Tidak ada catatan')));
         parts.push(say('Reviewed source: ','Sumber yang ditinjau: ')+b.review.sourceHash);
       }else parts.push(say('Reviewer identity and rationale require a new review.','Identitas peninjau dan alasan memerlukan tinjauan ulang.'));
       if(r.snapRadius!=null)parts.push(say('Contact snap radius: ','Radius snap kontak: ')+n(r.snapRadius)+' m');

@@ -9,7 +9,7 @@
   var KEY = 'orebit.quickRun.v1', MAX_AGE_MS = 5 * 60 * 1000;
   var here = (location.pathname.match(/(Core|Assay|Resource)\.html$/) || [])[1] || null;
   var steps = Object.create(null);
-  var loadTimer = 0, loadStart = 0;
+  var loadTimer = 0, loadStart = 0, stepTimer = 0, running = false, runGen = 0;
   function read() {
     try {
       var run = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -25,7 +25,13 @@
     var el = document.getElementById('orebitQuickLoadingOverlay');
     if (el) el.remove();
   }
-  function clear() { hideLoading(); try { localStorage.removeItem(KEY); } catch (e) { /* nothing stored */ } }
+  function clear() {
+    runGen++;
+    running = false;
+    if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; }
+    hideLoading();
+    try { localStorage.removeItem(KEY); } catch (e) { /* nothing stored */ }
+  }
   function showLoading(i) {
     var id=document.documentElement.lang==='id',idx=typeof i==='number'?i:(here==='Assay'?1:0),g=s=>document.getElementById(s),el=g('orebitQuickLoadingOverlay');
     var L=id?['Menyiapkan lubang bor','Komposit','Model blok','Estimasi']:['Preparing drillholes','Compositing','Block model','Estimation'];
@@ -48,15 +54,29 @@
     else document.addEventListener('DOMContentLoaded', function () { if (read()?.next === 'Assay') showLoading(1); });
   }
   window.addEventListener('orebit-handoff-activated', function () {
+    if (running) return;
     var run = read();
     if (!run || run.next !== here) return;
-    clear();
+    var myGen = ++runGen;
+    running = true;
+    if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; }
+    hideLoading();
+    try { localStorage.removeItem(KEY); } catch (e) { /* nothing stored */ }
     var step = steps[here];
     if (step) {
       if (here === 'Assay') showLoading(1);
-      setTimeout(function () {
-        Promise.resolve().then(step).catch(function (error) { clear(); console.error('Quick run stopped', error); });
+      stepTimer = setTimeout(function () {
+        stepTimer = 0;
+        if (myGen !== runGen) return;
+        Promise.resolve().then(step).catch(function (error) {
+          if (myGen === runGen) clear();
+          console.error('Quick run stopped', error);
+        }).finally(function () {
+          if (myGen === runGen) running = false;
+        });
       }, 0);
+    } else {
+      running = false;
     }
   });
   window.OrebitQuickRun = {

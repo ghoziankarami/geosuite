@@ -12,9 +12,11 @@ import json
 import base64
 import collections
 import errno
+import hashlib
 import hmac
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -42,9 +44,10 @@ MIN_SIZE = (800, 600)
 class FileAPI:
     """Python-side API exposed to JavaScript via pywebview js_api."""
 
-    def __init__(self, module, mcp_controller=None):
+    def __init__(self, module, mcp_controller=None, single_origin=False):
         self.module = module
         self._mcp = mcp_controller
+        self._single_origin = bool(single_origin)
 
     def mcp_status(self):
         if self._mcp is None:
@@ -259,6 +262,122 @@ class FileAPI:
         except OSError as exc:
             return {"ok": False, "error": str(exc)}
 
+    def open_in_pitopt(self, csv_text):
+        """Hand one Resource audit CSV directly to an installed PitOpt desktop app (protocol v1).
+
+        Returns 'opened', 'unavailable', or 'failed'. Never accepts paths or commands from JS.
+        """
+        if self.module != "Resource" and not self._single_origin:
+            return "unavailable"
+        if not isinstance(csv_text, str) or not csv_text:
+            return "failed"
+        try:
+            raw = csv_text.encode("utf-8")
+        except UnicodeEncodeError:
+            return "failed"
+        if len(raw) <= 0 or len(raw) > _PITOPT_MAX_UPLOAD:
+            return "failed"
+        has_handoff_marker = False
+        for line in csv_text.splitlines():
+            if not line.startswith("#"):
+                break
+            body = line.lstrip("# ").strip()
+            key, sep, value = body.partition(":")
+            if (
+                sep
+                and key.strip().lower() == "pitopt handoff"
+                and value.strip() == str(_PITOPT_HANDOFF_VERSION)
+            ):
+                has_handoff_marker = True
+                break
+        if not has_handoff_marker:
+            return "failed"
+
+        try:
+            ws_root = _pitopt_handoff_root()
+            handoff_parent = os.path.join(ws_root, ".handoff")
+            hdir = os.path.join(handoff_parent, "v1")
+            if (
+                os.path.islink(ws_root)
+                or os.path.islink(handoff_parent)
+                or os.path.islink(hdir)
+            ):
+                return "unavailable"
+            if not os.path.isdir(hdir):
+                return "unavailable"
+            cap_path = os.path.join(hdir, "capability.json")
+            if os.path.islink(cap_path):
+                return "unavailable"
+            cap_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            cap_fd = os.open(cap_path, cap_flags)
+            try:
+                cap_st = os.fstat(cap_fd)
+                if not stat.S_ISREG(cap_st.st_mode) or cap_st.st_size > 65536:
+                    return "unavailable"
+                if hasattr(os, "getuid") and cap_st.st_uid != os.getuid():
+                    return "unavailable"
+                with os.fdopen(cap_fd, "r", encoding="utf-8") as cf:
+                    cap_fd = -1
+                    cap = json.load(cf)
+            finally:
+                if cap_fd >= 0:
+                    os.close(cap_fd)
+            if (
+                not isinstance(cap, dict)
+                or type(cap.get("protocol")) is not int
+                or cap.get("protocol") != _PITOPT_HANDOFF_VERSION
+            ):
+                return "unavailable"
+        except (OSError, ValueError, TypeError):
+            return "unavailable"
+
+        exe = _find_pitopt_executable()
+        if not exe:
+            return "unavailable"
+
+        _purge_expired_pitopt_handoffs(hdir)
+        token = secrets.token_hex(16)
+        dest_csv = os.path.join(hdir, f"{token}.csv")
+        tmp_path = None
+        try:
+            if os.name == "posix":
+                for d in (handoff_parent, hdir):
+                    try:
+                        os.chmod(d, 0o700)
+                    except OSError:
+                        pass
+            fd, tmp_path = tempfile.mkstemp(
+                dir=hdir, prefix=f".{token}-", suffix=".tmp"
+            )
+            try:
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    fd = -1
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, dest_csv)
+                tmp_path = None
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+                if tmp_path and os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+        except OSError:
+            return "failed"
+
+        try:
+            _launch_pitopt(exe, dest_csv)
+        except (OSError, ValueError):
+            try:
+                if not os.path.islink(dest_csv):
+                    os.unlink(dest_csv)
+            except OSError:
+                pass
+            return "failed"
+        return "opened"
+
     def take_assay_checkpoint_return(self):
         """Consume a fresh Core checkpoint return once in Assay."""
         if self.module != "Assay":
@@ -413,6 +532,14 @@ _MCP_FORBIDDEN_CMD_RE = re.compile(
     re.IGNORECASE,
 )
 _MCP_CSV_EXTS = (".csv", ".txt")
+# Same ceiling as OREBIT_PROJECT_MAX_BYTES and the disk import: GeoSuite can reopen what it saves.
+MCP_DISK_SAVE_MAX_BYTES = 64 * 1024 * 1024
+_MCP_SAVE_EXTS = {
+    "plot.save": ".png",
+    "blockModel.save": ".csv",
+    "project.save": ".orebit",
+}
+_MCP_SESSION_ACTIONS = ("import", "compute", "save")
 MCP_RATE_LIMIT_MAX = 60
 MCP_RATE_LIMIT_WINDOW = 10.0
 MCP_BRIDGE_POLL_TIMEOUT = 20.0
@@ -433,8 +560,10 @@ MCP_INSTRUCTIONS = (
     "run estimate_run, inspect estimate_result and estimate_cutoffs, capture white-background PNGs with plot_capture "
     "(section and variogram return all stage plots) or plot_custom, and optionally share the screening PDF with "
     "report_sharePdf (requires in-app confirmation; preserve the PDF attachment). "
-    "5) PitOpt: export the block model CSV manually in Resource (file exports, approvals, reviews, top-cut, repair "
-    "and delete always require a human click in GeoSuite), then load it in PitOpt for pit optimization. "
+    "5) Save: plot_save (PNG), blockModel_save (CSV) and project_save (.orebit) write new files into the approved "
+    "session folder and return path, size and SHA-256. They never overwrite and never save a stale result. "
+    "6) PitOpt: load the saved block model CSV in PitOpt for pit optimization. Approvals, reviews, top-cut, repair, "
+    "delete and every other export always require a human click in GeoSuite. "
     "All module tools are listed up front; calling a tool from another module explains the missing step."
 )
 
@@ -462,8 +591,10 @@ INSTRUCTIONS = (
     "run estimate_run, inspect estimate_result and estimate_cutoffs, capture white-background PNGs with plot_capture "
     "(section and variogram return all stage plots) or plot_custom, and optionally share the screening PDF with "
     "report_sharePdf (requires in-app confirmation; preserve the PDF attachment). "
-    "5) PitOpt: export the block model CSV manually in Resource (file exports, approvals, reviews, top-cut, repair "
-    "and delete always require a human click in GeoSuite), then load it in PitOpt for pit optimization. "
+    "5) Save: plot_save (PNG), blockModel_save (CSV) and project_save (.orebit) write new files into the approved "
+    "session folder and return path, size and SHA-256. They never overwrite and never save a stale result. "
+    "6) PitOpt: load the saved block model CSV in PitOpt for pit optimization. Approvals, reviews, top-cut, repair, "
+    "delete and every other export always require a human click in GeoSuite. "
     "All module tools are listed up front; calling a tool from another module explains the missing step."
 )
 
@@ -654,6 +785,26 @@ def _apply_csv_column_renames(text, filename, columns_map):
     _csv.writer(buf, delimiter=delim, lineterminator="").writerow(new_headers)
     lines[header_idx] = bom + buf.getvalue() + eol
     return "".join(lines)
+
+
+def _mcp_save_name(raw_name, ext):
+    """Plain new-file name with the tool's extension, or None. Never a path."""
+    if not isinstance(raw_name, str):
+        return None
+    name = raw_name.strip()
+    if not name.lower().endswith(ext):
+        name += ext
+    stem = name[: -len(ext)]
+    if (
+        not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9 ._()-]{0,119}", stem)
+        or ".." in stem
+        or stem[-1] in " ."
+        or re.fullmatch(
+            r"(con|prn|aux|nul|com[0-9]|lpt[0-9])", stem.split(".")[0].strip(), re.I
+        )
+    ):
+        return None
+    return stem + ext
 
 
 def _command_to_mcp_tool(spec):
@@ -987,8 +1138,19 @@ def _make_mcp_handler(controller):
                     if not (isinstance(k, str) and k.startswith("_mcp"))
                 }
                 resolved_name = controller.resolve_tool_name(raw_tool_name)
+                save_cmd = (
+                    resolved_name
+                    if resolved_name in _MCP_SAVE_EXTS
+                    else {k.replace(".", "_"): k for k in _MCP_SAVE_EXTS}.get(
+                        resolved_name
+                    )
+                )
                 if resolved_name in ("data.importPath", "data_importPath"):
                     ok_res, cmd_result, err = controller.handle_disk_import(clean_args)
+                elif save_cmd:
+                    ok_res, cmd_result, err = controller.handle_disk_save(
+                        save_cmd, clean_args
+                    )
                 else:
                     wants_raw = (
                         clean_args.get("raw") is True
@@ -1141,6 +1303,8 @@ class MCPController:
         # WP-122: once-per-session approved folder & compute permission (memory-only, cleared on disable/exit).
         self._session_permission = None
         self._staged_imports = {}
+        # WP-124: save id -> files posted by the page (None while waiting).
+        self._staged_saves = {}
 
     def _publish_connection(self):
         """Write url+token (0600) and the stdio bridge so agents keep one static config."""
@@ -1230,6 +1394,7 @@ class MCPController:
             self.enabled = True
             self._session_permission = None
             self._staged_imports.clear()
+            self._staged_saves.clear()
             self.rate_limiter.reset()
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             self._thread = thread
@@ -1276,6 +1441,7 @@ class MCPController:
             self.enabled = False
             self._session_permission = None
             self._staged_imports.clear()
+            self._staged_saves.clear()
             self._withdraw_connection()
             for client in self._clients.values():
                 client["queue"].clear()
@@ -1313,6 +1479,7 @@ class MCPController:
         with self._lock:
             self._session_permission = None
             self._staged_imports.clear()
+            self._staged_saves.clear()
 
     def is_session_compute_approved(self):
         with self._lock:
@@ -1327,6 +1494,233 @@ class MCPController:
             return None
         with self._lock:
             return self._staged_imports.pop(stage_id, None)
+
+    def stage_save(self, save_id, files):
+        """Accept page content once, only for a save that is still waiting."""
+        if (
+            not isinstance(files, list)
+            or not (1 <= len(files) <= 16)
+            or not all(
+                isinstance(item, tuple)
+                and len(item) == 2
+                and isinstance(item[0], str)
+                and isinstance(item[1], (bytes, bytearray))
+                and len(item[1]) > 0
+                for item in files
+            )
+        ):
+            return False
+        if sum(len(raw) for _, raw in files) > MCP_DISK_SAVE_MAX_BYTES:
+            return False
+        with self._lock:
+            if not self.enabled or self._staged_saves.get(save_id, True) is not None:
+                return False
+            self._staged_saves[save_id] = files
+            return True
+
+    def _approve_session(self, folder, files):
+        """Ask once in GeoSuite for this folder. Returns None, or the failed tool result."""
+        ok_dlg, dlg_res, dlg_err = self.dispatch_bridge(
+            "call",
+            name="__mcp.sessionApprove",
+            arguments={
+                "folder": folder,
+                "files": files,
+                "actions": list(_MCP_SESSION_ACTIONS),
+            },
+            timeout=self.call_timeout,
+        )
+        if not ok_dlg or not isinstance(dlg_res, dict):
+            return False, None, dlg_err or "Session approval dialog failed"
+        if not dlg_res.get("ok"):
+            return True, dlg_res, None
+        with self._lock:
+            if not self.enabled:
+                return False, None, "MCP server is off"
+            self._session_permission = {
+                "folder": folder,
+                "actions": _MCP_SESSION_ACTIONS,
+                "granted_at": time.time(),
+            }
+        return None
+
+    def _resolve_save_folder(self, raw_folder):
+        """Approved folder for a save, or a new candidate folder that still needs approval."""
+        with self._lock:
+            approved = (
+                self._session_permission["folder"]
+                if (
+                    self.enabled
+                    and self._session_permission
+                    and "save" in self._session_permission["actions"]
+                )
+                else None
+            )
+        if raw_folder is None:
+            if approved is None:
+                return None, False, "No folder is approved for this session yet."
+            folder = approved
+        else:
+            if _has_parent_traversal(raw_folder):
+                return None, False, "Path traversal ('..') or NUL byte is not allowed."
+            folder = os.path.realpath(os.path.expanduser(raw_folder.strip()))
+            if approved and folder != approved:
+                return (
+                    None,
+                    False,
+                    "Folder is outside the approved session folder. Disable and re-enable MCP to approve a different folder.",
+                )
+        # A folder replaced by a symlink after approval no longer resolves to itself.
+        if not os.path.isdir(folder) or os.path.realpath(folder) != folder:
+            return None, False, "The folder does not exist or has been moved."
+        if _is_filesystem_root(folder):
+            return None, False, "Filesystem root folder cannot be approved."
+        return folder, approved is not None, None
+
+    def handle_disk_save(self, command, tool_args):
+        """WP-124: write page output as new files in the approved session folder."""
+
+        def refuse(reason, remedy):
+            return True, {"ok": False, "reason": reason, "remedy": remedy}, None
+
+        ext = _MCP_SAVE_EXTS[command]
+        args = dict(tool_args)
+        raw_folder, raw_name = args.pop("folder", None), args.pop("file", None)
+        name = None
+        if raw_name is not None:
+            name = _mcp_save_name(raw_name, ext)
+            if name is None:
+                return refuse(
+                    "Argument 'file' must be a plain file name, not a path.",
+                    f"Pass a name such as result{ext} with letters, digits, space, dot, dash or underscore.",
+                )
+        folder, approved, err = self._resolve_save_folder(raw_folder)
+        if err:
+            return refuse(
+                err,
+                "Call data_importPath first, or pass 'folder' with an existing local folder to ask the user once.",
+            )
+        exists_remedy = "Files are never overwritten. Pass a new name in 'file'."
+        if not approved:
+            failed = self._approve_session(folder, [])
+            if failed:
+                return failed
+        if (
+            name
+            and command != "plot.save"
+            and os.path.lexists(os.path.join(folder, name))
+        ):
+            return refuse(f"File already exists: {name}", exists_remedy)
+
+        save_id = secrets.token_urlsafe(16)
+        with self._lock:
+            self._staged_saves[save_id] = None
+        try:
+            ok_res, result, err = self.dispatch_bridge(
+                "call",
+                name=command,
+                arguments=dict(args, _mcpSaveId=save_id, _mcpSessionApproved=True),
+                timeout=self.call_timeout,
+            )
+        finally:
+            with self._lock:
+                files = self._staged_saves.pop(save_id, None)
+        if not ok_res or not isinstance(result, dict) or not result.get("ok"):
+            return ok_res, result, err
+        if not files:
+            return refuse("GeoSuite returned no file content.", "Retry the save.")
+        if (
+            len(files) > 16
+            or sum(len(raw) for _, raw in files) > MCP_DISK_SAVE_MAX_BYTES
+        ):
+            return refuse(
+                f"Save exceeds the {MCP_DISK_SAVE_MAX_BYTES // (1024 * 1024)} MiB or 16-file limit.",
+                "Export a smaller selection or save files separately.",
+            )
+
+        # MCP may have been turned off, or the folder swapped, while the page was working.
+        folder2, still_approved, err = self._resolve_save_folder(None)
+        if err or not still_approved or folder2 != folder:
+            return refuse(
+                err or "The approved folder changed.", "Approve the folder again."
+            )
+        written = []
+        dir_fd = None
+        use_dir_fd = (
+            hasattr(os, "O_DIRECTORY")
+            and hasattr(os, "O_NOFOLLOW")
+            and os.open in getattr(os, "supports_dir_fd", set())
+            and os.unlink in getattr(os, "supports_dir_fd", set())
+        )
+        try:
+            if use_dir_fd:
+                dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                st_fd = os.fstat(dir_fd)
+                st_path = os.lstat(folder)
+                if (
+                    os.path.realpath(folder) != folder
+                    or st_fd.st_ino != st_path.st_ino
+                    or st_fd.st_dev != st_path.st_dev
+                ):
+                    raise OSError("The approved folder was moved or replaced.")
+            for index, (page_name, raw) in enumerate(files, 1):
+                target = name or _mcp_save_name(
+                    re.sub(r"[^A-Za-z0-9 ._()-]+|\.{2,}", "_", page_name).strip(" ."),
+                    ext,
+                )
+                if target is None:
+                    raise ValueError("the default name is unusable, pass 'file'.")
+                if len(files) > 1:
+                    stem = target[: -len(ext)][:116].rstrip(" .") or "file"
+                    target = f"{stem}-{index}{ext}"
+                path = os.path.join(folder, target)
+                open_flags = (
+                    os.O_WRONLY
+                    | os.O_CREAT
+                    | os.O_EXCL
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_BINARY", 0)
+                )
+                fd = (
+                    os.open(target, open_flags, 0o644, dir_fd=dir_fd)
+                    if dir_fd is not None
+                    else os.open(path, open_flags, 0o644)
+                )
+                written.append(
+                    {
+                        "path": path,
+                        "file": target,
+                        "bytes": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                )
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(raw)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+        except (OSError, ValueError) as exc:
+            # Only files this call created: O_EXCL failed before anything else was listed.
+            for item in written:
+                try:
+                    if dir_fd is not None:
+                        os.unlink(item["file"], dir_fd=dir_fd)
+                    else:
+                        os.unlink(item["path"])
+                except OSError:
+                    pass
+            if isinstance(exc, FileExistsError):
+                return refuse(f"File already exists: {target}", exists_remedy)
+            return refuse(
+                f"Cannot save the file: {exc}", "Check the folder and free disk space."
+            )
+        finally:
+            if dir_fd is not None:
+                try:
+                    os.close(dir_fd)
+                except OSError:
+                    pass
+        result["data"] = dict(result.get("data") or {}, folder=folder, files=written)
+        return True, result, None
 
     def _resolve_import_targets(self, args):
         """Strictly validate folder/file paths for WP-122 before any approval or disk read."""
@@ -1562,28 +1956,9 @@ class MCPController:
             )
 
         if not already_approved:
-            ok_dlg, dlg_res, dlg_err = self.dispatch_bridge(
-                "call",
-                name="__mcp.sessionApprove",
-                arguments={
-                    "folder": folder,
-                    "files": [name for name, _ in targets],
-                    "actions": ["import", "compute"],
-                },
-                timeout=self.call_timeout,
-            )
-            if not ok_dlg or not isinstance(dlg_res, dict):
-                return False, None, dlg_err or "Session approval dialog failed"
-            if not dlg_res.get("ok"):
-                return True, dlg_res, None
-            with self._lock:
-                if not self.enabled:
-                    return False, None, "MCP server is off"
-                self._session_permission = {
-                    "folder": folder,
-                    "actions": ("import", "compute"),
-                    "granted_at": time.time(),
-                }
+            failed = self._approve_session(folder, [name for name, _ in targets])
+            if failed:
+                return failed
 
         # Re-check targets right before reading (guards against symlink swap during approval wait)
         folder2, targets2, err2 = self._resolve_import_targets(tool_args)
@@ -1860,6 +2235,68 @@ def _json_for_script(value):
 _DESKTOP_MCP_COMMANDS_JS = b"""
 window.__orebitDesktopCommands = (function() {
   const _bid = window.__OREBIT_MCP_BRIDGE__ && window.__OREBIT_MCP_BRIDGE__.bridgeId;
+  const _flavors = ["audit", "generic", "ijk", "minimal"];
+  const _refuse = (reason, remedy) => ({ok: false, reason, remedy});
+  // Stale = the source module moved on, or Resource settings changed after the estimate.
+  // The headline reports stale only once, so ask the lasting Resource marker as well.
+  const _stale = () => (typeof OrebitRevision !== "undefined" && OrebitRevision.isStale())
+    || (typeof resourceEstimateHeadline === "function"
+      && (resourceEstimateHeadline()?.stale === true || resourceHasStaleAcceptedResult()));
+  // Run the page's own export and keep its file, so a saved file is the export button's file.
+  async function _grab(run) {
+    const save = window.orebitSaveFile, ask = window.promptBundleFilename;
+    let got = null;
+    window.orebitSaveFile = async (name, content) => { got = got || {name, content}; return true; };
+    window.promptBundleFilename = async name => name;
+    try { await run(); } finally { window.orebitSaveFile = save; window.promptBundleFilename = ask; }
+    return got;
+  }
+  async function _save(name, args, saveId) {
+    if (!saveId || !_bid) return _refuse("Saving needs the local MCP server.", "Use the MCP tool, or the export button in GeoSuite.");
+    const refresh = _refuse("The result is stale.", "Run the calculation again (estimate_run), or hand off the current data, then save.");
+    const module = typeof resourceEstimateHeadline === "function" ? "Resource" : document.title;
+    let files = [], data = {};
+    if (name === "plot.save") {
+      if (typeof validateResourceCalculationContext === "function") validateResourceCalculationContext();
+      const shot = await window.OrebitCommands.run("plot.capture", args);
+      if (!shot.ok) return shot;
+      // Setup/upload/variogram plots (stages 2-4) do not show estimated block grades.
+      // Stage 5 (blocks) renders estimated block grades when estimState.done is true, so never exempt it when stale.
+      const revStale = typeof OrebitRevision !== "undefined" && OrebitRevision.isStale();
+      if (_stale() && !(module === "Resource" && shot.data.stage > 1 && shot.data.stage < 5 && !revStale)) return refresh;
+      const day = new Date().toISOString().slice(0, 10);
+      for (const key of shot.data.imageKeys || [shot.data.imageKey]) {
+        const url = window.__orebitChatCapturedPlots?.[key];
+        if (!url?.startsWith("data:image/png;base64,")) return _refuse("PNG is unavailable.", "Open the plot stage and retry.");
+        files.push({name: shot.data.module + "-" + (shot.data.plot || "stage" + shot.data.stage) + "-" + day, data: url.split(",", 2)[1]});
+      }
+      data = {module: shot.data.module, stage: shot.data.stage, title: shot.data.title, width: shot.data.width, height: shot.data.height};
+    } else {
+      if (_stale()) return refresh;
+      let got;
+      if (name === "blockModel.save") {
+        const flavor = args.flavor === undefined ? "audit" : args.flavor;
+        if (!_flavors.includes(flavor)) return _refuse("Unknown flavor.", "Use one of: " + _flavors.join(", ") + ".");
+        const head = typeof resourceEstimateHeadline === "function" ? resourceEstimateHeadline() : null;
+        if (!head) return _refuse("No Resource estimate to save.", "Open Resource with module_handoff and run estimate_run first.");
+        got = await _grab(() => exportBlockCSV(flavor));
+        data = {flavor, element: head.element, gradeUnit: head.unit, blocks: head.blocks, estimatedBlocks: head.estimatedBlocks};
+      } else {
+        got = await _grab(() => window.exportBundle());
+      }
+      if (!got) return _refuse("GeoSuite produced no file.", "Check the message shown in GeoSuite and retry.");
+      const url = await _blobToB64(new Blob([got.content]));
+      files.push({name: got.name, data: url.slice(url.indexOf(",") + 1)});
+    }
+    const res = await fetch("/__mcp/save-content", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Orebit-Bridge": _bid},
+      body: JSON.stringify({saveId, files})
+    });
+    const reply = await res.json().catch(() => null);
+    if (!res.ok || !reply?.ok) return _refuse(reply?.error || "The file could not be saved.", "Files over 64 MiB must be exported from GeoSuite.");
+    return {ok: true, data};
+  }
   return {
     list() {
       const commands = window.OrebitCommands.list({allModules: true});
@@ -1867,6 +2304,18 @@ window.__orebitDesktopCommands = (function() {
         name: "report.sharePdf", kind: "act", params: {},
         title: "After in-app confirmation, share the Resource screening PDF with this MCP client"
       });
+      const file = {type: "string", description: "Optional new file name (not a path). Existing files are never overwritten."};
+      const folder = {type: "string", description: "Only before a session folder is approved: local folder to ask the user for. Otherwise the approved folder is used."};
+      const plot = commands.find(c => c.name === "plot.capture");
+      commands.push(
+        {name: "plot.save", kind: "act", params: {...(plot && plot.params), file, folder},
+          title: "Capture a stage plot and save it as PNG in the approved session folder; returns path, size and SHA-256"},
+        {name: "blockModel.save", kind: "act", params: {
+          flavor: {type: "string", enum: _flavors, description: "CSV layout, same as the export buttons in Resource. Default audit (adds density, pass, holes and Domain support)."}, file, folder},
+          title: "Save the current Resource block model as CSV in the approved session folder; returns path, size and SHA-256"},
+        {name: "project.save", kind: "act", params: {file, folder},
+          title: "Save the open module's project as .orebit in the approved session folder; returns path, size and SHA-256. A Resource project keeps data and settings, and recomputes the estimate after reopening"}
+      );
       return commands;
     },
     async run(name, rawArgs) {
@@ -1874,8 +2323,10 @@ window.__orebitDesktopCommands = (function() {
       const args = Object.assign({}, rawArgs || {});
       const mcpSessionApproved = args._mcpSessionApproved === true;
       const mcpStageId = typeof args._mcpStageId === "string" ? args._mcpStageId : null;
+      const mcpSaveId = typeof args._mcpSaveId === "string" ? args._mcpSaveId : null;
       delete args._mcpSessionApproved;
       delete args._mcpStageId;
+      delete args._mcpSaveId;
       if (name === "__mcp.sessionApprove") {
         if (typeof window.orebitConfirm !== "function")
           return {ok: false, reason: "Confirmation dialog is unavailable."};
@@ -1883,9 +2334,10 @@ window.__orebitDesktopCommands = (function() {
         const folder = String(args.folder || "");
         const files = Array.isArray(args.files) ? args.files : [];
         const shown = files.slice(0, 6).join(", ") + (files.length > 6 ? " (+" + (files.length - 6) + ")" : "");
+        const listed = files.length ? (isId ? "\\nBerkas (" : "\\nFiles (") + files.length + "): " + shown : "";
         const prompt = isId
-          ? "Izinkan sesi MCP lokal untuk folder ini?\\n\\nFolder: " + folder + "\\nBerkas (" + files.length + "): " + shown + "\\nTindakan sesi: impor CSV dari folder ini & jalankan perhitungan GeoSuite tanpa klik ulang sampai MCP dimatikan atau aplikasi ditutup.\\n\\nTetap ditolak/manual: approve, review, top-cut, repair, delete, dan ekspor berkas."
-          : "Allow this local MCP session for this folder?\\n\\nFolder: " + folder + "\\nFiles (" + files.length + "): " + shown + "\\nSession actions: import CSVs from this folder and run GeoSuite calculations without repeated clicks until MCP is disabled or the app closes.\\n\\nStill blocked/manual: approve, review, top-cut, repair, delete, and file export.";
+          ? "Izinkan sesi MCP lokal untuk folder ini?\\n\\nFolder: " + folder + listed + "\\nTindakan sesi: impor CSV dari folder ini, jalankan perhitungan GeoSuite, dan simpan berkas baru (PNG, CSV, .orebit) ke folder ini tanpa klik ulang sampai MCP dimatikan atau aplikasi ditutup. Berkas yang sudah ada tidak pernah ditimpa.\\n\\nTetap ditolak/manual: approve, review, top-cut, repair, delete, dan ekspor lain."
+          : "Allow this local MCP session for this folder?\\n\\nFolder: " + folder + listed + "\\nSession actions: import CSVs from this folder, run GeoSuite calculations, and save new files (PNG, CSV, .orebit) into this folder without repeated clicks until MCP is disabled or the app closes. Existing files are never overwritten.\\n\\nStill blocked/manual: approve, review, top-cut, repair, delete, and any other export.";
         const accepted = await window.orebitConfirm(prompt, {
           okText: isId ? "Izinkan sesi ini" : "Allow for this session",
           cancelText: isId ? "Batal" : "Cancel",
@@ -1895,6 +2347,8 @@ window.__orebitDesktopCommands = (function() {
           ? {ok: true, data: {approved: true, folder}}
           : {ok: false, reason: "cancelled", remedy: "Confirm the session permission dialog in GeoSuite to import from this folder."};
       }
+      if (name === "plot.save" || name === "blockModel.save" || name === "project.save")
+        return _save(name, args, mcpSaveId);
       if (name === "report.sharePdf" || name === "report_sharePdf") {
         if (typeof resourceEstimateHeadline !== "function")
           return {
@@ -2446,13 +2900,18 @@ def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controlle
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("requires application/json")
                 length = int(self.headers.get("Content-Length") or 0)
-                limit = (
-                    8 * 1024 * 1024
-                    if path == "/__mcp/bridge/reply"
-                    else _MCP_BRIDGE_MAX_BODY
-                )
-                if length <= 0 or length > limit:
+                limit = {
+                    "/__mcp/bridge/reply": 8 * 1024 * 1024,
+                    # base64 of the save limit plus names
+                    "/__mcp/save-content": MCP_DISK_SAVE_MAX_BYTES * 4 // 3 + 65536,
+                }.get(path, _MCP_BRIDGE_MAX_BODY)
+                if length <= 0:
                     raise ValueError("invalid payload size")
+                if length > limit:
+                    self._send_bridge_json(
+                        413, {"ok": False, "error": "Payload Too Large"}
+                    )
+                    return
                 raw = self.rfile.read(length)
                 if len(raw) != length:
                     raise ValueError("incomplete payload")
@@ -2526,6 +2985,46 @@ def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controlle
                 )
                 return
 
+            if path == "/__mcp/save-content":
+                raw_files = payload.get("files")
+                if not isinstance(raw_files, list) or not (1 <= len(raw_files) <= 16):
+                    self._send_bridge_json(400, {"ok": False, "error": "Bad Request"})
+                    return
+                files = []
+                total_bytes = 0
+                for f in raw_files:
+                    if (
+                        not isinstance(f, dict)
+                        or not isinstance(f.get("name"), str)
+                        or not isinstance(f.get("data"), str)
+                    ):
+                        files = []
+                        break
+                    try:
+                        decoded = base64.b64decode(f["data"], validate=True)
+                    except (TypeError, ValueError):
+                        files = []
+                        break
+                    if not decoded:
+                        files = []
+                        break
+                    total_bytes += len(decoded)
+                    if total_bytes > MCP_DISK_SAVE_MAX_BYTES:
+                        self._send_bridge_json(
+                            413, {"ok": False, "error": "Payload Too Large"}
+                        )
+                        return
+                    files.append((f["name"], decoded))
+                if not files:
+                    self._send_bridge_json(400, {"ok": False, "error": "Bad Request"})
+                elif not mcp.stage_save(payload.get("saveId"), files):
+                    self._send_bridge_json(
+                        404, {"ok": False, "error": "Save request expired or not found"}
+                    )
+                else:
+                    self._send_bridge_json(200, {"ok": True})
+                return
+
             if path == "/__mcp/bridge/unregister":
                 client_id = payload.get("clientId")
                 if isinstance(client_id, str) and client_id.strip():
@@ -2548,7 +3047,12 @@ def make_handler(base_dir, legacy_ports=None, occupied_ports=None, mcp_controlle
         def _migration_headers(self):
             origin = self.headers.get("Origin")
             if origin and self._migration_origin_allowed():
-                self.send_header("Access-Control-Allow-Origin", origin)
+                # Send the allowlisted value, never the request header itself.
+                own = f"http://127.0.0.1:{self.server.server_port}"
+                self.send_header(
+                    "Access-Control-Allow-Origin",
+                    next((o for o in legacy_origins if o == origin), own),
+                )
                 self.send_header("Vary", "Origin")
             self.send_header("Cache-Control", "no-store")
 
@@ -2647,6 +3151,101 @@ def _module_from_html(html):
         r'<meta name="product-stage" content="(Core|Assay|Resource)"', html
     )
     return match.group(1) if match else "Core"
+
+
+_PITOPT_HANDOFF_VERSION = 1
+_PITOPT_HANDOFF_TTL_S = 30 * 60
+_PITOPT_MAX_UPLOAD = 4 * 2**30
+_PITOPT_TOKEN_RE = re.compile(r"^[0-9a-f]{32}\.(csv|json|claiming)$")
+
+
+def _pitopt_handoff_root():
+    return os.path.join(os.path.expanduser("~"), "PitOpt")
+
+
+def _find_pitopt_executable():
+    """Return a trusted OS-installed PitOpt executable path, or None. Rejects symlinks."""
+    candidates = []
+    if sys.platform == "darwin":
+        candidates.extend(
+            [
+                "/Applications/PitOpt.app/Contents/MacOS/PitOpt",
+                os.path.join(
+                    os.path.expanduser("~"),
+                    "Applications",
+                    "PitOpt.app",
+                    "Contents",
+                    "MacOS",
+                    "PitOpt",
+                ),
+            ]
+        )
+    elif sys.platform == "win32":
+        for env_key, rel in (
+            ("LOCALAPPDATA", os.path.join("Programs", "PitOpt", "PitOpt.exe")),
+            ("ProgramFiles", os.path.join("PitOpt", "PitOpt.exe")),
+            ("ProgramFiles(x86)", os.path.join("PitOpt", "PitOpt.exe")),
+        ):
+            base = os.environ.get(env_key)
+            if base and os.path.isabs(base):
+                candidates.append(os.path.join(base, rel))
+    for path in candidates:
+        try:
+            if os.path.islink(path):
+                continue
+            app_dir = path
+            symlink_ancestor = False
+            for _ in range(4):
+                parent = os.path.dirname(app_dir)
+                if parent in ("", app_dir, "/"):
+                    break
+                if os.path.basename(parent) in (
+                    "PitOpt.app",
+                    "PitOpt",
+                ) and os.path.islink(parent):
+                    symlink_ancestor = True
+                    break
+                app_dir = parent
+            if symlink_ancestor:
+                continue
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if sys.platform == "win32" or os.access(path, os.X_OK):
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _purge_expired_pitopt_handoffs(hdir, now=None):
+    """Remove expired managed 32-hex transfer files without touching capability.json or symlinks."""
+    ts = time.time() if now is None else float(now)
+    try:
+        entries = list(os.scandir(hdir))
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name == "capability.json" or not _PITOPT_TOKEN_RE.match(entry.name):
+            continue
+        try:
+            if entry.is_symlink():
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if stat.S_ISREG(st.st_mode) and (ts - st.st_mtime) > _PITOPT_HANDOFF_TTL_S:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
+def _launch_pitopt(exe, csv_path):
+    """Launch installed PitOpt with separate argv (never shell=True)."""
+    subprocess.Popen(
+        [exe, "--geosuite-import", str(csv_path)],
+        shell=False,
+        close_fds=True,
+        start_new_session=(os.name == "posix"),
+    )
 
 
 def _handoff_dir():
@@ -3124,7 +3723,11 @@ def main():
     try:
         import webview
 
-        api = FileAPI(module, mcp_controller=Handler._mcp)
+        api = FileAPI(
+            module,
+            mcp_controller=Handler._mcp,
+            single_origin=_single_origin(base_dir),
+        )
 
         gui_options = ["edgechromium", "mshtml", "gtk", "qt"]
         last_err = None

@@ -45,6 +45,7 @@ class WebPackage(unittest.TestCase):
                 zip_file.extractall(unpacked)
             manifest = json.loads((unpacked / "BUILD-MANIFEST.json").read_text())
             self.assertEqual(manifest["source_ref"], "test-revision")
+            self.assertIn("dist/GeoSuite.html", manifest["files"])
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
                 partial(QuietHandler, directory=str(unpacked / "dist")),
@@ -65,6 +66,17 @@ class WebPackage(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join()
+
+    def test_stale_module_stops_packaging(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copytree(ROOT / "dist", root / "dist")
+            shutil.copyfile(ROOT / "package.json", root / "package.json")
+            (root / "dist/Assay.html").write_text(
+                '<meta name="product-version" content="v0.0.0">'
+            )
+            with self.assertRaisesRegex(ValueError, "Stale dist/Assay.html"):
+                module.package(root, root / "output")
 
     def test_missing_vendor_fails_instead_of_shipping_broken_html(self):
         with tempfile.TemporaryDirectory() as temp:

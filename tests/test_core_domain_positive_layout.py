@@ -97,7 +97,7 @@ def native_model(page,paths,method,lang):
         task(page,'solid');page.locator('#domainSolidTopo').select_option('collars');page.locator('#domainSolidBuild').click();want=100*100*6
     page.wait_for_function('()=>!!window.__domainSolid')
     check(abs(page.evaluate('__domainSolid.volume')-want)<1e-6,f'{method}: native build matches independent prism volume {want}')
-    check(page.locator('#domainSolidAcceptBtn').is_disabled(),method+': Build does not approve itself')
+    check(page.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'&&OrebitCoreDomain.summaries().length===0"),method+': Build does not approve itself')
     volume_text=f'{want:,}' if lang=='en' else f'{want:,}'.replace(',','.')
     candidate=insight(page,'candidate',volume_text)
     check(volume_text in candidate and page.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'"),method+': real candidate volume is distinguished from reviewed geometry in the insight')
@@ -165,7 +165,7 @@ def invalid_candidate(page,original,tag):
     recovered=insight(page,'candidate');result=page.evaluate('__domainSolid')
     check(result['above']==0 and result['validation']['topography'] is True and abs(result['volume']-64000)<1e-6,
           tag+': native vertex corrections recover the independent80×16×50m candidate and its ground check')
-    check(bool(recovered) and page.locator('#domainSolidAcceptBtn').is_disabled() and page.evaluate(geometry)==previous
+    check(bool(recovered) and page.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'") and page.evaluate(geometry)==previous
           and page.evaluate('JSON.stringify([STATE.collar,STATE.survey,STATE.assay,STATE.geology])')==original,
           tag+': repaired geometry needs a fresh explicit review and never replaces prior acceptance or raw measurements')
     capture_state('recovered-candidate')
@@ -341,10 +341,73 @@ def main():
                     metrics['cases'][tag]={'volume':want,'states':cases,'invalidCandidateRecovery':invalid,'rebuildInsight':candidate_text,'groundDecisionStaleInsight':stale_text,'correctedSourceReadiness':source_readiness,'correctedSourceInsight':after_source,'delayedPriorReadyGuard':'same-live-paragraph negative exercised' if race else 'covered once per method on EN1440'}
                     check(not errors and not page.evaluate('__positiveErrors.length'),tag+': no page or swallowed render failures')
                     page.close()
+            case_solid_acceptance(browser, f'http://127.0.0.1:{server.server_port}')
             browser.close()
     finally:server.shutdown();server.server_close()
     metrics['assertions']=passed
     if CAPTURE:(Path(CAPTURE)/'metrics.json').write_text(json.dumps(metrics,indent=2)+'\n')
     print(json.dumps({'suite':'Core positive Domain layout','checks':passed,'cases':len(metrics['cases'])}),flush=True)
+
+def case_solid_acceptance(browser, base_url):
+    """WP-164: One-click human solid acceptance with optional blank metadata and honest provenance."""
+    with tempfile.TemporaryDirectory() as td:
+        fx = write_domain_fixture(Path(td), grid_size=6, measured_ends=True, varying_grades=True)
+        paths = [str(p) for p in fx]
+        for lang, absent_lbl in (('en', 'Name not provided'), ('id', 'Nama tidak dicantumkan')):
+            page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(f'{base_url}/Core.html')
+            page.wait_for_function('() => window.__i18nBooted === true && typeof safeRender === "function"')
+            page.evaluate(f"() => {{ document.querySelectorAll('.lang-picker-overlay,#tourOverlay').forEach(e=>e.remove()); applyLanguage('{lang}'); }}")
+            stage(page, 2)
+            page.locator('#fileInput').set_input_files(paths)
+            page.wait_for_function('() => STATE.collar.length === 36 && STATE.assay.length === 108', timeout=30000)
+            page.locator('#coreCRS').fill('EPSG:32748')
+            page.locator('#coreCRS').press('Tab')
+            stage(page, 14)
+            task(page, 'book')
+            page.locator('#domainCodebookCode').fill('SAP')
+            page.locator('#domainCodebookLabel').fill('Synthetic saprolite')
+            for d in page.locator('#domainCodebookDensity').locator('xpath=ancestor::details').all():
+                if not d.evaluate('e => e.open'):
+                    d.locator(':scope > summary').click()
+            page.locator('#domainCodebookDensity').fill('1.6')
+            page.locator('#domainCodebookLithologies').get_by_label('SAP', exact=True).check()
+            page.locator('#domainCodebookApply').click()
+            task(page, 'contacts')
+            page.locator('#domainContactTarget').select_option('book:SAP')
+            task(page, 'solid')
+            page.locator('#domainSolidTopo').select_option('collars')
+            page.locator('#domainSolidBuild').click()
+            page.wait_for_function('() => !!window.__domainSolid && window.__domainSolid.volume > 0', timeout=30000)
+            page.locator('#domainSolidCode').fill('SAP')
+            # Blank optional metadata: NOT approved before click, button IS enabled for 1-click acceptance
+            before_ok = page.evaluate("async () => ({ ready: (await OrebitCoreDomain.readiness()).status, count: OrebitCoreDomain.summaries().length, rev: document.getElementById('domainSolidReviewer').value, rsn: document.getElementById('domainSolidReason').value, disabled: document.getElementById('domainSolidAcceptBtn').disabled })")
+            check(before_ok['ready'] != 'validated' and before_ok['count'] == 0 and before_ok['rev'] == '' and before_ok['rsn'] == '' and not before_ok['disabled'],
+                  f'WP-164 ({lang}): valid solid is not approved before click and 1-click Accept is enabled with blank metadata: {before_ok}')
+            page.locator('#domainSolidAcceptBtn').click()
+            page.wait_for_function('() => OrebitCoreDomain.summaries().length === 1', timeout=30000)
+            rec = page.evaluate("() => ({ summary: OrebitCoreDomain.summaries()[0], text: document.querySelector('#domainSolidAccept .domain-review-record')?.textContent || '' })")
+            r = rec['summary']['build']['review']
+            check(abs(rec['summary']['build']['volume'] - 60000) < 1e-3, f'WP-164 ({lang}): SAP volume == 60000 ({rec["summary"]["build"]["volume"]})')
+            check(r['reviewer'] == '' and r['reason'] == '', f'WP-164 ({lang}): blank metadata stored honestly without fabricated identity: {r}')
+            check(bool(r['at']) and all(isinstance(r[k], str) and len(r[k]) == 64 for k in ('sourceHash', 'meshHash', 'inputsHash')),
+                  f'WP-164 ({lang}): review carries timestamp and 64-hex hashes: {r}')
+            check(absent_lbl in rec['text'], f'WP-164 ({lang}): localized absence shown at display time ({absent_lbl!r} in {rec["text"]!r})')
+            # Negative control: malformed/oversized/control-char reviewer still rejected by reviewIdentity
+            neg = page.evaluate("""() => {
+              const bad = [
+                { reviewer: 123, reason: '' },
+                { reviewer: 'a'.repeat(121), reason: '' },
+                { reviewer: 'bad\\nname', reason: '' },
+                { reviewer: '', reason: 'bad\\u0000note' },
+              ];
+              return bad.map(v => { try { OrebitDomainState.reviewIdentity(v); return false; } catch (e) { return e.message === 'DOMAIN_REVIEW_REQUIRED'; } });
+            }""")
+            check(all(neg), f'WP-164 ({lang}): invalid reviewer/reason still rejected with DOMAIN_REVIEW_REQUIRED: {neg}')
+            check(not errors, f'WP-164 ({lang}): zero pageerrors ({errors})')
+            page.close()
+
 
 if __name__=='__main__':main()

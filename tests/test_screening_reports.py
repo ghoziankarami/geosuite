@@ -105,6 +105,462 @@ def pdf(p,sel,path,module,expect_appendix=None):
    proof=Path(os.environ['OREBIT_REPORT_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True);(proof/path.name).write_bytes(data)
    for index,page in enumerate(doc,1):page.get_pixmap(matrix=fitz.Matrix(.8,.8),alpha=False).save(str(proof/f'{path.stem}-page-{index:02}.png'))
  return dict(p.evaluate('() => window._reportAuditSnapshot.rows'))
+def _parse_lab_qual_line(text):
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith('# lab-qualifiers:'):
+            return json.loads(s.split(':', 1)[1].strip())
+    return None
+
+def case_reviewable_result(b, tmp):
+ print('── WP-157: validation basis parity across UI, backup/restore, CSV and PDF ──', flush=True)
+ pair_grades = [(10, 15), (10, 15), (10, 12), (10, 12), (10, 12), (10, 12)]
+ vert_csv = tmp / 'wp157-vertical.csv'
+ lines = ['hole_id,from_m,to_m,midx,midy,midz,au_gpt,parent_observation_ids\n']
+ for pi, (g0, g1) in enumerate(pair_grades):
+  bx = 1000 + pi * 100
+  for hi, (dx, g) in enumerate(((0, g0), (20, g1))):
+   hid = f'G{pi * 2 + hi}'
+   pid = f'["assay:0:{hid}:0:4"]'
+   for k in range(4):
+    lines.append(f'{hid},{k},{k + 1},{bx + dx},2000,{99.5 - k},{g},"{pid.replace(chr(34), chr(34) * 2)}"\n')
+ vert_csv.write_text(''.join(lines), encoding='utf-8')
+
+ legacy_csv = tmp / 'wp157-legacy.csv'
+ leg_lines = ['hole_id,from_m,to_m,midx,midy,midz,au_gpt\n']
+ for i in range(12):
+  leg_lines.append(f'H{i},0,1,{1000 + i * 10},2000,95,{10 + (i % 3)}\n')
+ legacy_csv.write_text(''.join(leg_lines), encoding='utf-8')
+
+ bad_csv = tmp / 'wp157-badparent.csv'
+ bad_lines = ['hole_id,from_m,to_m,midx,midy,midz,au_gpt,parent_observation_ids\n']
+ for i in range(12):
+  val = f'["p:{i}"]' if i != 2 else 'not-json'
+  bad_lines.append(f'H{i},0,1,{1000 + i * 10},2000,95,{10 + (i % 3)},"{val.replace(chr(34), chr(34) * 2)}"\n')
+ bad_csv.write_text(''.join(bad_lines), encoding='utf-8')
+
+ pg = openpage(b, 'Resource')
+ pg.evaluate("applyLanguage('en');window.orebitConfirm=async()=>true")
+ tab(pg, 2)
+ pg.locator('#fileInput').set_input_files(str(vert_csv))
+ pg.wait_for_function('() => DATA.rows.length === 48 && !DATA.isSample', timeout=30000)
+ pg.evaluate("""async () => {
+   setupState.element = 'au_gpt'; setupState.domain = 'all';
+   variogramState.model = { type: 'spherical', nugget: 0.1, sill: 10.0, range: 60 };
+   blockState.blocks = [{ cx: 1010, cy: 2000, cz: 98, idx: 0 }];
+   blockState.size = [10, 10, 4]; blockState.origin = [1005, 1995, 96]; blockState.dims = [1, 1, 1];
+   blockState.density = 2.7; blockState.densityUserSet = true;
+   searchState.rMaj = 40; searchState.rSemi = 40; searchState.rMin = 40;
+   searchState.minNeighbors = 2; searchState.maxNeighbors = 8;
+   searchState.useOctant = false; searchState.maxPerHole = 0;
+   showTab(6);
+   const setv = (id, v) => { const e = document.getElementById(id); if (e) e.value = String(v); };
+   setv('srMaj', 40); setv('srSemi', 40); setv('srMin', 40); setv('sMinN', 2); setv('sMaxN', 8);
+   estimState.done = false;
+   await runEstimation();
+ }""")
+ pg.wait_for_function('() => estimState.done === true && !!window.__resourceResultSnapshot', timeout=30000)
+ pg.evaluate("""async () => {
+   showTab(7);
+   const lim = document.getElementById('cvLimit'); if (lim) lim.value = '200';
+   runCrossVal();
+ }""")
+ pg.wait_for_function('() => !crossvalState._running && !!crossvalState.metrics', timeout=30000)
+ tab(pg, 1)
+ cv_en = pg.evaluate("""() => {
+   renderResultSummary();
+   return {
+     summary: resourceCrossValidationSummary(),
+     uiSummaryText: document.getElementById('resultSummary')?.innerText || '',
+   };
+ }""")
+ tab(pg, 7)
+ cv_tab7 = pg.evaluate("() => document.getElementById('cvValidationBasis')?.textContent || ''")
+ check((cv_en['summary']['mode'], cv_en['summary']['uniqueParents'], cv_en['summary']['targetCount'], cv_en['summary']['validPairs'], cv_en['summary']['skipped']) == ('parent', 12, 48, 48, 0),
+       'WP-157 parent CV summary reports (parent, 12, 48, 48, 0): ' + str(cv_en['summary']))
+ check(cv_en['summary']['basis'] in cv_en['uiSummaryText'] and cv_en['summary']['basis'] == cv_tab7,
+       'WP-157 UI summary and Tab 7 show identical parent-excluded validation basis')
+
+ # Snapshot CSV parity
+ tab(pg, 12)
+ with pg.expect_download(timeout=30000) as sdl:
+  pg.evaluate('exportResultSnapshotCSV()')
+ snap_path = tmp / 'wp157-snapshot.csv'
+ sdl.value.save_as(str(snap_path))
+ snap_csv = snap_path.read_text(encoding='utf-8-sig')
+ snap_line = next((ln for ln in snap_csv.splitlines() if ln.startswith('# snapshot_summary: ')), None)
+ check(snap_line is not None, 'WP-157 snapshot CSV includes # snapshot_summary line')
+ snap_cv = json.loads(snap_line.split('# snapshot_summary: ', 1)[1])['cv']
+ check(snap_cv['mode'] == 'parent' and snap_cv['uniqueParents'] == 12 and snap_cv['targetCount'] == 48 and snap_cv['validPairs'] == 48 and snap_cv['skipped'] == 0 and snap_cv['basis'] == cv_en['summary']['basis'],
+       'WP-157 snapshot CSV cv matches UI basis identically: ' + str(snap_cv))
+
+ # PDF parity (EN)
+ pdf_en = dl(pg, '#pdf-export-btn', tmp / 'wp157-en.pdf')
+ with fitz.open(stream=pdf_en, filetype='pdf') as doc:
+  pdf_text = '\n'.join(p.get_text() for p in doc)
+ check('Parent-excluded CV: 12 unique parent(s)' in pdf_text and '48/48 valid pairs' in pdf_text,
+       'WP-157 extracted PDF text reports parent-excluded CV basis and 48/48 valid pairs')
+
+ # ID locale check
+ id_basis = pg.evaluate("""() => { applyLanguage('id'); return resourceCrossValidationSummary().basis; }""")
+ check('CV eksklusi induk: 12 induk unik' in id_basis and '48/48 pasangan valid' in id_basis,
+       'WP-157 Indonesian validation basis translates cleanly: ' + str(id_basis))
+ pg.evaluate("applyLanguage('en')")
+
+ # Undo/restore preserves crossvalDiagnostics; stale check uses default arg after real setting mutation
+ restore_check = pg.evaluate("""() => {
+   const b = resourceCaptureAcceptedBaseline();
+   window.__resourceAcceptedBaseline = b;
+   const oldEl = setupState.element;
+   setupState.element = 'other_el';
+   const stale = resourceCrossValidationSummary();
+   crossvalState = { results: null, metrics: null, appliedSignature: null, diagnostics: null };
+   undoResourceSettingChange();
+   const after = resourceCrossValidationSummary();
+   setupState.element = oldEl;
+   return { staleTier: stale.tier, staleMode: stale.mode, afterMode: after.mode, afterParents: after.uniqueParents };
+ }""")
+ check(restore_check['staleTier'] == 'pending' and restore_check['staleMode'] is None
+       and restore_check['afterMode'] == 'parent' and restore_check['afterParents'] == 12,
+       'WP-157 stale CV is pending and undoResourceSettingChange restores diagnostics: ' + str(restore_check))
+
+ # Zero valid pairs in parent mode preserves uniqueParents/basis across UI, empty-blocks summary, CSV
+ pg.evaluate("""async () => {
+   const setv = (id, v) => { const e = document.getElementById(id); if (e) e.value = String(v); };
+   window.__wp157OldR = [searchState.rMaj, searchState.rSemi, searchState.rMin];
+   searchState.rMaj = 0.5; searchState.rSemi = 0.5; searchState.rMin = 0.5;
+   setv('srMaj', 0.5); setv('srSemi', 0.5); setv('srMin', 0.5);
+   showTab(6);
+   estimState.done = false;
+   await runEstimation();
+ }""")
+ pg.wait_for_function('() => estimState.done === true && !estimState._running', timeout=30000)
+ zero_cv = pg.evaluate("""async () => {
+   showTab(7); runCrossVal();
+   const s = Date.now();
+   while (crossvalState._running && Date.now() - s < 30000) await new Promise(r => setTimeout(r, 50));
+   renderResultSummary();
+   const summary = resourceCrossValidationSummary();
+   const tab7 = document.getElementById('cvValidationBasis')?.textContent || '';
+   const emptyText = document.getElementById('resultSummary')?.textContent || '';
+   return { summary, tab7, emptyText };
+ }""")
+ check(zero_cv['summary']['mode'] == 'parent' and zero_cv['summary']['uniqueParents'] == 12
+       and zero_cv['summary']['validPairs'] == 0 and zero_cv['summary']['tier'] == 'unknown'
+       and zero_cv['summary']['basis'] and '0/48 valid pairs' in zero_cv['summary']['basis']
+       and zero_cv['tab7'] == zero_cv['summary']['basis'],
+       'WP-157 zero-valid-pair parent CV preserves basis in UI Tab 7: ' + str(zero_cv['summary']))
+ check('Not assessable' in zero_cv['emptyText'] and '0/48 valid pairs' in zero_cv['emptyText'],
+       'WP-157 empty-blocks summary shows Not assessable and 0/48 basis instead of Not run: ' + zero_cv['emptyText'][:300])
+ tab(pg, 12)
+ with pg.expect_download(timeout=30000) as zdl:
+  pg.evaluate('exportResultSnapshotCSV()')
+ zsnap_path = tmp / 'wp157-zero-snapshot.csv'
+ zdl.value.save_as(str(zsnap_path))
+ zsnap_line = next((ln for ln in zsnap_path.read_text(encoding='utf-8-sig').splitlines() if ln.startswith('# snapshot_summary: ')), None)
+ check(zsnap_line is not None, 'WP-157 zero-pair snapshot CSV includes # snapshot_summary line')
+ zsnap_cv = json.loads(zsnap_line.split('# snapshot_summary: ', 1)[1])['cv']
+ check(zsnap_cv and zsnap_cv['mode'] == 'parent' and zsnap_cv['uniqueParents'] == 12 and zsnap_cv['validPairs'] == 0 and zsnap_cv['tier'] is None and zsnap_cv['basis'] == zero_cv['summary']['basis'],
+       'WP-157 zero-pair snapshot CSV serializes cv basis instead of null: ' + str(zsnap_cv))
+ pg.evaluate("""() => {
+   const r = window.__wp157OldR;
+   if (r) { searchState.rMaj = r[0]; searchState.rSemi = r[1]; searchState.rMin = r[2]; }
+ }""")
+
+ # Legacy parentless CSV -> mode == 'row' (no independence claim)
+ tab(pg, 2)
+ pg.locator('#fileInput').set_input_files(str(legacy_csv))
+ pg.wait_for_function('() => DATA.rows.length === 12 && colIdx("parent_observation_ids") < 0', timeout=30000)
+ leg_cv = pg.evaluate("""async () => {
+   setupState.element = 'au_gpt'; setupState.domain = 'all';
+   variogramState.model = { type: 'spherical', nugget: 0.1, sill: 2.0, range: 60 };
+   searchState.rMaj = 40; searchState.rSemi = 40; searchState.rMin = 40;
+   searchState.minNeighbors = 2; searchState.maxNeighbors = 8;
+   showTab(7); runCrossVal();
+   const s = Date.now();
+   while (crossvalState._running && Date.now() - s < 30000) await new Promise(r => setTimeout(r, 50));
+   return resourceCrossValidationSummary();
+ }""")
+ check(leg_cv['mode'] == 'row' and leg_cv['uniqueParents'] is None and 'independence not verified' in leg_cv['basis'].lower(),
+       'WP-157 legacy parentless CSV reports row-only basis with no independence claim: ' + str(leg_cv))
+
+ # Malformed parent lineage -> mode == 'unavailable', tier is None
+ tab(pg, 2)
+ pg.locator('#fileInput').set_input_files(str(bad_csv))
+ pg.wait_for_function('() => DATA.rows.length === 12 && colIdx("parent_observation_ids") >= 0', timeout=30000)
+ bad_cv = pg.evaluate("""async () => {
+   setupState.element = 'au_gpt'; setupState.domain = 'all';
+   variogramState.model = { type: 'spherical', nugget: 0.1, sill: 2.0, range: 60 };
+   searchState.rMaj = 40; searchState.rSemi = 40; searchState.rMin = 40;
+   searchState.minNeighbors = 2; searchState.maxNeighbors = 8;
+   showTab(7); runCrossVal();
+   const s = Date.now();
+   while (crossvalState._running && Date.now() - s < 30000) await new Promise(r => setTimeout(r, 50));
+   return resourceCrossValidationSummary();
+ }""")
+ check(bad_cv['mode'] == 'unavailable' and bad_cv['tier'] is None and bad_cv['validPairs'] == 0 and bad_cv['metrics'] is None,
+       'WP-157 malformed lineage reports unavailable with no verdict: ' + str(bad_cv))
+ check(not pg.errors and pg.evaluate('window.__reportRenderFailures.length === 0'),
+       'WP-157 produced no page or swallowed-render errors')
+ pg.close()
+
+
+
+def case_lab_treatment_evidence(b, tmp):
+    # Six 4m vertical rows: <0.2, 0.1, >10, 10, 0, blank -> expected parent counts (1, 1)
+    # Splitting each 4m row to 1m produces 20 informed composites, while parent counts stay (1, 1).
+    collar = tmp / 'lt-collar.csv'
+    collar.write_text('hole_id,x,y,z,depth\nLT1,100,200,100,24\nLT2,130,200,100,8\n')
+    survey = tmp / 'lt-survey.csv'
+    survey.write_text('hole_id,depth,dip,azimuth\nLT1,0,-90,0\nLT1,24,-90,0\nLT2,0,-90,0\nLT2,8,-90,0\n')
+    assay = tmp / 'lt-assay.csv'
+    assay.write_text(
+        'hole_id,from_m,to_m,au_gpt\n'
+        'LT1,0,4,<0.2\n'
+        'LT1,4,8,0.1\n'
+        'LT1,8,12,>10\n'
+        'LT1,12,16,10\n'
+        'LT1,16,20,0\n'
+        'LT1,20,24,\n'
+    )
+    assay_clean = tmp / 'lt-clean.csv'
+    assay_clean.write_text('hole_id,from_m,to_m,au_gpt\nLT1,0,4,0.5\nLT1,4,8,1.5\nLT2,0,4,2.0\nLT2,4,8,3.0\n')
+    # 1) Core -> Master CSV -> Core PDF -> Core .orebit save & reopen
+    c = openpage(b, 'Core')
+    tab(c, 2)
+    c.locator('#fileInput').set_input_files([str(collar), str(survey), str(assay)])
+    c.wait_for_function('() => STATE.assay.length === 6 && !STATE.isSample.assay')
+    c.evaluate('computeMerge()')
+    tab(c, 13)
+    master_bytes = dl(c, 'button[onclick="exportMasterCSV()"]', tmp / 'lt-master.csv')
+    master_text = master_bytes.decode('utf-8-sig')
+    master_lq = _parse_lab_qual_line(master_text)
+    check(master_lq is not None and master_lq.get('schema') == 'orebit-lab-qualifiers' and master_lq.get('version') == 1,
+          'Core master CSV emits versioned # lab-qualifiers metadata')
+    check(master_lq is not None and master_lq.get('basis') == 'explicit-source' and master_lq.get('parentRows') == 6,
+          'Core master CSV records explicit-source basis and 6 parent rows')
+    au_m = (master_lq or {}).get('grades', {}).get('au_gpt', {})
+    below_parents, above_parents = au_m.get('below'), au_m.get('above')
+    check((below_parents, above_parents) == (1, 1),
+          f'Core master CSV counts parent qualifiers once (1 below, 1 above), got {(below_parents, above_parents)}')
+    cpdf = pdf(c, '#pdf-export-btn', tmp / 'lt-core.pdf', 'Core')
+    core_lt_text = cpdf.get('Laboratory limit treatment', '')
+    check('1 below' in core_lt_text.lower() and '1 above' in core_lt_text.lower() and 'half' in core_lt_text.lower(),
+          'Core PDF discloses laboratory limit treatment policy and parent counts')
+    au_after_import = c.evaluate('STATE.assay.map(r => r.au_gpt)')
+    with c.expect_download(timeout=60000) as cdl:
+        c.evaluate("OrebitProject.save('lt-core-proj').then(b => downloadFile('lt-core.orebit', JSON.stringify(b), 'application/json'))")
+    core_orebit = tmp / 'lt-core.orebit'
+    cdl.value.save_as(str(core_orebit))
+    c.evaluate('resetToSample()')
+    c.wait_for_function('() => STATE.usingSample')
+    c.evaluate("""async (txt) => { const b = JSON.parse(txt); await applyBundle(b); }""", core_orebit.read_text())
+    c.wait_for_function('() => STATE.assay.length === 6 && !STATE.isSample.assay')
+    au_after_reopen = c.evaluate('STATE.assay.map(r => r.au_gpt)')
+    check(au_after_import == au_after_reopen == [0.1, 0.1, 10, 10, 0, None],
+          f'Core import and reopen preserve substituted Au values exactly, got {au_after_reopen}')
+    # Cross-phase Core .orebit -> duplicate interval crop safety check (B3)
+    crop_check = c.evaluate("""() => {
+      computeMerge();
+      const kept = STATE.merged.slice(0, 2);
+      const s = _coreLabTreatmentSummary(kept);
+      return { parentRows: s.parentRows, grades: s.grades, hasIdx: kept.every(r => Number.isInteger(r._assayRowIdx)) };
+    }""")
+    check(crop_check['hasIdx'] and crop_check['parentRows'] == 2 and crop_check['grades'].get('au_gpt') == {'below': 1, 'above': 0},
+          f'Core cropped lab summary indexes exact parent rows without duplication (B3), got {crop_check}')
+    check(not c.errors and c.evaluate('window.__reportRenderFailures.length === 0'),
+          'Core lab treatment journey has no page or swallowed-render failures')
+    c.close()
+
+    # 2) Assay via Core master CSV -> split each 4m row into four 1m composites -> CSV/PDF/UI
+    a = openpage(b, 'Assay')
+    tab(a, 2)
+    a.locator('#fileInput').set_input_files(str(tmp / 'lt-master.csv'))
+    a.wait_for_function('() => DATA.rows.length === 6 && currentTab === 3')
+    tab(a, 7)
+    _workflow_options(a, 'assayCompositeOptions')
+    a.locator('#compLength').fill('1')
+    a.locator('#compLength').press('Tab')
+    tab(a, 13)
+    comp_bytes = dl(a, '#tab13 button.secondary[onclick="exportMasterForEstimation()"]', tmp / 'lt-composites.csv')
+    comp_text = comp_bytes.decode('utf-8-sig')
+    comp_lq = _parse_lab_qual_line(comp_text)
+    comp_data_rows = [l for l in comp_text.splitlines() if l.strip() and not l.startswith('#')][1:]
+    check(len(comp_data_rows) == 24, f'1m split over six 4m rows produces 24 composites, got {len(comp_data_rows)}')
+    check(comp_lq is not None and comp_lq.get('grades', {}).get('au_gpt', {}) == {'below': 1, 'above': 1} and comp_lq.get('parentRows') == 6,
+          f'Assay composite CSV keeps parent qualifier counts (1, 1) without 4x inflation, got {comp_lq}')
+    check(all('<' not in row and '>' not in row for row in comp_data_rows),
+          'Analytical composite CSV rows contain no raw qualifier display text')
+    apdf = pdf(a, '#btnReportPdf', tmp / 'lt-assay.pdf', 'Assay')
+    assay_lt_pdf = apdf.get('Laboratory limit treatment', '')
+    assay_lt_ui = a.evaluate("document.getElementById('assayLabTreatmentNotice')?.innerText || ''")
+    check('1 below' in assay_lt_pdf.lower() and '1 above' in assay_lt_pdf.lower(),
+          'Assay PDF discloses parent qualifier counts (1 below, 1 above)')
+    check('1 below' in assay_lt_ui.lower() and '1 above' in assay_lt_ui.lower(),
+          'Assay UI discloses matching parent qualifier counts (1 below, 1 above)')
+    # Real top-cut + undoTopCut + replace with clean dataset -> stale qualifier counts must clear
+    a.evaluate("""() => {
+      const i = colIdx('au_gpt');
+      const raw = DATA.rows.map(r => r[i]);
+      window._gradePipeline = window._gradePipeline || Object.create(null);
+      window._gradePipeline.au_gpt = { raw: raw.slice(), ops: [{ type: 'cap', cut: 5 }] };
+      window._capLog = window._capLog || Object.create(null);
+      window._capLog.au_gpt = { cut: 5, count: 2 };
+      DATA.rows.forEach(r => { if (typeof r[i] === 'number' && r[i] > 5) r[i] = 5; });
+      if (typeof undoTopCut === 'function') undoTopCut('au_gpt');
+    }""")
+    tab(a, 2)
+    a.locator('#fileInput').set_input_files(str(assay_clean))
+    a.wait_for_function('() => DATA.rows.length === 4')
+    tab(a, 13)
+    after_clean_csv = dl(a, '#tab13 button.secondary[onclick="exportMasterForEstimation()"]', tmp / 'lt-after-clean.csv').decode('utf-8-sig')
+    after_clean_lq = _parse_lab_qual_line(after_clean_csv)
+    check(after_clean_lq is None or after_clean_lq.get('grades', {}) == {},
+          f'Replacing dataset after cap/Undo clears stale lab qualifier counts, got {after_clean_lq}')
+
+    # 3) Legacy export (# orebit-schema=v1 with NO # lab-qualifiers line) -> unknown basis
+    legacy_csv = tmp / 'lt-legacy.csv'
+    legacy_csv.write_text('# orebit-schema=v1 source=phase1-core\n# units: au_gpt=gpt\nhole_id,from_m,to_m,au_gpt,x,y,z\nLT1,0,4,0.1,100,200,98\nLT1,4,8,10,100,200,94\n')
+    tab(a, 2)
+    a.locator('#fileInput').set_input_files(str(legacy_csv))
+    a.wait_for_function('() => DATA.rows.length === 2')
+    tab(a, 13)
+    leg_pdf = pdf(a, '#btnReportPdf', tmp / 'lt-legacy.pdf', 'Assay')
+    leg_csv = dl(a, '#tab13 button.secondary[onclick="exportMasterForEstimation()"]', tmp / 'lt-legacy-out.csv').decode('utf-8-sig')
+    leg_lq = _parse_lab_qual_line(leg_csv)
+    legacy_basis = (leg_lq or {}).get('basis')
+    check(legacy_basis == 'unknown' and 'unknown' in leg_pdf.get('Laboratory limit treatment', '').lower(),
+          f'Legacy Orebit export without qualifier line records basis=unknown, got {leg_lq}')
+
+    # 4) Direct Assay raw CSV upload (without Core) -> basis=direct-import, (1, 1), raw tokens kept in source metadata only
+    tab(a, 2)
+    a.locator('#fileInput').set_input_files(str(assay))
+    a.wait_for_function('() => DATA.rows.length === 6')
+    direct_info = a.evaluate("""() => ({
+      vals: DATA.rows.map(r => r[colIdx('au_gpt')]),
+      qualMeta: _assayLabQualifiers,
+      treatment: _assayLabTreatment
+    })""")
+    check(direct_info['vals'] == [0.1, 0.1, 10, 10, 0, None],
+          f'Direct Assay import preserves substituted values, got {direct_info["vals"]}')
+    check(direct_info['treatment'] and direct_info['treatment'].get('basis') == 'direct-import'
+          and direct_info['treatment'].get('grades', {}).get('au_gpt') == {'below': 1, 'above': 1},
+          f'Direct Assay import records direct-import parent counts (1, 1), got {direct_info["treatment"]}')
+    check(direct_info['qualMeta'] and [e['token'] for e in direct_info['qualMeta']['entries']] == ['<0.2', '>10'],
+          'Direct Assay import keeps raw tokens in source metadata only')
+    assay_bundle_json = a.evaluate("async () => JSON.stringify(await sealProjectCapsule(buildBundle('lt-assay-proj')))")
+    assay_orebit = tmp / 'lt-assay.orebit'
+    assay_orebit.write_text(assay_bundle_json)
+    a.evaluate('resetToSample()')
+    a.wait_for_function('() => window.__isSampleData() === true')
+    a.evaluate("""async (txt) => { const b = JSON.parse(txt); await applyBundle(b); }""", assay_orebit.read_text())
+    a.wait_for_function('() => DATA.rows.length === 6')
+    reopen_tr = a.evaluate('({ vals: DATA.rows.map(r => r[colIdx("au_gpt")]), treatment: _assayLabTreatment, quals: _assayLabQualifiers, rowText: document.getElementById("assayLabTreatmentRow")?.innerText || "" })')
+    check(reopen_tr['vals'] == [0.1, 0.1, 10, 10, 0, None] and reopen_tr['treatment'] == direct_info['treatment'],
+          'Reopened Assay .orebit restores exact values and direct-import lab treatment metadata')
+    check('1 below' in reopen_tr['rowText'].lower() and '1 above' in reopen_tr['rowText'].lower(),
+          'Reopened Assay provenance table shows lab limit treatment row')
+    # Tampered labTreatment must be rejected by sealProjectCapsule / validator
+    tamper_err = a.evaluate("""async (txt) => {
+      const b = JSON.parse(txt);
+      b.labTreatment.grades.au_gpt.below = 999;
+      try { await sealProjectCapsule(b); return 'OK'; } catch (e) { return String(e.message || e); }
+    }""", assay_bundle_json)
+    check('PROJECT_LAB_TREATMENT_INVALID' in tamper_err,
+          f'Capsule validator rejects tampered labTreatment counts, got {tamper_err}')
+    # In-bounds tampered labTreatment count on sealed bundle must fail capsule digest check (B4)
+    digest_tamper_err = a.evaluate("""async (txt) => {
+      const b = JSON.parse(txt);
+      b.labTreatment.grades.au_gpt.below = 2;
+      try { const res = await validateProjectCapsule(b); return 'OK:' + JSON.stringify(res); } catch (e) { return String(e.message || e); }
+    }""", assay_bundle_json)
+    check('MISMATCH' in digest_tamper_err or 'INVALID' in digest_tamper_err,
+          f'validateProjectCapsule rejects in-bounds tampered labTreatment digest, got {digest_tamper_err}')
+    # Cross-phase Core .orebit opened in Assay preserves labTreatment (B2)
+    a.evaluate('resetToSample()')
+    a.wait_for_function('() => window.__isSampleData() === true')
+    a.evaluate("""async (txt) => { const b = JSON.parse(txt); await applyBundle(b); }""", core_orebit.read_text())
+    a.wait_for_function('() => DATA.rows.length === 6')
+    core_in_assay = a.evaluate('_assayLabTreatment')
+    check(core_in_assay and core_in_assay.get('basis') == 'explicit-source' and core_in_assay.get('grades', {}).get('au_gpt') == {'below': 1, 'above': 1},
+          f'Core .orebit opened in Assay preserves explicit-source labTreatment (B2), got {core_in_assay}')
+    check(not a.errors and a.evaluate('window.__reportRenderFailures.length === 0'),
+          'Assay lab treatment journey has no page or swallowed-render failures')
+    a.close()
+
+    # 5) Resource imports Assay composite CSV -> UI notice, PDF audit, and project save/reopen preserve parent counts (1, 1)
+    r = openpage(b, 'Resource')
+    tab(r, 2)
+    r.locator('#fileInput').set_input_files(str(tmp / 'lt-composites.csv'))
+    r.wait_for_function('() => DATA.rows.length === 24')
+    tab(r, 3)
+    _workflow_options(r, 'resourceSetupAdvanced')
+    res_notice = r.evaluate("document.getElementById('resourceTreatmentNotice')?.innerText || ''")
+    check('1 below' in res_notice.lower() and '1 above' in res_notice.lower(),
+          f'Resource UI notice discloses upstream parent qualifier counts (1, 1), got {res_notice!r}')
+    tab(r, 12)
+    if r.locator('#reportAuditAppendix').count():
+        r.locator('#reportAuditAppendix').check()
+    rpdf = pdf(r, '#pdf-export-btn', tmp / 'lt-resource.pdf', 'Resource', expect_appendix=True)
+    res_lt_pdf = rpdf.get('Laboratory limit treatment', '')
+    check('1 below' in res_lt_pdf.lower() and '1 above' in res_lt_pdf.lower(),
+          'Resource PDF discloses matching parent qualifier counts (1, 1)')
+    res_bundle_json = r.evaluate("async () => JSON.stringify(_sealResourceProjectDecision(await sealProjectCapsule(buildBundle('lt-res-proj'))))")
+    res_orebit = tmp / 'lt-res.orebit'
+    res_orebit.write_text(res_bundle_json)
+    r.evaluate('resetToSample()')
+    r.wait_for_function('() => window.__isSampleData() === true')
+    tab(r, 2)
+    with r.expect_file_chooser() as fc:
+        r.locator('#tab2 button[onclick="importBundle()"]').click()
+    fc.value.set_files({'name': 'lt-res.orebit', 'mimeType': 'application/json', 'buffer': res_orebit.read_bytes()})
+    r.wait_for_function('() => !window.__isSampleData() && DATA.rows.length === 24')
+    tab(r, 3)
+    _workflow_options(r, 'resourceSetupAdvanced')
+    res_reopen_notice = r.evaluate("document.getElementById('resourceTreatmentNotice')?.innerText || ''")
+    check('1 below' in res_reopen_notice.lower() and '1 above' in res_reopen_notice.lower(),
+          'Reopened Resource .orebit preserves parent qualifier counts (1, 1) in UI')
+    # Legacy CSV into Resource -> unknown basis
+    tab(r, 2)
+    r.locator('#fileInput').set_input_files(str(legacy_csv))
+    r.wait_for_function('() => DATA.rows.length === 2')
+    tab(r, 3)
+    _workflow_options(r, 'resourceSetupAdvanced')
+    res_leg_notice = r.evaluate("document.getElementById('resourceTreatmentNotice')?.innerText || ''")
+    check('unknown' in res_leg_notice.lower(),
+          f'Resource legacy CSV without qualifier record shows unknown basis, got {res_leg_notice!r}')
+    # Direct raw CSV import into Resource (B4) + Core .orebit in Resource (B2)
+    res_direct_csv = tmp / 'lt-resource-direct.csv'
+    res_direct_csv.write_text(
+        'hole_id,from_m,to_m,au_gpt,x,y,z\n'
+        'LT1,0,4,<0.2,100,200,98\n'
+        'LT1,4,8,0.1,100,200,94\n'
+        'LT1,8,12,>10,100,200,90\n'
+        'LT1,12,16,10,100,200,86\n'
+        'LT1,16,20,0,100,200,82\n'
+        'LT1,20,24,,100,200,78\n'
+    )
+    tab(r, 2)
+    r.locator('#fileInput').set_input_files(str(res_direct_csv))
+    r.wait_for_function('() => DATA.rows.length === 6')
+    res_direct_tr = r.evaluate('_importedLabTreatment')
+    check(res_direct_tr and res_direct_tr.get('basis') == 'direct-import' and res_direct_tr.get('grades', {}).get('au_gpt') == {'below': 1, 'above': 1},
+          f'Direct raw CSV import into Resource records direct-import (1, 1) (B4), got {res_direct_tr}')
+    # Cross-phase Core .orebit into Resource preserves explicit-source labTreatment (B2)
+    r.evaluate('resetToSample()')
+    r.wait_for_function('() => window.__isSampleData() === true')
+    tab(r, 2)
+    with r.expect_file_chooser() as fc_core:
+        r.locator('#tab2 button[onclick="importBundle()"]').click()
+    fc_core.value.set_files({'name': 'lt-core.orebit', 'mimeType': 'application/json', 'buffer': core_orebit.read_bytes()})
+    r.wait_for_function('() => !window.__isSampleData() && DATA.rows.length === 6')
+    res_core_tr = r.evaluate('_importedLabTreatment')
+    check(res_core_tr and res_core_tr.get('basis') == 'explicit-source' and res_core_tr.get('grades', {}).get('au_gpt') == {'below': 1, 'above': 1},
+          f'Core .orebit opened in Resource preserves explicit-source labTreatment (B2), got {res_core_tr}')
+    check(not r.errors and r.evaluate('window.__reportRenderFailures.length === 0'),
+          'Resource lab treatment journey has no page or swallowed-render failures')
+    r.close()
+
 try:
  with tempfile.TemporaryDirectory() as t,sync_playwright() as pw:
   tmp=Path(t);b=pw.chromium.launch(headless=True,args=['--no-sandbox'])
@@ -151,6 +607,23 @@ try:
    host.evaluate('result=>window.result=result',result)
    saved=frame.locator('body').evaluate('''e=>e.ownerDocument.defaultView.downloadFile("mine.orebit","mine1","application/json")''')
    check(saved==(result=='mine.orebit') and host.evaluate('window.receipt')==['mine.orebit','mine1','application/json'],'Desktop parent project bridge: '+str(result))
+  host.evaluate("delete window.pywebview")
+  frame.locator('body').evaluate("""e=>{
+    const w=e.ownerDocument.defaultView;
+    Object.defineProperty(w.navigator,'vendor',{value:'Apple Computer, Inc.'});
+    w.beginReport=()=>{w.pendingReport=w.OrebitScreeningReport.save(new w.jspdf.jsPDF(),'Resource','sample.pdf')};
+    w.beginReport();
+  }""")
+  dialog=frame.locator('dialog[open]:has(a[download="sample.pdf"])')
+  dialog.locator('button').click()
+  check(frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.pendingReport') is False,'Closing the Safari dialog without an action does not record a download')
+  frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.beginReport()')
+  check(dialog.locator('a[target="_blank"]').get_attribute('href')==dialog.locator('a[download]').get_attribute('href'),'Open and download share the generated PDF')
+  with host.expect_download() as report:
+   dialog.locator('a[download]').click()
+  check(report.value.suggested_filename=='sample.pdf' and report.value.path().read_bytes().startswith(b'%PDF-'),'Safari fallback link downloads the actual PDF')
+  dialog.locator('button').click()
+  check(frame.locator('body').evaluate('e=>e.ownerDocument.defaultView.pendingReport') and dialog.count()==0,'Requested report closes without leaving a stale link')
   host.close()
   r.locator('#reportCutoff').fill('0')
   check(r.evaluate("setupState.reportCutoff===0 && document.querySelector('#resourceReportSelectionSummary').textContent.includes('0')"),'Zero cutoff updates preview before blur')
@@ -500,6 +973,8 @@ try:
   finally:
    qck_ctx.close()
 
+  case_lab_treatment_evidence(b, tmp)
+  case_reviewable_result(b, tmp)
   b.close()
 finally:server.shutdown();server.server_close()
 print('SCREENING REPORTS:',passed,'passed',flush=True)

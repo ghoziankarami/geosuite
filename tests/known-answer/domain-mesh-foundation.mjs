@@ -32,7 +32,9 @@ const reordered={tables:source.tables,crs:source.crs};assert.equal(await stateAp
 assert.equal(sourceHash.length,64);
 assert.notEqual(await stateApi.hash({...source,crs:'local'}),sourceHash);
 const empty=stateApi.create();assert.equal(stateApi.readiness(empty,sourceHash).status,'none');
-for(const record of [null,{}, {reviewer:' ',reason:'review'}, {reviewer:'analyst',reason:' '}, {reviewer:'x'.repeat(121),reason:'review'}, {reviewer:'analyst',reason:'x'.repeat(2001)}])assert.throws(()=>stateApi.reviewIdentity(record),/DOMAIN_REVIEW_REQUIRED/);
+for(const record of [null,{reviewer:123,reason:'review'},{reviewer:'analyst',reason:123},{reviewer:'x'.repeat(121),reason:'review'},{reviewer:'analyst',reason:'x'.repeat(2001)},{reviewer:'bad\nname',reason:''}])assert.throws(()=>stateApi.reviewIdentity(record),/DOMAIN_REVIEW_REQUIRED/);
+assert.equal(JSON.stringify(stateApi.reviewIdentity({})),JSON.stringify({reviewer:'',reason:''}));
+assert.equal(JSON.stringify(stateApi.reviewIdentity({reviewer:' ',reason:' '})),JSON.stringify({reviewer:'',reason:''}));
 assert.equal(JSON.stringify(stateApi.reviewIdentity({reviewer:'  Analyst  ',reason:'  Independent geometry check  '})),JSON.stringify({reviewer:'Analyst',reason:'Independent geometry check'}));
 assert.throws(()=>stateApi.reviewIdentity({reviewer:' '.repeat(120)+'A',reason:'review'}),/DOMAIN_REVIEW_REQUIRED/);
 assert.equal(stateApi.reviewIdentity({reviewer:'Analyst',reason:'x'.repeat(2000)}).reason.length,2000);

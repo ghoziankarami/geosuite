@@ -321,6 +321,42 @@
    const labels={gpt:'g/t',pct:'%',kgm3:'kg/m3',gm3:'g/m3',unitless:''};
    return Object.prototype.hasOwnProperty.call(labels,unit)?labels[unit]:String(unit||'');
  }
+ // Safari can discard a scripted download after asynchronous chart rendering.
+ function offerPdf(pdf,filename){
+   const id=document.documentElement.lang==='id';
+   const dialog=document.createElement('dialog');
+   const title=document.createElement('h3');
+   title.textContent=id?'PDF siap':'PDF ready';
+   dialog.setAttribute('aria-label',title.textContent);
+   const name=document.createElement('p');
+   name.textContent=filename;
+   const open=document.createElement('a'),download=document.createElement('a');
+   open.textContent=id?'Buka PDF':'Open PDF';
+   open.target='_blank';
+   open.rel='noopener';
+   download.textContent=id?'Unduh PDF':'Download PDF';
+   download.download=filename;
+   const close=document.createElement('button');
+   close.type='button';
+   close.textContent=id?'Tutup':'Close';
+   close.onclick=()=>dialog.close();
+   open.className=download.className=close.className='btn';
+   dialog.append(title,name,open,' ',download,' ',close);
+   const url=URL.createObjectURL(pdf.output('blob'));
+   open.href=download.href=url;
+   document.body.append(dialog);
+   return new Promise(resolve=>{
+     let requested=false;
+     open.onclick=download.onclick=()=>{requested=true;};
+     dialog.onclose=()=>{
+       dialog.remove();
+       // Allow a pending navigation or download to claim the blob.
+       setTimeout(()=>URL.revokeObjectURL(url),requested?60000:0);
+       resolve(requested);
+     };
+     dialog.showModal();
+   });
+ }
  async function save(pdf,module,filename){
    footers(pdf,module);const data=pdf.output('datauristring');
    const api=orebitFileApi();
@@ -329,6 +365,8 @@
      const path=await api.save_file(filename,data.slice(data.indexOf(',')+1),'application/pdf');
      if(!path)return false;
      if(String(path).startsWith('ERROR'))throw Error(path);
+   }else if(navigator.vendor==='Apple Computer, Inc.' && typeof HTMLDialogElement!=='undefined'){
+     saved=await offerPdf(pdf,filename);
    }else{
      try{saved=await window.orebitSaveFile(filename,data,'application/pdf');}
      catch(error){console.warn('PDF bridge failed, jsPDF fallback:',error);pdf.save(filename);}
@@ -441,11 +479,123 @@
      }
    };
  }
+ const _LAB_QUAL_SCHEMA='orebit-lab-qualifiers';
+ const _LAB_QUAL_MAX_LINE=8192;
+ const _LAB_QUAL_BASES=new Set(['explicit-source','direct-import','unknown']);
+ const _LAB_QUAL_POLICY={below:'half-limit',above:'at-limit'};
+ function _normalizeLabTreatment(raw){
+   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+   const keys=Object.keys(raw).sort().join(',');
+   if(keys!=='basis,grades,parentRows,policy,schema,version')return null;
+   if(raw.schema!==_LAB_QUAL_SCHEMA||raw.version!==1||!_LAB_QUAL_BASES.has(raw.basis))return null;
+   if(!raw.policy||typeof raw.policy!=='object'||Array.isArray(raw.policy))return null;
+   const pKeys=Object.keys(raw.policy).sort().join(',');
+   if(pKeys!=='above,below'||raw.policy.below!==_LAB_QUAL_POLICY.below||raw.policy.above!==_LAB_QUAL_POLICY.above)return null;
+   const parentRows=raw.parentRows;
+   if(parentRows!==null&&(!Number.isInteger(parentRows)||parentRows<0))return null;
+   if(!raw.grades||typeof raw.grades!=='object'||Array.isArray(raw.grades))return null;
+   const grades={};
+   for(const col of Object.keys(raw.grades).sort()){
+     if(!col||col==='__proto__'||col==='constructor'||col==='prototype')return null;
+     const entry=raw.grades[col];
+     if(!col||!entry||typeof entry!=='object'||Array.isArray(entry))return null;
+     if(Object.keys(entry).sort().join(',')!=='above,below')return null;
+     if(!Number.isInteger(entry.below)||entry.below<0||!Number.isInteger(entry.above)||entry.above<0)return null;
+     if(parentRows!==null&&(entry.below>parentRows||entry.above>parentRows||entry.below+entry.above>parentRows))return null;
+     grades[col]={below:entry.below,above:entry.above};
+   }
+   return {schema:_LAB_QUAL_SCHEMA,version:1,basis:raw.basis,policy:{below:_LAB_QUAL_POLICY.below,above:_LAB_QUAL_POLICY.above},parentRows,grades};
+ }
+ function _unknownLabTreatment(parentRows){
+   return {
+     schema:_LAB_QUAL_SCHEMA,version:1,basis:'unknown',
+     policy:{below:_LAB_QUAL_POLICY.below,above:_LAB_QUAL_POLICY.above},
+     parentRows:Number.isInteger(parentRows)&&parentRows>=0?parentRows:null,
+     grades:{}
+   };
+ }
+ // Count unique original parent (row, column, kind) observations ONCE before splitting/compositing.
+ function summarizeLabQualifiers(labQualifiers,parentRows,basis){
+   if(!labQualifiers||typeof labQualifiers!=='object'||!Array.isArray(labQualifiers.entries)||labQualifiers.version!==1){
+     return _unknownLabTreatment(parentRows);
+   }
+   const resolvedBasis=basis==='direct-import'?'direct-import':'explicit-source';
+   const countRows=Number.isInteger(parentRows)&&parentRows>=0?parentRows:null;
+   const seen=new Set();
+   const counts=new Map();
+   for(const entry of labQualifiers.entries){
+     if(!entry||typeof entry!=='object')continue;
+     if(!Number.isInteger(entry.row)||entry.row<0||(countRows!==null&&entry.row>=countRows))continue;
+     if(typeof entry.column!=='string'||!entry.column)continue;
+     if(entry.kind!=='below'&&entry.kind!=='above')continue;
+     const pairKey=entry.row+'\0'+entry.column;
+     if(seen.has(pairKey))continue;
+     seen.add(pairKey);
+     const cur=counts.get(entry.column)||{below:0,above:0};
+     cur[entry.kind]++;
+     counts.set(entry.column,cur);
+   }
+   const grades={};
+   for(const col of Array.from(counts.keys()).sort())grades[col]=counts.get(col);
+   return {
+     schema:_LAB_QUAL_SCHEMA,version:1,basis:resolvedBasis,
+     policy:{below:_LAB_QUAL_POLICY.below,above:_LAB_QUAL_POLICY.above},
+     parentRows:countRows,grades
+   };
+ }
+ function labQualifiersCsvLine(summary){
+   const norm=_normalizeLabTreatment(summary);
+   if(!norm)return '';
+   const line='# lab-qualifiers: '+JSON.stringify(norm);
+   return line.length<=_LAB_QUAL_MAX_LINE?line:'';
+ }
+ function parseLabQualifiersMeta(meta){
+   const rawList=Array.isArray(meta?.raw)?meta.raw:[];
+   const line=rawList.find(row=>typeof row==='string'&&row.trim().startsWith('lab-qualifiers:'));
+   if(line){
+     if(line.length>_LAB_QUAL_MAX_LINE)return {summary:_unknownLabTreatment(null),line:null,valid:false};
+     try{
+       const payload=JSON.parse(line.trim().slice('lab-qualifiers:'.length).trim());
+       const norm=_normalizeLabTreatment(payload);
+       if(!norm)return {summary:_unknownLabTreatment(null),line:null,valid:false};
+       return {summary:norm,line:'# lab-qualifiers: '+JSON.stringify(norm),valid:true};
+     }catch(_error){
+       return {summary:_unknownLabTreatment(null),line:null,valid:false};
+     }
+   }
+   if(meta&&meta.schema==='v1')return {summary:_unknownLabTreatment(null),line:null,valid:false};
+   return {summary:null,line:null,valid:false};
+ }
+ function formatLabTreatment(summary){
+   const norm=_normalizeLabTreatment(summary);
+   const id=document.documentElement.lang==='id';
+   if(!norm||norm.basis==='unknown'){
+     return id
+       ?'Riwayat perlakuan batas lab: unknown (tidak ada catatan qualifier lab pada sumber).'
+       :'Laboratory limit treatment: unknown (no lab-qualifier record in source).';
+   }
+   const basisLabel=norm.basis==='direct-import'
+     ?(id?'impor langsung':'direct-import')
+     :(id?'sumber eksplisit':'explicit-source');
+   const gradeKeys=Object.keys(norm.grades);
+   const countsText=gradeKeys.length
+     ?gradeKeys.map(col=>{
+       const g=norm.grades[col];
+       return col+': '+g.below+' below-limit, '+g.above+' above-limit';
+     }).join('; ')
+     :(id?'0 qualifier pada baris induk':'0 qualifiers in parent rows');
+   const popText=norm.parentRows!==null
+     ?(id?norm.parentRows+' baris induk':norm.parentRows+' parent rows')
+     :(id?'baris induk tidak tercatat':'parent row count not recorded');
+   return id
+     ?'Perlakuan batas lab ('+basisLabel+'; kebijakan <L -> half-limit, >L -> at-limit; '+popText+'): '+countsText+'.'
+     :'Laboratory limit treatment ('+basisLabel+'; policy <L -> half-limit, >L -> at-limit; '+popText+'): '+countsText+'.';
+ }
  function reset(){
    window._reportBriefSnapshot=null;
    window._reportAuditSnapshot=null;
    window._reportExecutiveSnapshot=null;
    window._reportInterpretationSnapshot=null;
  }
- window.OrebitScreeningReport={prepare,header,recordAudit,append,auditTable,prepend,interpretation,formatParameters,unitLabel,quantity,summaryNumber,save,sourceScope,parseResourceSnapshotCSV,reset};
+ window.OrebitScreeningReport={prepare,header,recordAudit,append,auditTable,prepend,interpretation,formatParameters,unitLabel,quantity,summaryNumber,save,sourceScope,summarizeLabQualifiers,labQualifiersCsvLine,parseLabQualifiersMeta,formatLabTreatment,parseResourceSnapshotCSV,reset};
 })();

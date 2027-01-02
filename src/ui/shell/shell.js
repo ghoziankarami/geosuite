@@ -145,7 +145,7 @@
     ready: { core: false, assay: false, resource: false },
     pendingTab: { core: 1, assay: 1, resource: 1 },
     pendingHandoff: { core: null, assay: null, resource: null },
-    summary: { holes: 0, rows: 0, element: "", hasDomainSolid: false },
+    summary: { holes: 0, rows: 0, element: "", hasDomainSolid: false, origin: "", revision: 0 },
     summaries: { core: null, assay: null, resource: null },
     overviewOpen: false,
     fullscreen: false
@@ -163,7 +163,7 @@
   // initials overwrite it, so clearing the profile can restore the icon.
   var defaultProfileIcon = null;
   function t(key){return I18N[state.lang][key];}
-  function nodeLabel(id){return I18N[state.lang].nodes[id]||id;}
+  function nodeLabel(id){return t("nodes")[id]||id;}
   function isMobile(){return window.innerWidth<=960;}
 
   // Android hardware/gesture Back: an open transient shell layer (popover ->
@@ -192,7 +192,7 @@
   function persist(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
   function restore(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
 
-  function validEvent(event) { return event.origin === window.location.origin && !!event.data && event.data.proto === PROTO && ENGINES.some(function (e) { return state.frames[e] && state.frames[e].contentWindow === event.source; }); }
+  function validEvent(event) { return event.origin === window.location.origin && !!event.data && event.data.proto === PROTO && ENGINES.some(e => state.frames[e] && state.frames[e].contentWindow === event.source); }
 
   function postTo(engine, type, payload) {
     var frame = state.frames[engine];
@@ -206,6 +206,12 @@
   // that id rather than by loosely matching message types.
   var reqSeq = 0;
   var pendingReq = Object.create(null);
+  function settleRequest(type, payload) {
+    var settle = pendingReq[payload.requestId];
+    if (typeof settle !== "function") return false;
+    settle({ type: type, payload: payload });
+    return true;
+  }
   function request(engine, type, payload, timeoutMs) {
     return new Promise(function (resolve) {
       var requestId = type + "-" + (++reqSeq) + "-" + Date.now();
@@ -291,9 +297,15 @@
     $("stageBody").textContent = nodeLabel(state.activeNode);
   }
 
+  function canLeave(){
+    return state.activeNode!=="core.domain" || !$("shell").classList.contains("split") || state.frames.core?.contentWindow.orebitLeaveSection?.()!==false;
+  }
   function navigate(nodeId, options) {
     var node = NODES[nodeId];
-    if (!node) return;
+    var studio = window.OrebitStudio3D;
+    // Keep native controls and fallback until every spatial tool has Studio parity.
+    if(node?.engine==="core" && [8,9,14].includes(node.tab) && !options?.split && studio?.state().mode==="ready")return studio.edit(nodeId);
+    if (!node || !canLeave()) return false;
     setOverview(false);
     state.activeNode = nodeId;
     $("shell").classList.toggle("on-view3d", nodeId === "res.view3d");
@@ -304,19 +316,17 @@
     // WP-87: res.view3d prefers the shell's Three.js studio. When WebGL is
     // available we skip posting tab 11 so Plotly does not render underneath the
     // full-stage canvas; the studio itself falls back to showClassic3D().
-    var studio = window.OrebitStudio3D;
     var studioView = nodeId === "res.view3d" && !!studio;
-    var split = !!(options && options.split && studio);
+    var split = !!(options?.split && studio);
     $("shell").classList.toggle("split", split);
     if (studioView && (!studio.canOpen || studio.canOpen())) {
       studio.open();
     } else {
-      postTo(node.engine, "shell:navigate", { tab: node.tab });
       assertPendingTab(node.engine);
       if (studioView) studio.open();
       else if (studio && !split) studio.close();
     }
-    if (!options || !options.silent) closeDrawer();
+    if (!options?.silent) closeDrawer();
     refreshNodes();
     renderBottomBar();
     emit("navigate", { nodeId: nodeId });
@@ -370,7 +380,7 @@
     try { doc = frame.contentDocument; } catch (e) { return; }
     if (!doc || doc.documentElement.getAttribute("data-orebit-menu-dismiss") === "1") return;
     doc.documentElement.setAttribute("data-orebit-menu-dismiss", "1");
-    doc.addEventListener("pointerdown", function () { closeMenus(); }, true);
+    doc.addEventListener("pointerdown", closeMenus, true);
     doc.addEventListener("keydown", function (event) {
       if (event.key !== "Escape") return;
       // In Fullscreen the studio canvas can sit behind an engine frame that
@@ -410,14 +420,17 @@
   function assertPendingTab(engine) {
     var expected = state.pendingTab[engine];
     var attempts = 0;
-    (function retry() {
+    // Send once even on a revisit, then give the frame time to render
+    // before retrying. Two immediate messages draw every plot twice.
+    postTo(engine, "shell:navigate", { tab: expected });
+    setTimeout(function retry() {
       // A newer navigation owns the frame now; this loop must not fight it.
       if (state.pendingTab[engine] !== expected) return;
       if (!state.frames[engine] || activeTabOf(engine) === expected) return;
       if (attempts++ >= 40) return;
       postTo(engine, "shell:navigate", { tab: expected });
       setTimeout(retry, 500);
-    })();
+    }, 500);
   }
 
   function pillInfo(status) {
@@ -447,7 +460,7 @@
     btn.type = "button";
     btn.setAttribute("data-node", id);
     btn.setAttribute("aria-current", active ? "page" : "false");
-    btn.addEventListener("click", function () { navigate(id); });
+    btn.addEventListener("click", ()=>navigate(id));
     return btn;
   }
 
@@ -474,17 +487,17 @@
     nav.textContent = "";
     var q = state.filterText.trim().toLowerCase(), rendered = 0;
     TREE.forEach(function (g) {
-      var prim = g.items.filter(function (id) { return matchesFilter(id, q); });
-      var fItems = g.folder ? g.folder.items.filter(function (id) { return matchesFilter(id, q); }) : [];
+      var prim = g.items.filter(id => matchesFilter(id, q));
+      var fItems = g.folder ? g.folder.items.filter(id => matchesFilter(id, q)) : [];
       if (q && !prim.length && !fItems.length) return;
       var col = q ? false : state.collapsedGroups[g.id];
-      var hdr = mk("button", "group-hdr", null, [mk("span", "group-hdr-left", null, [mk("span", "chev", "▾"), mk("span", "", I18N[state.lang].groups[g.id])])]);
+      var hdr = mk("button", "group-hdr", null, [mk("span", "group-hdr-left", null, [mk("span", "chev", "▾"), mk("span", "", t("groups")[g.id])])]);
       hdr.type = "button"; hdr.setAttribute("aria-expanded", String(!col));
       hdr.addEventListener("click", function () { state.collapsedGroups[g.id] = !state.collapsedGroups[g.id]; renderTree(); });
       var items = mk("div", "group-items", null, prim.map(function (id) { rendered++; return createNodeButton(id, false); }));
       if (g.folder && fItems.length) {
         var fc = q ? false : state.collapsedFolders[g.folder.id];
-        var fb = mk("button", "subfolder-btn", null, [mk("span", "sub-chev", "▾"), mk("span", "", I18N[state.lang].folders[g.folder.id] + " (" + fItems.length + ")")]);
+        var fb = mk("button", "subfolder-btn", null, [mk("span", "sub-chev", "▾"), mk("span", "", t("folders")[g.folder.id] + " (" + fItems.length + ")")]);
         fb.type = "button"; fb.setAttribute("aria-expanded", String(!fc));
         fb.addEventListener("click", function () { state.collapsedFolders[g.folder.id] = !state.collapsedFolders[g.folder.id]; renderTree(); });
         items.appendChild(mk("div", "subfolder" + (fc ? " collapsed" : ""), null, [fb, mk("div", "subfolder-items", null, fItems.map(function (id) { rendered++; return createNodeButton(id, true); }))]));
@@ -496,9 +509,9 @@
 
   function renderBottomBar() {
     var index = PRIMARY_ORDER.indexOf(state.activeNode), back = $("btnBack"), next = $("btnNext"), status = $("bbStatus");
-    var bind = function (el, lbl, id) { el.disabled = false; el.textContent = lbl; el.onclick = function () { navigate(id); }; };
+    var bind = function (el, lbl, id) { el.disabled = false; el.textContent = lbl; el.onclick = ()=>navigate(id); };
     back.onclick = null; next.onclick = null;
-    if ($("shell").classList.contains("split")) bind(back, "← " + (document.documentElement.lang!=="id" ? "Back to 3D Studio" : "Kembali ke Studio 3D"), "res.view3d");
+    if ($("shell").classList.contains("split")) bind(back, "← " + (tx("Kembali ke Studio 3D","Back to 3D Studio")), "res.view3d");
     else if (index === 0) { back.disabled = true; back.textContent = "← " + t("back"); }
     else { var pId = index < 0 ? "res.report" : PRIMARY_ORDER[index - 1]; bind(back, "← " + nodeLabel(pId), pId); }
     if (index < 0) {
@@ -510,17 +523,19 @@
       var nId = PRIMARY_ORDER[index + 1];
       bind(next, t("cont") + ": " + nodeLabel(nId) + " →", nId);
     }
-    status.textContent = I18N[state.lang].status[state.statuses[state.activeNode]] || t("ready");
+    status.textContent = t("status")[state.statuses[state.activeNode]] || t("ready");
   }
 
   function renderDatasetChip() {
-    var el = $("datasetChipText"), s = state.summary, parts = [];
+    var el = $("datasetChipText"), s = state.summary, p = [];
     if (!el) return;
-    if (s.holes > 0) parts.push(s.holes + tx(" lubang bor", " holes"));
-    if (s.rows > 0) parts.push(s.rows.toLocaleString() + tx(" baris", " rows"));
-    if (s.element) parts.push(s.element);
-    if (s.holes > 0 || s.rows > 0) parts.push(s.hasDomainSolid ? "3D Solid" : "Screening");
-    el.textContent = parts.length ? parts.join(" · ") : t("chipEmpty");
+    if (s.origin === "sample" || s.origin === "uploaded") p.push(s.origin === "sample" ? tx("Contoh", "Sample") : tx("Unggahan", "Uploaded"));
+    if (s.holes > 0) p.push(s.holes + tx(" lubang bor", " holes"));
+    if (s.rawIntervals > 0) p.push(s.rawIntervals.toLocaleString() + tx(" interval", " intervals"));
+    else if (s.rows > 0) p.push(s.rows.toLocaleString() + tx(" baris", " rows"));
+    if (s.element) p.push(s.element);
+    if (s.holes > 0 || s.rows > 0) p.push(s.hasDomainSolid ? "3D Solid" : "Screening");
+    el.textContent = p.length ? p.join(" · ") : t("chipEmpty");
   }
 
   function flushHandoff(engine) {
@@ -531,6 +546,7 @@
   }
 
   function setOverview(open) {
+    if(open&&!canLeave())return;
     state.overviewOpen = !!open;
     var panel = $("overviewPanel");
     var btn = $("btnOverview");
@@ -589,19 +605,18 @@
     mountEngine("resource");
     activateFrame("resource");
     state.pendingTab.resource = 11;
-    postTo("resource", "shell:navigate", { tab: 11 });
     assertPendingTab("resource");
   }
 
   function groupRollup(groupId) {
-    var grp = TREE.filter(function (g) { return g.id === groupId; })[0];
+    var grp = TREE.filter(g => g.id === groupId)[0];
     if (!grp) return "unrun";
-    var sts = grp.items.map(function (id) { return state.statuses[id]; });
+    var sts = grp.items.map(id => state.statuses[id]);
     if (sts.indexOf("running") !== -1) return "running";
     if (sts.indexOf("needs_input") !== -1) return "needs_input";
     if (sts.indexOf("stale") !== -1) return "stale";
-    var req = grp.items.filter(function (id) { return id !== "core.domain" && id !== "res.view3d"; });
-    if (req.every(function (id) { return state.statuses[id] === "ok"; })) return "ok";
+    var req = grp.items.filter(id => id !== "core.domain" && id !== "res.view3d");
+    if (req.every(id => state.statuses[id] === "ok")) return "ok";
     return "unrun";
   }
 
@@ -634,9 +649,9 @@
   }
 
   function mkTable(cols, rows, hlIdx) {
-    var head = mk("thead", "", null, [mk("tr", "", null, cols.map(function (c) { return mk("th", "", c); }))]);
+    var head = mk("thead", "", null, [mk("tr", "", null, cols.map(c => mk("th", "", c)))]);
     var body = mk("tbody", "", null, rows.map(function (r, i) {
-      return mk("tr", i === hlIdx ? "ov-row-hl" : "", null, r.map(function (v) { return mk("td", "", v); }));
+      return mk("tr", i === hlIdx ? "ov-row-hl" : "", null, r.map(v => mk("td", "", v)));
     }));
     // Phones: a wide table scrolls inside its own wrapper instead of pushing
     // the whole Executive Dashboard into horizontal overflow.
@@ -663,8 +678,8 @@
     if (!panel || panel.hidden) return;
     panel.textContent = "";
     var est = readEstimateSummary(), h = est && est.headline;
-    var okN = Object.keys(state.statuses).filter(function (k) { return PRIMARY_ORDER.indexOf(k) !== -1 && state.statuses[k] === "ok"; }).length;
-    var stN = Object.keys(state.statuses).filter(function (k) { return state.statuses[k] === "stale"; }).length;
+    var okN = Object.keys(state.statuses).filter(k => PRIMARY_ORDER.indexOf(k) !== -1 && state.statuses[k] === "ok").length;
+    var stN = Object.keys(state.statuses).filter(k => state.statuses[k] === "stale").length;
     var inner = mk("div", "ov-inner");
 
     var badgeCls = stN ? "ov-tag ov-tag-warn" : h ? "ov-tag ov-tag-ok" : "ov-tag ov-tag-accent";
@@ -734,7 +749,7 @@
       if (est.cutRows && est.cutRows.length) {
         gtKids.push(mkTable(
           ["Cutoff" + (h.unit ? " (" + h.unit + ")" : ""), (volume ? "Volume" : tx("Tonase", "Tonnage")) + " (" + (h.quantityUnit || "Mt") + ")", tx("Kadar", "Grade") + (h.unit ? " (" + h.unit + ")" : ""), tx("Blok", "Blocks")],
-          est.cutRows.map(function (r) { return ["≥ " + fmtNum(r.cutoff, 2), fmtNum(r.tons, 2), r.meanG != null ? fmtNum(r.meanG, 2) : "—", r.blocks != null ? r.blocks.toLocaleString() : "—"]; }),
+          est.cutRows.map(r => ["≥ " + fmtNum(r.cutoff, 2), fmtNum(r.tons, 2), r.meanG != null ? fmtNum(r.meanG, 2) : "—", r.blocks != null ? r.blocks.toLocaleString() : "—"]),
           1
         ));
       }
@@ -742,7 +757,7 @@
         mk("div", "ov-card-top", null, [mk("span", "ov-card-title", tx("Diagnostik Model & Validasi Silang", "Model & Cross-Validation Diagnostics")), navBtn(t("ovOpenReport"), "res.report")])
       ];
       if (est.cv) {
-        var cvRows = [["OK (Primary)", est.cv.ok], ["IDW", est.cv.idw], ["NN", est.cv.nn]].filter(function (x) { return x[1]; }).map(function (x) {
+        var cvRows = [["OK (Primary)", est.cv.ok], ["IDW", est.cv.idw], ["NN", est.cv.nn]].filter(x => x[1]).map(function (x) {
           var m = x[1], b = isFinite(m.bias) ? (m.bias >= 0 ? "+" : "") + fmtNum(m.bias, 2) : "—";
           return [x[0], fmtNum(m.r2, 3), fmtNum(m.rmse, 2), fmtNum(m.slope, 2), b];
         });
@@ -769,9 +784,9 @@
     }
 
     var mods = [
-      { grp: "core", title: I18N[state.lang].groups.core, dash: "core.inspect.dashboard", ent: "core.import", desc: tx("Impor, validasi, desurvey 3D, domain 3D, log bor & ekspor.", "Import, validation, 3D desurvey, 3D domain, strip logs & export.") },
-      { grp: "assay", title: I18N[state.lang].groups.assay, dash: "assay.more.dashboard", ent: "assay.qaqc", desc: tx("QAQC, statistik univariat, statistik domain, top-cut & komposit.", "QAQC, univariate stats, domain stats, top-cut & compositing.") },
-      { grp: "resource", title: I18N[state.lang].groups.resource, dash: "res.more.dashboard", ent: "res.report", desc: tx("Variografi, model blok, kriging, swath, kadar-tonase & 3D.", "Variography, block model, kriging, swath, grade-tonnage & 3D.") }
+      { grp: "core", title: t("groups").core, dash: "core.inspect.dashboard", ent: "core.import", desc: tx("Impor, validasi, desurvey 3D, domain 3D, log bor & ekspor.", "Import, validation, 3D desurvey, 3D domain, strip logs & export.") },
+      { grp: "assay", title: t("groups").assay, dash: "assay.more.dashboard", ent: "assay.qaqc", desc: tx("QAQC, statistik univariat, statistik domain, top-cut & komposit.", "QAQC, univariate stats, domain stats, top-cut & compositing.") },
+      { grp: "resource", title: t("groups").resource, dash: "res.more.dashboard", ent: "res.report", desc: tx("Variografi, model blok, kriging, swath, kadar-tonase & 3D.", "Variography, block model, kriging, swath, grade-tonnage & 3D.") }
     ];
     inner.appendChild(mk("div", "ov-grid-3", null, mods.map(function (m) {
       var pi = pillInfo(groupRollup(m.grp));
@@ -906,7 +921,7 @@
     var legItems = [["pill-ok", "✓", tx("Sinkron", "Ready")], ["pill-stale", "↻", tx("Basi", "Stale")], ["pill-warn", "⚠", tx("Cek", "Input")], ["pill-running", "●", tx("Hitung", "Run")], ["pill-optional", "opt", tx("Opsional", "Opt")]];
     pop.appendChild(mk("div", "menu-sec", null, [
       mk("div", "menu-lbl", tx("Legenda Status", "Status Legend")),
-      mk("div", "legend-mini", null, legItems.map(function (x) { return mk("span", "", null, [mk("span", "pill " + x[0], x[1]), document.createTextNode(x[2])]); }))
+      mk("div", "legend-mini", null, legItems.map(x => mk("span", "", null, [mk("span", "pill " + x[0], x[1]), document.createTextNode(x[2])])))
     ]));
     pop.appendChild(mk("div", "menu-sec", null, [
       menuLink(tx("Kirim Masukan / Laporkan Masalah ↗", "Send Feedback / Report Issue ↗"), "https://orebit.id/?feedback=1&from=geosuite-help#feedback")
@@ -957,12 +972,12 @@
     pop.appendChild(mk("div", "menu-sec", null, [
       mk("div", "menu-lbl", tx("Tampilan", "Display")),
       mk("div", "menu-row", null, [
-        menuToggle("EN", state.lang === "en", "data-set-lang", "en", function () { setLang("en"); }),
-        menuToggle("ID", state.lang === "id", "data-set-lang", "id", function () { setLang("id"); })
+        menuToggle("EN", state.lang === "en", "data-set-lang", "en", ()=>setLang("en")),
+        menuToggle("ID", state.lang === "id", "data-set-lang", "id", ()=>setLang("id"))
       ]),
       mk("div", "menu-row", null, [
-        menuToggle(tx("Terang", "Light"), state.theme === "light", "data-set-theme", "light", function () { setTheme("light"); }),
-        menuToggle(tx("Gelap", "Dark"), state.theme === "dark", "data-set-theme", "dark", function () { setTheme("dark"); })
+        menuToggle(tx("Terang", "Light"), state.theme === "light", "data-set-theme", "light", ()=>setTheme("light")),
+        menuToggle(tx("Gelap", "Dark"), state.theme === "dark", "data-set-theme", "dark", ()=>setTheme("dark"))
       ])
     ]));
     pop.appendChild(mk("div", "menu-sec", null, [
@@ -1084,12 +1099,15 @@
       case "engine:state":
         if (payload.engine && state.frames[payload.engine]) {
           if (payload.summary && typeof payload.summary === "object") {
-            state.summaries[payload.engine] = payload.summary;
-            if (typeof payload.summary.holes === "number") state.summary.holes = payload.summary.holes;
-            if (typeof payload.summary.rows === "number") state.summary.rows = payload.summary.rows;
-            if (payload.summary.element) state.summary.element = String(payload.summary.element);
-            if (typeof payload.summary.hasDomainSolid === "boolean") state.summary.hasDomainSolid = payload.summary.hasDomainSolid;
-            renderDatasetChip();
+            var ps = payload.summary, s = state.summary, rev = +ps.revision || 0, o = ps.origin;
+            var own = payload.engine === (NODES[state.activeNode] || {}).engine;
+            // The open phase's own upload always wins; otherwise older or sample data never replaces an upload.
+            if (own && o === "uploaded" || rev >= s.revision && (own || s.origin !== "uploaded" || o !== "sample")) {
+              state.summaries[payload.engine] = ps;
+              if (rev !== s.revision || o && o !== s.origin) s = state.summary = {};
+              Object.assign(s, ps, { revision: rev, element: ps.element ? String(ps.element) : "" });
+              renderDatasetChip();
+            }
           }
           // The engine booted into a different tab than the shell asked for
           // (it re-runs its own showTab on load); re-assert the shell's choice.
@@ -1117,18 +1135,12 @@
         emit("dirty", payload);
         break;
       case "engine:stepDone":
-        if (payload.requestId && pendingReq[payload.requestId]) {
-          pendingReq[payload.requestId]({ type: "done", payload: payload });
-          break;
-        }
+        if (settleRequest("done", payload)) break;
         if (payload.nodeId && NODES[payload.nodeId]) setStatus(payload.nodeId, "ok");
         emit("stepDone", payload);
         break;
       case "engine:stepBlocked":
-        if (payload.requestId && pendingReq[payload.requestId]) {
-          pendingReq[payload.requestId]({ type: "blocked", payload: payload });
-          break;
-        }
+        if (settleRequest("blocked", payload)) break;
         if (payload.nodeId && NODES[payload.nodeId] && payload.reason !== "export_failed") {
           setStatus(payload.nodeId, "needs_input");
         }
@@ -1159,14 +1171,14 @@
   function bindEvents() {
     $("btnSidebar").addEventListener("click", toggleSidebar);
     $("backdrop").addEventListener("click", function () { closeDrawer(); postResize(); });
-    $("btnLangEn").addEventListener("click", function () { setLang("en"); });
-    $("btnLangId").addEventListener("click", function () { setLang("id"); });
-    $("btnTheme").addEventListener("click", function () { setTheme(state.theme === "dark" ? "light" : "dark"); });
+    $("btnLangEn").addEventListener("click", ()=>setLang("en"));
+    $("btnLangId").addEventListener("click", ()=>setLang("id"));
+    $("btnTheme").addEventListener("click", ()=>setTheme(state.theme === "dark" ? "light" : "dark"));
     if ($("btnAiChat")) $("btnAiChat").addEventListener("click", toggleAiChat);
-    if ($("btnOverview")) $("btnOverview").addEventListener("click", function () { setOverview(!state.overviewOpen); });
-    if ($("navStudio3d")) $("navStudio3d").addEventListener("click", function () { navigate("res.view3d"); });
+    if ($("btnOverview")) $("btnOverview").addEventListener("click", ()=>setOverview(!state.overviewOpen));
+    if ($("navStudio3d")) $("navStudio3d").addEventListener("click", ()=>navigate("res.view3d"));
     $("btnMobileQuick").onclick = () => $("btnQuickRun").click();
-    if ($("btnExitFullscreen")) $("btnExitFullscreen").addEventListener("click", function () { setFullscreen(false); });
+    if ($("btnExitFullscreen")) $("btnExitFullscreen").addEventListener("click", ()=>setFullscreen(false));
 
     $("btnHelp").addEventListener("click", function (ev) {
       ev.stopPropagation();
@@ -1239,7 +1251,7 @@
 
     $("treeNav").addEventListener("keydown", function (event) {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      var nodes = Array.prototype.slice.call(document.querySelectorAll("#treeNav .tree-node")).filter(function (el) { return el.offsetParent !== null; });
+      var nodes = Array.prototype.slice.call(document.querySelectorAll("#treeNav .tree-node")).filter(el => el.offsetParent !== null);
       var at = nodes.indexOf(document.activeElement);
       if (at === -1) return;
       event.preventDefault();
@@ -1283,14 +1295,15 @@
       "res.setup", "res.variogram", "res.block", "res.estimate", "res.report"
     ],
     DOWNSTREAM: DOWNSTREAM,
-    lang: function () { return state.lang; },
+    lang: ()=>state.lang,
     nodeLabel: nodeLabel,
     engineOf: function (nodeId) { return NODES[nodeId] ? NODES[nodeId].engine : null; },
     isReady: function (engine) { return !!state.ready[engine]; },
     isMounted: function (engine) { return !!state.frames[engine]; },
     statusOf: function (nodeId) { return state.statuses[nodeId]; },
-    statuses: function () { return Object.assign({}, state.statuses); },
+    statuses: ()=>({...state.statuses}),
     summaryOf: function (engine) { return state.summaries[engine] || null; },
+    datasetRevision: 0,
     setStatus: setStatus,
     resetStatuses: function () {
       Object.keys(state.statuses).forEach(function (id) {
@@ -1322,7 +1335,6 @@
       mountEngine(node.engine);
       activateFrame(node.engine);
       state.pendingTab[node.engine] = node.tab;
-      postTo(node.engine, "shell:navigate", { tab: node.tab });
       assertPendingTab(node.engine);
     },
     frameDocument: function (engine) {
@@ -1336,7 +1348,7 @@
     on: on,
     markDownstreamStale: markDownstreamStale,
     countStale: function () {
-      return Object.keys(state.statuses).filter(function (id) { return state.statuses[id] === "stale"; }).length;
+      return Object.keys(state.statuses).filter(id => state.statuses[id] === "stale").length;
     },
     setQuickCta: function (mode, label, icon, title) {
       var btn = $("btnQuickRun");

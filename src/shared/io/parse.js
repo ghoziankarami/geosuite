@@ -46,6 +46,140 @@ const _PARSE_NULL_TOKENS = new Set([
   'na', 'n/a', 'null', 'nd', 'n.d.', 'bdl', 'lod', '<lod', '<dl', '-',
 ]);
 
+// Roles whose values are literal identifiers / codes (leading zeros like '001'
+// and tokens like 'NA' or '-' must survive intact rather than turning into
+// numbers or null). Only blank text becomes null.
+const _PARSE_TEXT_ROLES = new Set(['hole_id', 'domain', 'category', 'qc', 'other_text']);
+
+function isLiteralTextRole(role) {
+  return _PARSE_TEXT_ROLES.has(role);
+}
+
+function parseCoerceCellForRole(raw, role, decimal) {
+  if (raw === undefined || raw === null) return null;
+  if (isLiteralTextRole(role)) {
+    const s = String(raw).trim();
+    return s === '' ? null : s;
+  }
+  return _parseCoerceCell(raw, decimal);
+}
+
+function _normalizeNumericSampleForClassify(raw, decimal) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'number') return raw;
+  const s = String(raw).trim();
+  if (s === '') return '';
+  if (/^[<>]\s*[\d.,]+$/.test(s)) {
+    const n = _parseNumberOnly(s.replace(/^[<>]\s*/, ''), decimal);
+    if (n !== null) return n;
+  }
+  const n = _parseNumberOnly(s, decimal);
+  return n !== null ? n : raw;
+}
+
+function _sampleRowsForClassify(headers, rows, maxPerCol) {
+  const list = Array.isArray(rows) ? rows : [];
+  const cap = maxPerCol || 25;
+  const nCols = headers.length;
+  if (!nCols || !list.length) return [];
+  const realVals = Array.from({ length: nCols }, () => []);
+  const nullVals = Array.from({ length: nCols }, () => []);
+  let fullCols = 0;
+  for (let r = 0; r < list.length && fullCols < nCols; r++) {
+    const row = list[r];
+    if (!row) continue;
+    const isArr = Array.isArray(row);
+    for (let j = 0; j < nCols; j++) {
+      if (realVals[j].length >= cap) continue;
+      const v = isArr ? row[j] : row[headers[j]];
+      if (v === undefined || v === null) continue;
+      const s = String(v).trim();
+      if (s === '') continue;
+      if (_PARSE_NULL_TOKENS.has(s.toLowerCase())) {
+        if (nullVals[j].length < 5) nullVals[j].push(v);
+      } else {
+        realVals[j].push(v);
+        if (realVals[j].length >= cap) fullCols++;
+      }
+    }
+  }
+  let maxLen = 0;
+  const perCol = new Array(nCols);
+  for (let j = 0; j < nCols; j++) {
+    const combined = realVals[j].concat(nullVals[j]).slice(0, cap);
+    perCol[j] = combined;
+    if (combined.length > maxLen) maxLen = combined.length;
+  }
+  const out = new Array(maxLen);
+  for (let r = 0; r < maxLen; r++) {
+    const compact = new Array(nCols);
+    for (let j = 0; j < nCols; j++) compact[j] = r < perCol[j].length ? perCol[j][r] : '';
+    out[r] = compact;
+  }
+  return out;
+}
+
+function resolveParseColumnRoles(headers, sampleRows, roleOverrides, decimal) {
+  const roles = new Array(headers.length).fill(null);
+  const samples = _sampleRowsForClassify(headers, sampleRows, 25);
+  const dec = decimal === ',' ? ',' : '.';
+  if (typeof classifyColumns === 'function') {
+    const rawNormalized = samples.map(r => r.map(v => _normalizeNumericSampleForClassify(v, dec)));
+    const classified = classifyColumns(headers, rawNormalized);
+    if (classified && Array.isArray(classified.columns)) {
+      for (let i = 0; i < headers.length && i < classified.columns.length; i++) {
+        roles[i] = classified.columns[i] ? classified.columns[i].role : null;
+      }
+    }
+    // Second pass: a grade header containing BDL/missing markers (e.g. au_gpt
+    // with ['<0.5', 'nd', '-', 'N/A']) looks like other_text when null words
+    // stay literal. Re-check only other_text columns with null tokens coerced
+    // to null so grade columns keep numeric coercion while non-grade code
+    // columns (e.g. SampleID with ['0007', 'NA']) stay literal text.
+    if (samples.length && roles.some(r => r === 'other_text')) {
+      const coerced = samples.map(r => r.map(v => {
+        const c = _parseCoerceCell(v, dec);
+        return (c !== null && typeof c === 'object') ? c.value : c;
+      }));
+      const recheck = classifyColumns(headers, coerced);
+      if (recheck && Array.isArray(recheck.columns)) {
+        for (let i = 0; i < headers.length && i < recheck.columns.length; i++) {
+          if (roles[i] === 'other_text' && recheck.columns[i] && recheck.columns[i].role === 'grade') {
+            roles[i] = 'grade';
+          }
+        }
+      }
+    }
+  }
+  if (Array.isArray(roleOverrides)) {
+    for (let i = 0; i < headers.length && i < roleOverrides.length; i++) {
+      if (roleOverrides[i] != null) roles[i] = roleOverrides[i];
+    }
+  } else if (roleOverrides && typeof roleOverrides === 'object') {
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i];
+      if (Object.prototype.hasOwnProperty.call(roleOverrides, h) && roleOverrides[h] != null) {
+        roles[i] = roleOverrides[h];
+      }
+    }
+  }
+  return roles;
+}
+
+// Keep raw CSV tokens alongside coerced rows as a non-enumerable property so
+// JSON.stringify / Object.keys stay identical while later column remapping can
+// re-read the original literal text without ever stringifying a coerced number.
+function _attachRawTokens(target, headers, tokenRows, decimal) {
+  if (!target || (typeof target !== 'object' && typeof target !== 'function')) return target;
+  Object.defineProperty(target, '_rawTokens', {
+    value: { headers: headers.slice(), tokenRows, decimal },
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  return target;
+}
+
 function _parseStripBOM(text) {
   if (text && text.charCodeAt(0) === 0xFEFF) return text.slice(1);
   return text;
@@ -83,7 +217,7 @@ function _parseSchemaComments(text) {
   }
   const hasMeta = meta.schema || meta.source || Object.keys(meta.units).length || meta.notes || meta.crs;
   _lastRawComments = meta.raw;
-  return { meta: hasMeta ? meta : null, rest: lines.slice(cursor).join('\n') };
+  return { meta: hasMeta ? meta : null, rest: lines.slice(cursor).join('\n'), commentLines: cursor };
 }
 
 function _parseSetOwn(obj, key, value) {
@@ -96,27 +230,93 @@ function _parseSetOwn(obj, key, value) {
 
 // Tokenize the FULL text (not line-by-line) with a quote-aware state
 // machine, so a newline embedded inside a quoted field stays part of that
-// field instead of splitting the row. Returns an array of rows, each an
-// array of raw string fields (no numeric coercion yet).
-function _parseTokenize(text, delim) {
+// field instead of splitting the row. Tracks physical 1-based line numbers
+// and detects an unterminated quoted field at true EOF.
+function _parseTokenizeDetailed(text, delim, lineOffset) {
   const rows = [];
   let row = [], field = '', inQuotes = false;
+  let currentLine = (lineOffset || 0) + 1;
+  let rowStartLine = currentLine;
+  let quoteStartLine = 0, quoteStartCol = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i], next = text[i + 1];
     if (inQuotes) {
       if (c === '"' && next === '"') { field += '"'; i++; }
       else if (c === '"') inQuotes = false;
-      else field += c;
+      else {
+        if (c === '\n') currentLine++;
+        field += c;
+      }
     } else {
-      if (c === '"') inQuotes = true;
-      else if (c === delim) { row.push(field); field = ''; }
-      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-      else if (c === '\r') { /* skip -- \r\n handled by the \n branch */ }
+      if (c === '"') {
+        inQuotes = true;
+        quoteStartLine = currentLine;
+        quoteStartCol = row.length + 1;
+      } else if (c === delim) { row.push(field); field = ''; }
+      else if (c === '\n') {
+        row.push(field);
+        rows.push({ fields: row, line: rowStartLine });
+        row = [];
+        field = '';
+        currentLine++;
+        rowStartLine = currentLine;
+      } else if (c === '\r') { /* skip -- \r\n handled by the \n branch */ }
       else field += c;
     }
   }
-  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
-  return rows.filter(r => !(r.length === 1 && r[0] === ''));
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push({ fields: row, line: rowStartLine });
+  }
+  const filtered = rows.filter(entry => !(entry.fields.length === 1 && entry.fields[0] === ''));
+  const unclosedQuote = inQuotes
+    ? { code: 'CSV_UNCLOSED_QUOTE', line: quoteStartLine, columns: [quoteStartCol] }
+    : null;
+  return { rows: filtered, unclosedQuote };
+}
+
+function _parseTokenize(text, delim) {
+  return _parseTokenizeDetailed(text, delim, 0).rows.map(entry => entry.fields);
+}
+
+const _PARSE_MAX_SHAPE_ERRORS = 25;
+
+function formatCsvShapeError(err) {
+  if (!err) return 'Invalid CSV structure';
+  const loc = [];
+  if (err.file) loc.push(err.file);
+  if (err.line) loc.push(`line ${err.line}`);
+  if (Array.isArray(err.columns) && err.columns.length) {
+    loc.push(`column${err.columns.length > 1 ? 's' : ''} ${err.columns.join(', ')}`);
+  }
+  const prefix = loc.length ? `${loc.join(', ')}: ` : '';
+  return `${prefix}${err.code || 'CSV_SHAPE_ERROR'} — ${err.message || 'malformed CSV'}`;
+}
+
+// Import refusal shown by every phase: one localized line per finding. The
+// technical message above stays English for logs and thrown errors.
+function csvShapeErrorHtml(errors, icon) {
+  const fill = (key, vars) => t(key).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+  const reasons = {
+    CSV_EXTRA_VALUE: 'csv.shape.extraValue',
+    CSV_UNEVEN_COLUMNS: 'csv.shape.unevenColumns',
+    CSV_DUPLICATE_HEADER: 'csv.shape.duplicateHeader',
+    CSV_UNCLOSED_QUOTE: 'csv.shape.unclosedQuote',
+  };
+  const items = errors.map(e => {
+    const vars = { ...e, columns: e.columns.join(', ') };
+    return `<li>${escapeHtml(`${fill('csv.shape.location', vars)}: ${fill(reasons[e.code], vars)} (${e.code})`)}</li>`;
+  }).join('');
+  const codes = [...new Set(errors.map(e => e.code))].join(',');
+  return `<div class="hint bad" data-csv-shape-error="${escapeHtml(codes)}" style="max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word;">${icon || ''} <strong>${escapeHtml(t('csv.shape.refused'))}</strong><ul style="margin:6px 0 0 18px;padding-left:0;overflow-wrap:anywhere;word-break:break-word;">${items}</ul></div>`;
+}
+
+function _makeCsvShapeError(errors) {
+  const list = Array.isArray(errors) ? errors : [];
+  const err = new Error(list.map(formatCsvShapeError).join('; ') || 'Invalid CSV structure');
+  err.code = list.length ? list[0].code : 'CSV_SHAPE_ERROR';
+  err.csvShapeErrors = list;
+  return err;
 }
 
 // Temuan 3: pick whichever candidate delimiter tokenizes the header PLUS a
@@ -213,6 +413,57 @@ function _parseNumberOnly(s, decimal) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Parse a censored laboratory token ("<0.2", "< 0,05", ">10") without changing
+// numeric coercion policy. Returns null for plain values, blanks and null words.
+function parseLabQualifierToken(raw, decimal) {
+  if (raw === undefined || raw === null) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const dec = decimal === ',' ? ',' : '.';
+  const below = s.match(/^<\s*([\d.,]+)$/);
+  if (below) {
+    const limit = _parseNumberOnly(below[1], dec);
+    return limit === null ? null : { token: s, kind: 'below', limit };
+  }
+  const above = s.match(/^>\s*([\d.,]+)$/);
+  if (above) {
+    const limit = _parseNumberOnly(above[1], dec);
+    return limit === null ? null : { token: s, kind: 'above', limit };
+  }
+  return null;
+}
+
+// Extract sparse, deterministically sorted laboratory qualifier entries from raw
+// CSV tokens while preserving literal text roles and caller-supplied column maps.
+function extractLabQualifiersFromTokens(headers, tokenRows, decimal, options) {
+  const hdrs = Array.isArray(headers) ? headers : [];
+  const rows = Array.isArray(tokenRows) ? tokenRows : [];
+  const opts = options || {};
+  const roles = resolveParseColumnRoles(hdrs, rows, opts.roles, decimal);
+  const colMap = opts.columnMap || null;
+  const gradeCols = opts.gradeColumns || null;
+  const isGradeCol = (rawH, mappedH, role) => {
+    if (isLiteralTextRole(role)) return false;
+    if (gradeCols instanceof Set) return gradeCols.has(mappedH);
+    if (typeof gradeCols === 'function') return !!gradeCols(mappedH, rawH, role);
+    return role === 'grade';
+  };
+  const entries = [];
+  for (let r = 0; r < rows.length; r++) {
+    const fields = rows[r];
+    if (!Array.isArray(fields)) continue;
+    for (let j = 0; j < hdrs.length && j < fields.length; j++) {
+      const rawH = hdrs[j];
+      const mappedCol = (colMap && Object.prototype.hasOwnProperty.call(colMap, rawH)) ? colMap[rawH] : rawH;
+      if (!mappedCol || !isGradeCol(rawH, mappedCol, roles[j])) continue;
+      const q = parseLabQualifierToken(fields[j], decimal);
+      if (q) entries.push({ row: r, column: mappedCol, token: q.token, kind: q.kind, limit: q.limit });
+    }
+  }
+  entries.sort((a, b) => a.row - b.row || (a.column < b.column ? -1 : a.column > b.column ? 1 : 0));
+  return { version: 1, entries };
+}
+
 // ── Granular API (added after Commit #3 landed -- see the note below) ──
 //
 // CORRECTION, found integrating Commit #4 (Assay): the very first version
@@ -257,24 +508,73 @@ function _parseNumberOnly(s, decimal) {
 //   }
 function parseDrillholeCSVTokens(text, options) {
   const opts = options || {};
+  const fileName = opts.fileName ? String(opts.fileName) : '';
   if (!text || !text.trim()) {
-    return { schemaMeta: null, delimiter: ',', headers: [], tokenRows: [], rejected: [] };
+    return { schemaMeta: null, delimiter: ',', headers: [], tokenRows: [], rejected: [], shapeErrors: [] };
   }
   text = _parseStripBOM(text);
-  const { meta, rest } = _parseSchemaComments(text);
+  const { meta, rest, commentLines } = _parseSchemaComments(text);
   const delim = _parseDetectDelimiter(rest, opts.delimiter);
-  const rawRows = _parseTokenize(rest, delim);
-  if (!rawRows.length) {
-    return { schemaMeta: meta, delimiter: delim, headers: [], tokenRows: [], rejected: [] };
+  const tok = _parseTokenizeDetailed(rest, delim, commentLines);
+  const shapeErrors = [];
+  if (tok.unclosedQuote) {
+    shapeErrors.push({
+      code: 'CSV_UNCLOSED_QUOTE',
+      file: fileName,
+      line: tok.unclosedQuote.line,
+      columns: tok.unclosedQuote.columns,
+      message: 'unclosed quoted field before end of file',
+    });
+    return { schemaMeta: meta, delimiter: delim, headers: [], tokenRows: [], rejected: [], shapeErrors };
+  }
+  const rawEntries = tok.rows;
+  if (!rawEntries.length) {
+    return { schemaMeta: meta, delimiter: delim, headers: [], tokenRows: [], rejected: [], shapeErrors: [] };
   }
 
-  const headers = rawRows[0].map(h => h.trim());
-  const dataRows = rawRows.slice(1);
+  const headerEntry = rawEntries[0];
+  const headers = headerEntry.fields.map(h => h.trim());
+  // Spreadsheets often export empty trailing columns. They carry no header, so
+  // any value under one is surplus, exactly like a value past the header row.
+  let namedWidth = headers.length;
+  while (namedWidth > 1 && headers[namedWidth - 1] === '') namedWidth--;
+  const dataEntries = rawEntries.slice(1);
+  const hasText = v => String(v == null ? '' : v).trim() !== '';
+
+  // Column names match without case sensitivity, so au_gpt and AU_GPT collide.
+  const headerPositions = new Map();
+  for (let j = 0; j < namedWidth; j++) {
+    const key = headers[j].toLowerCase();
+    if (!headerPositions.has(key)) headerPositions.set(key, []);
+    headerPositions.get(key).push(j);
+  }
+  headerPositions.forEach((cols, key) => {
+    if (cols.length < 2 || shapeErrors.length >= _PARSE_MAX_SHAPE_ERRORS) return;
+    if (key === '' && !dataEntries.some(entry => cols.some(j => hasText(entry.fields[j])))) return;
+    const names = [...new Set(cols.map(j => headers[j]))].join(', ');
+    shapeErrors.push({
+      code: 'CSV_DUPLICATE_HEADER',
+      file: fileName,
+      line: headerEntry.line,
+      header: names,
+      columns: cols.map(j => j + 1),
+      message: `duplicate header "${names}"`,
+    });
+  });
+
+  // A blank field past the header is a harmless trailing delimiter only when
+  // every row has it. On some rows only, it can be an unquoted decimal comma
+  // (0,4,1,25,) that would move a grade into the next column.
+  const fullWidths = new Set(dataEntries
+    .filter(entry => entry.fields.length >= headers.length && entry.fields.some(hasText))
+    .map(entry => entry.fields.length));
+  const uneven = fullWidths.size > 1;
   const tokenRows = [];
   const rejected = [];
-  for (let i = 0; i < dataRows.length; i++) {
-    const lineNo = i + 2; // 1-based, header is line 1
-    const fields = dataRows[i];
+  for (let i = 0; i < dataEntries.length; i++) {
+    const entry = dataEntries[i];
+    const lineNo = entry.line; // physical 1-based line in source file
+    const fields = entry.fields;
     if (fields.length < headers.length) {
       rejected.push({
         line: lineNo,
@@ -283,9 +583,35 @@ function parseDrillholeCSVTokens(text, options) {
       });
       continue;
     }
+    const extraCols = [];
+    for (let j = namedWidth; j < fields.length; j++) if (hasText(fields[j])) extraCols.push(j + 1);
+    const surplusBlank = !extraCols.length && uneven && fields.length > headers.length && fields.some(hasText);
+    if (extraCols.length || surplusBlank) {
+      if (shapeErrors.length < _PARSE_MAX_SHAPE_ERRORS) {
+        shapeErrors.push({
+          code: surplusBlank ? 'CSV_UNEVEN_COLUMNS' : 'CSV_EXTRA_VALUE',
+          file: fileName,
+          line: lineNo,
+          columns: surplusBlank ? fields.map((_, j) => j + 1).slice(headers.length) : extraCols,
+          expected: namedWidth,
+          actual: fields.length,
+          message: surplusBlank
+            ? `expected ${namedWidth} column(s), found ${fields.length} field(s); only some rows have the extra blank field(s)`
+            : `expected ${namedWidth} column(s), found non-blank value(s) without a header (${fields.length} field(s))`,
+        });
+      }
+      continue;
+    }
+    if (fields.length > headers.length) {
+      tokenRows.push(fields.slice(0, headers.length));
+      continue;
+    }
     tokenRows.push(fields);
   }
-  return { schemaMeta: meta, delimiter: delim, headers, tokenRows, rejected };
+  if (shapeErrors.length > 0) {
+    return { schemaMeta: meta, delimiter: delim, headers, tokenRows: [], rejected, shapeErrors };
+  }
+  return { schemaMeta: meta, delimiter: delim, headers, tokenRows, rejected, shapeErrors };
 }
 
 // Decide the decimal convention from a flat list of token ROWS (each an
@@ -312,14 +638,21 @@ function detectDecimalConvention(tokenRowsList, override) {
 // parseDrillholeCSV() returns. Split out so a caller can detect the
 // convention across multiple files first (Assay) and only then coerce each
 // file's own tokenRows with that shared decision.
-function coerceTokenRows(tokenized, decimal) {
+function coerceTokenRows(tokenized, decimal, options) {
+  const roles = resolveParseColumnRoles(
+    tokenized.headers,
+    tokenized.tokenRows,
+    options && options.roles,
+    decimal
+  );
   const rows = tokenized.tokenRows.map(fields => {
     const obj = {};
     for (let j = 0; j < tokenized.headers.length; j++) {
-      _parseSetOwn(obj, tokenized.headers[j], _parseCoerceCell(fields[j], decimal));
+      _parseSetOwn(obj, tokenized.headers[j], parseCoerceCellForRole(fields[j], roles[j], decimal));
     }
     return obj;
   });
+  _attachRawTokens(rows, tokenized.headers, tokenized.tokenRows, decimal);
   return {
     schemaMeta: tokenized.schemaMeta,
     delimiter: tokenized.delimiter,
@@ -335,17 +668,25 @@ function coerceTokenRows(tokenized, decimal) {
 // and immediately mapping each object back into an array (large uploads made
 // both populations coexist until collection). Core and Assay retain the
 // object-shaped API above.
-function coerceTokenRowsToColumns(tokenized, decimal) {
+function coerceTokenRowsToColumns(tokenized, decimal, options) {
   const cols = tokenized.headers.slice();
+  const roles = resolveParseColumnRoles(
+    cols,
+    tokenized.tokenRows,
+    options && options.roles,
+    decimal
+  );
   const rows = tokenized.tokenRows.map(fields => {
     const row = new Array(cols.length);
     for (let j = 0; j < cols.length; j++) {
-      const value = _parseCoerceCell(fields[j], decimal);
+      const value = parseCoerceCellForRole(fields[j], roles[j], decimal);
       row[j] = value !== null && typeof value === 'object' ? value.value : value;
     }
     return row;
   });
-  return { cols, rows, schemaMeta: tokenized.schemaMeta, decimal, rejected: tokenized.rejected };
+  const out = { cols, rows, schemaMeta: tokenized.schemaMeta, decimal, rejected: tokenized.rejected };
+  _attachRawTokens(out, cols, tokenized.tokenRows, decimal);
+  return out;
 }
 
 // The one validated entry point for the single-file case: tokenize, detect
@@ -375,6 +716,9 @@ function coerceTokenRowsToColumns(tokenized, decimal) {
 function parseDrillholeCSV(text, options) {
   const opts = options || {};
   const tokenized = parseDrillholeCSVTokens(text, opts);
+  if (tokenized.shapeErrors && tokenized.shapeErrors.length) {
+    return { schemaMeta: tokenized.schemaMeta, delimiter: tokenized.delimiter, decimal: '.', headers: tokenized.headers, rows: [], rejected: tokenized.rejected, shapeErrors: tokenized.shapeErrors };
+  }
   if (!tokenized.headers.length) {
     return { schemaMeta: tokenized.schemaMeta, delimiter: tokenized.delimiter, decimal: '.', headers: [], rows: [], rejected: [] };
   }
@@ -437,7 +781,7 @@ function parseResultToColsRows(parsed) {
 // object itself into the UI ("[object Object]"). This adapter re-derives
 // readCSV's exact string contract from parse.js's typed CellValue instead.
 function parseResultToCoreStringRows(parsed) {
-  return parsed.rows.map(row => {
+  const outRows = parsed.rows.map(row => {
     const out = {};
     for (const h of parsed.headers) {
       const v = Object.prototype.hasOwnProperty.call(row, h) ? row[h] : undefined;
@@ -447,6 +791,9 @@ function parseResultToCoreStringRows(parsed) {
     }
     return out;
   });
+  const rt = parsed && parsed.rows && parsed.rows._rawTokens;
+  if (rt) _attachRawTokens(outRows, rt.headers, rt.tokenRows, rt.decimal);
+  return outRows;
 }
 
 // One reading of a stored cell as a measurement. A missing cell (null,
@@ -470,7 +817,13 @@ function _extractTopcutLines(meta) {
 function parseCSV(text, opts) {
   const o = opts || {}, w = typeof window !== 'undefined' ? window : null;
   const col = (o.mode || (w && /^resource-/.test(w.OREBIT_BUILD_ID || '') ? 'columns' : 'rows')) === 'columns';
-  const tok = parseDrillholeCSVTokens(text, col ? o : { delimiter: o.delimiter || (typeof _delimiterMode !== 'undefined' && _delimiterMode) || 'auto' });
+  const tokOpts = col ? o : { delimiter: o.delimiter || (typeof _delimiterMode !== 'undefined' && _delimiterMode) || 'auto', fileName: o.fileName || '' };
+  const tok = parseDrillholeCSVTokens(text, tokOpts);
+  if (tok.shapeErrors && tok.shapeErrors.length) {
+    if (w) w._lastCsvShapeErrors = tok.shapeErrors;
+    throw _makeCsvShapeError(tok.shapeErrors);
+  }
+  if (w) w._lastCsvShapeErrors = [];
   _lastSchemaMeta = tok.schemaMeta;
   if (w) { w._lastSchemaMeta = _lastSchemaMeta; w._lastRejected = tok.rejected || []; }
   if (!col) {

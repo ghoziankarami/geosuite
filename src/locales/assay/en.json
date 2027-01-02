@@ -272,6 +272,7 @@
   "asy.pv.loaded": "Loaded",
   "asy.pv.unitConversions": "Unit conversions",
   "asy.pv.declaredUnits": "Declared units",
+  "asy.pv.labLimitTreatment": "Lab limit treatment",
   "asy.pv.csvUpload": "CSV upload",
   "asy.pv.autoDetected": "auto-detected",
   "asy.gc.hover": "Top %{x:.1f}% of samples → %{y:.1f}% of total metal",
@@ -324,6 +325,7 @@
   "asy.pt.bivariate": "Bivariate Analysis: Correlation & Scatter Matrix",
   "asy.pt.spacing": "Spacing & Density Analysis",
   "asy.pt.topcut": "Top-Cut Decision",
+  "asy.bv.limitedMarkers": "Dense plots show a subset of points. Calculations use all valid pairs in the selected scope.",
   "asy.bv.scatterMatrix": "Pairwise Scatter Matrix",
   "asy.bv.mobileScatterCompact": "Compact phone view shows {shown} variables to keep the matrix responsive; the heatmap above retains all {total}. Choose any pair in Pair-wise Regression.",
   "asy.bv.pairwise": "Pair-wise Regression",
@@ -1470,5 +1472,11 @@
   "flow.domainLoop.label": "Domain workflow",
   "flow.domainLoop.stats": "1. Assay · Domain Stats (populations)",
   "flow.domainLoop.geom": "2. Core · 3D Domain (geometry solid)",
-  "flow.domainLoop.use": "3. Composite & Resource (3D block clip)"
+  "flow.domainLoop.use": "3. Composite & Resource (3D block clip)",
+  "csv.shape.refused": "Import refused. Your current data is unchanged. Fix the file and import it again.",
+  "csv.shape.location": "{file}, line {line}, column {columns}",
+  "csv.shape.extraValue": "value without a header. The row has {actual} fields and the header names {expected}. Check the delimiter and decimal separator.",
+  "csv.shape.unevenColumns": "extra blank field on only some rows. The row has {actual} fields and the header names {expected}. Check for a decimal comma or remove the extra delimiter.",
+  "csv.shape.duplicateHeader": "duplicate header: {header}. Rename or remove one column.",
+  "csv.shape.unclosedQuote": "a quoted field is never closed. Add the missing quotation mark."
 }

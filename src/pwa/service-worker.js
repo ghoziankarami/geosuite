@@ -98,12 +98,16 @@ async function cacheable(request, res) {
 }
 function unavailablePage(request) {
   // No user data is cleared. Static recovery still works if no app JS can load.
-  const url=new URL(request.url);const phase=url.pathname.match(/(Core|Assay|Resource)\.html$/)?.[1]||'Core';
+  const url=new URL(request.url);const phase=url.pathname.match(/(GeoSuite|Core|Assay|Resource)\.html$/)?.[1]||'GeoSuite';
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GeoSuite · reconnect</title><body style="font:16px system-ui;max-width:42rem;margin:10vh auto;padding:24px;line-height:1.6"><h1>GeoSuite is not available offline yet</h1><p>Connect to the internet and reopen ${phase} so its app files can be saved. Your project storage has not been cleared.</p><p lang="id">Sambungkan internet lalu buka kembali aplikasi agar file offline tersimpan. Penyimpanan proyek Anda tidak dihapus.</p><button onclick="location.reload()" style="padding:12px 24px;font:inherit">Retry / Coba lagi</button></body></html>`,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_VERSION);
-  let hit=await cache.match(request,{ignoreSearch:true});
+  // Embed and installed-app query parameters select a launch mode, not a
+  // different HTML build. Prefer the precache key over old query variants.
+  const key = new URL(request.url);
+  key.search = '';
+  let hit = await cache.match(key.href) || await cache.match(request, {ignoreSearch:true});
   if(hit&&!await cacheable(request,hit))hit=null;
   const controller=new AbortController();
   const timer=hit?setTimeout(()=>controller.abort(),8000):null;
@@ -116,7 +120,7 @@ async function networkFirst(request) {
     if (request.mode === 'navigate' && res.redirected && res.url &&
         new URL(res.url).origin === new URL(request.url).origin)
       return Response.redirect(res.url, 307);
-    if (await cacheable(request,res)) await cache.put(request, res.clone());
+    if (await cacheable(request,res)) await cache.put(key.href, res.clone());
     // Keep authentication/authorization responses visible. Only transient server failure uses cache.
     if((res.status>=500||res.status===408)&&hit)return hit;
     return res;

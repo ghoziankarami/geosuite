@@ -109,3 +109,21 @@ assert.equal(thinOnBoundary.length,1,'thin interval centered on Z boundary emits
 const noClamp=engine(code.replace('if (opts && opts.clampZ)','if (false)'));
 assert.ok(noClamp.sparseEnvelopeBlocks(kaSamples,[1000,1000,90],[25,25,10],[9,9,3],25,10000,{clampZ:true}).length>81,'removing clampZ fails 1-layer check');
 console.log('PASS: WP-148 column-Z clamp (1 layer, 81 blocks, 1.37 Mt), point/thin boundary guards, drilledReferenceVolume, and mutation control');
+
+// WP-156 (GSQ-07 / F5): excludeIndices removes every shared parent before
+// distance, octant, hole-cap, and top-k selection (direct intersection only).
+const mpSamples=[
+  {x:0,y:0,z:0,v:1,rid:'H1'},   // 0: [A, B]
+  {x:1,y:0,z:0,v:2,rid:'H2'},   // 1: [B, C] -> shares B with 0 -> excluded
+  {x:2,y:0,z:0,v:3,rid:'H3'},   // 2: [C]    -> shares nothing with [A,B] -> eligible!
+  {x:3,y:0,z:0,v:4,rid:'H4'},   // 3: [D]    -> eligible!
+];
+const mpExcluded=new Set([0,1]);
+const mpSearch={rMaj:50,rSemi:50,rMin:50,azDeg:0,dipDeg:0,maxNeighbors:4,useOctant:false};
+const mpOut=Array.from(ctx.neighborsAround(index(ctx,mpSamples),0,0,0,mpSamples,{...mpSearch,excludeIndex:0,excludeIndices:mpExcluded}),n=>n.idx);
+assert.deepEqual(mpOut,[2,3],'excludeIndices holds out {0,1} and keeps [C] (2) and [D] (3) eligible (no transitive grouping)');
+const mpCap=Array.from(ctx.neighborsAround(index(ctx,mpSamples),0,0,0,mpSamples,{...mpSearch,maxPerHole:1,excludeIndex:0,excludeIndices:mpExcluded}),n=>n.idx);
+assert.deepEqual(mpCap,[2,3],'excludeIndices precedes per-hole cap');
+const mpOct=Array.from(ctx.neighborsAround(index(ctx,mpSamples),0,0,0,mpSamples,{...mpSearch,useOctant:true,excludeIndex:0,excludeIndices:mpExcluded}),n=>n.idx);
+assert.deepEqual(mpOct,[2,3],'excludeIndices precedes octant selection');
+console.log('PASS: WP-156 excludeIndices direct-intersection holdout across default, maxPerHole, and octant search');

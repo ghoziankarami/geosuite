@@ -806,7 +806,7 @@ def test_one_snapshot_parity(tmpdir):
         for hole in range(10):
             for depth in range(6):
                 index = hole * 6 + depth
-                writer.writerow([f"D{hole + 1}", 1000 + (hole % 5) * 40, 2000 + (hole // 5) * 40, 300,
+                writer.writerow([f"D{hole + 1}", 1000 + (hole % 5) * 40, 2000 + (hole // 5) * 40, 300 - (depth + 0.5),
                                  depth, depth + 1, round(1.4 + index * 0.13, 3), 2.7])
 
     with sync_playwright() as p:
@@ -989,6 +989,408 @@ def test_one_snapshot_parity(tmpdir):
         browser.close()
 
 
+def test_literal_codes_across_phases(tmpdir):
+    """GSQ-02 / WP-151: literal hole and geology codes must survive import,
+    manual mapping, Core save/reopen (.orebit, both current and legacy
+    without source_rows), and handoff to Assay and Resource."""
+    print("─── GSQ-02: literal hole & geology codes across Core, Assay, Resource ───")
+    # 1) Four CSVs using BHID / kode_lubang aliases, holes '001' and '1' at
+    #    distinct coordinates, lithology '0012' & 'NA', sample_id '0007' & 'NA',
+    #    and a genuine zero grade on hole '001'.
+    contents = {
+        "lc-collar.csv": (
+            "BHID,x,y,z,depth\n"
+            "001,1000,1000,100,10\n"
+            "1,1100,1000,100,10\n"
+        ),
+        "lc-survey.csv": (
+            "kode_lubang,depth,dip,azimuth\n"
+            "001,0,-90,0\n"
+            "001,10,-90,0\n"
+            "1,0,-90,0\n"
+            "1,10,-90,0\n"
+        ),
+        "lc-assay.csv": (
+            "BHID,from_m,to_m,SampleID,au_gpt\n"
+            "001,0,10,0007,0\n"
+            "1,0,10,NA,2.5\n"
+        ),
+        "lc-geology.csv": (
+            "kode_lubang,from_m,to_m,lith1\n"
+            "001,0,10,0012\n"
+            "1,0,10,NA\n"
+        ),
+    }
+    paths = []
+    for name, text in contents.items():
+        fp = tmpdir / name
+        fp.write_text(text, encoding="utf-8")
+        paths.append(str(fp))
+
+    # Unknown-header manual-mapping probes (include a genuinely blank hole_id row)
+    core_manual_csv = tmpdir / "lc-core-manual.csv"
+    core_manual_csv.write_text(
+        "id_bor_custom,x,y,z,depth\n"
+        "001,1000,1000,100,10\n"
+        "1,1100,1000,100,10\n",
+        encoding="utf-8",
+    )
+    core_geo_manual_csv = tmpdir / "lc-geology-manual.csv"
+    core_geo_manual_csv.write_text(
+        "kode_lubang,from_m,to_m,lith1,kode_batu_custom\n"
+        "001,0,10,GRT,0012\n"
+        "1,0,10,GRT,NA\n",
+        encoding="utf-8",
+    )
+    assay_manual_csv = tmpdir / "lc-assay-manual.csv"
+    assay_manual_csv.write_text(
+        "id_bor_custom,from_m,to_m,midx,midy,midz,kode_batu_custom,kode_sampel_custom,au_gpt\n"
+        "001,0,10,1000,1000,95,0012,0007,0\n"
+        "1,0,10,1100,1000,95,NA,NA,2.5\n"
+        ",0,10,1200,1000,95,0099,0099,1.0\n",
+        encoding="utf-8",
+    )
+    resource_manual_csv = tmpdir / "lc-resource-manual.csv"
+    resource_manual_csv.write_text(
+        "id_bor_custom,from_m,to_m,axis_x_custom,midy,midz,kode_batu_custom,kode_domain_custom,au_gpt\n"
+        "001,0,10,1000,1000,95,0012,0007,0\n"
+        "1,0,10,1100,1000,95,NA,NA,2.5\n"
+        ",0,10,1200,1000,95,0099,0099,1.0\n",
+        encoding="utf-8",
+    )
+
+    def _install_canary(page, label):
+        errs = []
+        page.on("pageerror", lambda e: errs.append(str(e)))
+        page.wait_for_function("() => typeof safeRender === 'function'", timeout=15000)
+        rec = page.evaluate("""(() => {
+            window._renderFailures = [];
+            safeRender('lc-canary', () => { throw new Error('canary-boom'); });
+            const got = (window._renderFailures || []).slice();
+            window._renderFailures = [];
+            return got;
+        })()""")
+        check(f"{label}: safeRender canary is live", rec == [{"label": "lc-canary", "message": "canary-boom"}], f"rec={rec}")
+        return errs
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-gpu"])
+
+        # ── Core: auto-detect (BHID / kode_lubang), export CSV & .orebit, reopen ──
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.goto(CORE_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_function("() => typeof STATE !== 'undefined' && typeof remapRows === 'function'", timeout=15000)
+        core_errs = _install_canary(page, "GSQ-02/Core")
+        page.wait_for_timeout(500)
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(paths)
+        page.wait_for_timeout(2500)
+
+        core_state = page.evaluate("""() => ({
+            collar: STATE.collar.map(r => ({ hole_id: r.hole_id, x: r.x, y: r.y, z: r.z })),
+            survey_holes: [...new Set(STATE.survey.map(r => r.hole_id))],
+            assay: STATE.assay.map(r => ({ hole_id: r.hole_id, sample_id: r.sample_id, au_gpt: r.au_gpt })),
+            geology: STATE.geology.map(r => ({ hole_id: r.hole_id, lith1: r.lith1 })),
+            merged: (STATE.merged || []).map(r => ({ hole_id: r.hole_id, sample_id: r.sample_id, lithology: r.lithology, au_gpt: r.au_gpt })),
+        })""")
+        orig_holes = [r["hole_id"] for r in core_state["collar"]]
+        orig_coords = {(r["x"], r["y"], r["z"]) for r in core_state["collar"]}
+        check("GSQ-02/Core: collar keeps literal holes '001' and '1' at 2 distinct coords",
+              set(orig_holes) == {"001", "1"} and len(orig_holes) == 2 and len(orig_coords) == 2,
+              f"collar={core_state['collar']}")
+        check("GSQ-02/Core: survey (kode_lubang) keeps literal holes '001' and '1'",
+              set(core_state["survey_holes"]) == {"001", "1"}, f"survey={core_state['survey_holes']}")
+        a001 = next((r for r in core_state["assay"] if r["hole_id"] == "001"), None)
+        a1 = next((r for r in core_state["assay"] if r["hole_id"] == "1"), None)
+        g001 = next((r for r in core_state["geology"] if r["hole_id"] == "001"), None)
+        g1 = next((r for r in core_state["geology"] if r["hole_id"] == "1"), None)
+        check("GSQ-02/Core: assay preserves (sample_id='0007', au_gpt=0) on '001' and literal 'NA' sample_id on '1'",
+              a001 is not None and a001["sample_id"] == "0007" and a001["au_gpt"] == 0 and isinstance(a001["au_gpt"], (int, float))
+              and a1 is not None and a1["sample_id"] == "NA" and a1["au_gpt"] == 2.5,
+              f"assay={core_state['assay']}")
+        check("GSQ-02/Core: geology preserves literal lith1 '0012' on '001' and 'NA' on '1'",
+              g001 is not None and g001["lith1"] == "0012" and g1 is not None and g1["lith1"] == "NA",
+              f"geology={core_state['geology']}")
+
+        # Export merged CSV from Core
+        with page.expect_download(timeout=15000) as dl:
+            page.evaluate("exportMasterCSV()")
+        core_merged_csv = str(tmpdir / "lc-core-merged.csv")
+        dl.value.save_as(core_merged_csv)
+        with open(core_merged_csv, encoding="utf-8") as f:
+            mc_header, mc_rows = parse_csv_records(f.read())
+        mc_holes = {r["hole_id"] for r in mc_rows}
+        check("GSQ-02/Core CSV export: preserves literal hole_ids {'001','1'}, lithology '0012'/'NA', au_gpt 0",
+              mc_holes == {"001", "1"}
+              and any(r["hole_id"] == "001" and r.get("lithology") == "0012" and float(r["au_gpt"]) == 0.0 for r in mc_rows)
+              and any(r["hole_id"] == "1" and r.get("lithology") == "NA" for r in mc_rows),
+              f"header={mc_header} rows={mc_rows}")
+
+        # Save .orebit bundle (with source_rows) AND create a legacy copy (without source_rows)
+        bundle = page.evaluate("() => window.OrebitProject.snapshot('literal-codes')")
+        legacy_bundle = json.loads(json.dumps(bundle))
+        legacy_bundle["schemaVersion"] = 2
+        legacy_bundle.pop("sourceCapsule", None)
+        legacy_bundle["phase1"].pop("source_rows", None)
+
+        # Reopen current bundle in Core
+        reopened = page.evaluate("""async (b) => {
+            await applyBundle(b);
+            return {
+                collar_holes: STATE.collar.map(r => r.hole_id),
+                assay: STATE.assay.map(r => ({ hole_id: r.hole_id, sample_id: r.sample_id, au_gpt: r.au_gpt })),
+                geology: STATE.geology.map(r => ({ hole_id: r.hole_id, lith1: r.lith1 })),
+            };
+        }""", bundle)
+        check("GSQ-02/Core reopen (.orebit): preserves exact hole_ids, sample_id '0007'/'NA', lith1 '0012'/'NA', grade 0",
+              reopened["collar_holes"] == orig_holes
+              and any(r["hole_id"] == "001" and r["sample_id"] == "0007" and r["au_gpt"] == 0 for r in reopened["assay"])
+              and any(r["hole_id"] == "1" and r["sample_id"] == "NA" for r in reopened["assay"])
+              and any(r["hole_id"] == "001" and r["lith1"] == "0012" for r in reopened["geology"])
+              and any(r["hole_id"] == "1" and r["lith1"] == "NA" for r in reopened["geology"]),
+              f"reopened={reopened}")
+
+        # Reopen legacy bundle (no source_rows -> exercises parseCSVText!)
+        reopened_legacy = page.evaluate("""async (b) => {
+            await applyBundle(b);
+            return {
+                collar_holes: STATE.collar.map(r => r.hole_id),
+                assay: STATE.assay.map(r => ({ hole_id: r.hole_id, sample_id: r.sample_id, au_gpt: r.au_gpt })),
+                geology: STATE.geology.map(r => ({ hole_id: r.hole_id, lith1: r.lith1 })),
+            };
+        }""", legacy_bundle)
+        check("GSQ-02/Core reopen (legacy .orebit without source_rows): preserves exact hole_ids, '0007'/'NA', '0012'/'NA', grade 0",
+              reopened_legacy["collar_holes"] == orig_holes
+              and any(r["hole_id"] == "001" and r["sample_id"] == "0007" and r["au_gpt"] == 0 for r in reopened_legacy["assay"])
+              and any(r["hole_id"] == "1" and r["sample_id"] == "NA" for r in reopened_legacy["assay"])
+              and any(r["hole_id"] == "001" and r["lith1"] == "0012" for r in reopened_legacy["geology"])
+              and any(r["hole_id"] == "1" and r["lith1"] == "NA" for r in reopened_legacy["geology"]),
+              f"reopened_legacy={reopened_legacy}")
+
+        # Core manual mapping (gate mapping for unknown hole_id header + Tab 3 applyColumnMapping for geology)
+        page.goto(CORE_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_function("() => typeof STATE !== 'undefined' && typeof applyCoreGateMapping === 'function'", timeout=15000)
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files([str(core_manual_csv), str(core_geo_manual_csv)])
+        page.wait_for_timeout(1500)
+        core_man = page.evaluate("""() => {
+            const sels = [...document.querySelectorAll('.core-gate-sel')];
+            sels.forEach(s => {
+                if (s.dataset.role === 'hole_id') {
+                    s.value = 'id_bor_custom';
+                    applyCoreGateMapping(Number(s.dataset.pf));
+                }
+            });
+            return { collar_holes: STATE.collar.map(r => r.hole_id), collar_n: STATE.collar.length };
+        }""")
+        check("GSQ-02/Core manual gate mapping: unknown header id_bor_custom preserves {'001','1'}",
+              set(core_man["collar_holes"]) == {"001", "1"} and core_man["collar_n"] == 2,
+              f"core_man={core_man}")
+
+        core_geo_man = page.evaluate("""() => {
+            showTab(3);
+            if (typeof renderValidation === 'function') renderValidation();
+            const hs = document.getElementById('map_geology_hole_id');
+            const ls = document.getElementById('map_geology_lith1');
+            if (!hs || !ls) return { missing: true, hs: !!hs, ls: !!ls };
+            hs.value = 'kode_lubang';
+            ls.value = 'kode_batu_custom';
+            applyColumnMapping('geology');
+            return STATE.geology.map(r => ({ hole_id: r.hole_id, lith1: r.lith1 }));
+        }""")
+        check("GSQ-02/Core manual applyColumnMapping (geology): kode_batu_custom preserves '0012' and 'NA'",
+              isinstance(core_geo_man, list)
+              and any(r["hole_id"] == "001" and r["lith1"] == "0012" for r in core_geo_man)
+              and any(r["hole_id"] == "1" and r["lith1"] == "NA" for r in core_geo_man),
+              f"core_geo_man={core_geo_man}")
+
+        # Core blank hole_id validation check (remains invalid/flagged)
+        core_blank_csv = tmpdir / "lc-core-blank.csv"
+        core_blank_csv.write_text("BHID,x,y,z,depth\n,1000,1000,100,10\n001,1100,1000,100,10\n", encoding="utf-8")
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files([str(core_blank_csv)])
+        page.wait_for_timeout(1200)
+        core_blank_check = page.evaluate("""() => ({
+            ready: window._lastImportReport ? window._lastImportReport.ready : null,
+            invalid: STATE.collar.some(r => r.hole_id === null || r.hole_id === ''),
+            has_001: STATE.collar.some(r => r.hole_id === '001'),
+        })""")
+        check("GSQ-02/Core blank ID: blank hole_id stays null/invalid (not coerced or dropped into a fake ID)",
+              core_blank_check["invalid"] or core_blank_check["ready"] is False,
+              f"core_blank_check={core_blank_check}")
+        check(f"GSQ-02/Core: 0 pageerror ({core_errs})", not core_errs)
+        page.close()
+
+        # ── Assay: merged CSV, .orebit bundle, 4-file upload (BHID/kode_lubang), manual mapping ──
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.goto(ASSAY_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_function("() => typeof showTab === 'function' && typeof applyBundle === 'function'", timeout=15000)
+        assay_errs = _install_canary(page, "GSQ-02/Assay")
+        page.wait_for_timeout(400)
+
+        # (a) Core merged CSV into Assay
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(core_merged_csv)
+        page.wait_for_timeout(2000)
+        assay_csv = page.evaluate("""() => {
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), gi=colIdx('au_gpt'), si=colIdx('sample_id');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, sample_id: si>=0?r[si]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""")
+        assay_csv_holes = {r["hole_id"] for r in assay_csv}
+        check("GSQ-02/Assay (Core merged CSV): preserves hole_ids {'001','1'}, lithology '0012'/'NA', au_gpt 0",
+              assay_csv_holes == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["au_gpt"] == 0 for r in assay_csv)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" for r in assay_csv),
+              f"assay_csv={assay_csv}")
+
+        # (b) Core .orebit bundle into Assay (reads merged_csv: hole_id, lithology, au_gpt)
+        assay_bun = page.evaluate("""async (b) => {
+            await applyBundle(b);
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), gi=colIdx('au_gpt');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""", bundle)
+        check("GSQ-02/Assay (Core .orebit bundle): preserves hole_ids {'001','1'}, lithology '0012'/'NA', au_gpt 0",
+              {r["hole_id"] for r in assay_bun} == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["au_gpt"] == 0 for r in assay_bun)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" for r in assay_bun),
+              f"assay_bun={assay_bun}")
+
+        # (c) Raw 4-file upload (BHID / kode_lubang) into Assay
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(paths)
+        page.wait_for_timeout(2000)
+        assay_raw = page.evaluate("""() => {
+            const hi=colIdx('hole_id'), si=colIdx('SampleID')>=0?colIdx('SampleID'):colIdx('sample_id'), gi=colIdx('au_gpt'), xi=colIdx('midx');
+            return DATA.rows.map(r => ({ hole_id: r[hi], sample_id: si>=0?r[si]:null, au_gpt: gi>=0?r[gi]:null, x: xi>=0?r[xi]:null }));
+        }""")
+        check("GSQ-02/Assay (raw 4-file BHID/kode_lubang): distinct collars & literal '001','1','0007','NA',0",
+              {r["hole_id"] for r in assay_raw} == {"001", "1"}
+              and len({r["x"] for r in assay_raw if r["x"] is not None}) == 2
+              and any(r["hole_id"] == "001" and r["sample_id"] == "0007" and r["au_gpt"] == 0 for r in assay_raw)
+              and any(r["hole_id"] == "1" and r["sample_id"] == "NA" for r in assay_raw),
+              f"assay_raw={assay_raw}")
+
+        # (d) Assay manual mapping of unknown headers + blank ID row rejected
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(str(assay_manual_csv))
+        page.wait_for_timeout(1500)
+        assay_man = page.evaluate("""() => {
+            const set = (target, val) => {
+                const el = document.querySelector(`.p2-colmap-sel[data-target="${target}"]`);
+                if (el) el.value = val;
+            };
+            set('hole_id', 'id_bor_custom');
+            set('lithology', 'kode_batu_custom');
+            set('domain', 'kode_sampel_custom');
+            applyP2ColumnMapping();
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), di=colIdx('domain'), gi=colIdx('au_gpt');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, domain: di>=0?r[di]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""")
+        check("GSQ-02/Assay manual mapping: preserves {'001','1'}, lithology '0012'/'NA', domain '0007'/'NA', au_gpt 0; blank row rejected",
+              len(assay_man) == 2 and {r["hole_id"] for r in assay_man} == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["domain"] == "0007" and r["au_gpt"] == 0 for r in assay_man)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" and r["domain"] == "NA" for r in assay_man),
+              f"assay_man={assay_man}")
+        check(f"GSQ-02/Assay: 0 pageerror ({assay_errs})", not assay_errs)
+        page.close()
+
+        # ── Resource: Core merged CSV, .orebit bundle, manual mapping ──
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.goto(RESOURCE_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_function("() => typeof showTab === 'function' && typeof loadBundle === 'function'", timeout=15000)
+        res_errs = _install_canary(page, "GSQ-02/Resource")
+        page.wait_for_timeout(400)
+        page.evaluate("window.orebitConfirm = async () => true; window.confirm = () => true;")
+
+        # (a) Core merged CSV into Resource
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(core_merged_csv)
+        page.wait_for_timeout(2000)
+        res_csv = page.evaluate("""() => {
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), gi=colIdx('au_gpt');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""")
+        check("GSQ-02/Resource (Core merged CSV): preserves {'001','1'}, lithology '0012'/'NA', au_gpt 0",
+              {r["hole_id"] for r in res_csv} == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["au_gpt"] == 0 for r in res_csv)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" for r in res_csv),
+              f"res_csv={res_csv}")
+
+        # (b) Core .orebit bundle into Resource
+        res_bun = page.evaluate("""async (b) => {
+            await loadBundle(b);
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), gi=colIdx('au_gpt');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""", bundle)
+        check("GSQ-02/Resource (Core .orebit bundle): preserves {'001','1'}, lithology '0012'/'NA', au_gpt 0",
+              {r["hole_id"] for r in res_bun} == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["au_gpt"] == 0 for r in res_bun)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" for r in res_bun),
+              f"res_bun={res_bun}")
+
+        # (c) Resource manual mapping of unknown headers + blank ID row rejected
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(str(resource_manual_csv))
+        page.wait_for_timeout(1500)
+        res_man = page.evaluate("""() => {
+            const set = (target, val) => {
+                const el = document.querySelector(`.colmap-sel[data-target="${target}"]`);
+                if (el) el.value = val;
+            };
+            set('hole_id', 'id_bor_custom');
+            set('midx', 'axis_x_custom');
+            set('lithology', 'kode_batu_custom');
+            set('domain', 'kode_domain_custom');
+            const g = document.getElementById('colmapGrade');
+            if (g) g.value = 'au_gpt';
+            applyColumnMapping();
+            const hi=colIdx('hole_id'), li=colIdx('lithology'), di=colIdx('domain'), gi=colIdx('au_gpt');
+            return DATA.rows.map(r => ({ hole_id: r[hi], lithology: li>=0?r[li]:null, domain: di>=0?r[di]:null, au_gpt: gi>=0?r[gi]:null }));
+        }""")
+        check("GSQ-02/Resource manual mapping: preserves {'001','1'}, lithology '0012'/'NA', domain '0007'/'NA', au_gpt 0; blank row rejected",
+              len(res_man) == 2 and {r["hole_id"] for r in res_man} == {"001", "1"}
+              and any(r["hole_id"] == "001" and r["lithology"] == "0012" and r["domain"] == "0007" and r["au_gpt"] == 0 for r in res_man)
+              and any(r["hole_id"] == "1" and r["lithology"] == "NA" and r["domain"] == "NA" for r in res_man),
+              f"res_man={res_man}")
+
+        # (d) Sparse grade column regression (Babbit-shaped): 30 leading blank S rows
+        # followed by numeric 2.5 must still classify S as numeric, never literal text.
+        sparse_s_csv = tmpdir / "gsq02_sparse_s.csv"
+        sparse_lines = ["BHID,FROM,TO,X,Y,Z,CU,NI,S,FE"]
+        for i in range(30):
+            sparse_lines.append(f"001,{i},{i+1},1000,1000,{100-i},0.5,0.2,,1.0")
+        sparse_lines.append("001,30,31,1000,1000,70,0.5,0.2,2.5,1.0")
+        sparse_lines.append("1,31,32,1100,1000,69,0.5,0.2,0,1.0")
+        sparse_s_csv.write_text("\n".join(sparse_lines) + "\n", encoding="utf-8")
+        page.evaluate("showTab(2)")
+        page.locator("#fileInput").set_input_files(str(sparse_s_csv))
+        page.wait_for_timeout(1200)
+        sparse_res = page.evaluate("""() => {
+            const hi = colIdx('hole_id'), si = colIdx('S') >= 0 ? colIdx('S') : colIdx('s_pct');
+            return {
+                si,
+                s30: si >= 0 ? DATA.rows[30][si] : null,
+                s30_type: si >= 0 ? typeof DATA.rows[30][si] : null,
+                s31: si >= 0 ? DATA.rows[31][si] : null,
+                s31_type: si >= 0 ? typeof DATA.rows[31][si] : null,
+                holes: Array.from(new Set(DATA.rows.map(r => r[hi]))).sort(),
+            };
+        }""")
+        check("GSQ-02/Resource sparse grade (S blank first 30 rows): parses 2.5 and 0 as numbers while keeping '001'/'1'",
+              sparse_res["s30"] == 2.5 and sparse_res["s30_type"] == "number"
+              and sparse_res["s31"] == 0 and sparse_res["s31_type"] == "number"
+              and sparse_res["holes"] == ["001", "1"],
+              f"sparse_res={sparse_res}")
+
+        # Cross-phase equality summary check
+        downstream_hole_ids = {r["hole_id"] for r in assay_csv} & {r["hole_id"] for r in res_csv}
+        check("GSQ-02/Cross-phase: original_hole_ids == reopened_hole_ids == downstream_hole_ids",
+              set(orig_holes) == set(reopened["collar_holes"]) == set(reopened_legacy["collar_holes"]) == downstream_hole_ids == {"001", "1"},
+              f"orig={orig_holes} reopened={reopened['collar_holes']} legacy={reopened_legacy['collar_holes']} downstream={downstream_hole_ids}")
+        check(f"GSQ-02/Resource: 0 pageerror ({res_errs})", not res_errs)
+        browser.close()
+
+
 def main():
     import tempfile
     from pathlib import Path
@@ -1074,7 +1476,7 @@ def main():
               not mismatches, f"mismatches={mismatches}")
 
         with page.expect_download(timeout=15000) as dl:
-            page.evaluate("exportMasterForEstimation()")
+            page.evaluate("exportMasterForEstimation({length: 10})")
         assay_export = str(tmpdir / "assay-domain-export.csv")
         dl.value.save_as(assay_export)
         check("Assay: domain-tagged export produced", os.path.exists(assay_export))
@@ -1087,7 +1489,7 @@ def main():
             header, exported_rows = parse_csv_records(f.read())
         exported = {row["hole_id"]: float(row["au_gpt"]) for row in exported_rows}
         check("Assay: exported CSV has exactly 25 composite rows",
-              len(exported) == 25, f"{len(exported)} rows")
+              len(exported_rows) == 25 and len(exported) == 25, f"{len(exported_rows)} rows ({len(exported)} holes)")
         file_mismatches = [h["hole_id"] for h in holes
                             if not close_enough(exported.get(h["hole_id"], -1), h["grade"])]
         check("Assay: grades in the exported CSV match raw input for all 25 holes",
@@ -1107,6 +1509,36 @@ def main():
         check("Assay: every composite gets a non-empty domain label, even with no domain column in the source",
               all(d for d in domains), f"blank count={sum(1 for d in domains if not d)}, values={set(domains)}")
 
+        # The Core->Assay master CSV above carries a single 0-10 m midpoint per
+        # hole and no survey.csv. After WP-154 refuses to collapse off-midpoint
+        # bins onto a single midpoint station, whole-hole export honestly yields
+        # 25 rows (below Resource's 30-sample variogram minimum). Feed the same
+        # 25-hole fixture WITH survey.csv into Assay so Resource receives 50
+        # genuinely distinct 5 m composites located on the measured trace
+        # (z=97.5 and z=92.5).
+        page.evaluate("showTab(2)")
+        page.wait_for_timeout(500)
+        page.locator("#fileInput").set_input_files(
+            [files["collar.csv"], files["survey.csv"], files["assay.csv"], files["geology.csv"]]
+        )
+        page.wait_for_timeout(2000)
+        page.evaluate("showTab(11)")
+        page.wait_for_timeout(1000)
+        with page.expect_download(timeout=15000) as dl:
+            page.evaluate("exportMasterForEstimation({length: 5})")
+        assay_resource_export = str(tmpdir / "assay-resource-5m-export.csv")
+        dl.value.save_as(assay_resource_export)
+        with open(assay_resource_export, encoding="utf-8") as f:
+            _, res_rows = parse_csv_records(f.read())
+        bad_z = [
+            (r.get("hole_id"), r.get("midz"))
+            for r in res_rows
+            if not (r.get("midz") and (close_enough(float(r["midz"]), 97.5) or close_enough(float(r["midz"]), 92.5)))
+        ]
+        check("Assay: surveyed 5m export produces 50 composites on measured trace",
+              len(res_rows) == 50 and not bad_z,
+              f"n={len(res_rows)} bad_z={bad_z[:5]}")
+
         browser.close()
 
     print("─── RESOURCE: variogram, blocks, estimation, tonnage, units ───")
@@ -1118,7 +1550,7 @@ def main():
         page.wait_for_timeout(1000)
         page.evaluate("showTab(2)")
         page.wait_for_timeout(500)
-        page.locator("#fileInput").set_input_files(assay_export)
+        page.locator("#fileInput").set_input_files(assay_resource_export)
         page.wait_for_timeout(2000)
         page.evaluate("window.orebitConfirm = async () => true; window.confirm = () => true;")
 
@@ -1256,6 +1688,7 @@ def main():
     test_safe_render_reports_failures()
     test_assay_3d_exports_restored(tmpdir)
     test_one_snapshot_parity(tmpdir)
+    test_literal_codes_across_phases(tmpdir)
 
     print("\n" + "=" * 50)
     print(f"  PIPELINE KNOWN-ANSWER: {PASSED} passed, {FAILED} failed")

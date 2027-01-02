@@ -1250,11 +1250,13 @@ registerBundleSource('Resource',()=>{
   const f={declaredCrs:String(window.GEO_CRS||''),schemaMeta:_lastSchemaMeta},has=typeof DATA!=='undefined';
   if(has){
     f.upstreamTopcutLines=Array.isArray(_importedTopcutLines)?_importedTopcutLines.slice():[];
+    if(_importedLabTreatment)f.labTreatment=JSON.parse(JSON.stringify(_importedLabTreatment));
     f.units={...(DATA.units||{}),[setupState.element]:gradeUnitFor(setupState.element)};
     saveResourceSession();
     try{f.resourceSettings=JSON.parse(localStorage.getItem(RESOURCE_SESSION_KEY)||'null');}catch{f.resourceSettings=null;}
   }else f.data={};
-  return{sourcePhase:'Resource',phase:'P3',includeHandoff:true,data:has?DATA:undefined,fields:f};
+  const bundleData=(has&&_importedLabQualifiers)?Object.assign({},DATA,{labQualifiers:JSON.parse(JSON.stringify(_importedLabQualifiers))}):(has?DATA:undefined);
+  return{sourcePhase:'Resource',phase:'P3',includeHandoff:true,data:bundleData,fields:f};
 });
 
 function _coreBundleToResource(bundle) {
@@ -1262,8 +1264,20 @@ function _coreBundleToResource(bundle) {
     const csv = (bundle.phase1 && (bundle.phase1.merged_csv || bundle.phase1.assay_csv)) || '';
     if (!csv || !csv.trim()) return null;
     const tok = parseDrillholeCSVTokens(csv);
-    if (!tok.headers.length || !tok.tokenRows.length) return null;
-    return { rows: tok.tokenRows.map(r => r.map(x => x.trim())), cols: tok.headers, name: bundle.name || 'Core import' };
+    if ((tok.shapeErrors && tok.shapeErrors.length) || !tok.headers.length || !tok.tokenRows.length) return null;
+    const decimal = detectDecimalConvention(tok.tokenRows, 'auto');
+    const coerced = coerceTokenRowsToColumns(tok, decimal);
+    const out = { rows: coerced.rows, cols: coerced.cols, name: bundle.name || 'Core import', schemaMeta: tok.schemaMeta || null };
+    if (bundle.phase1?.labQualifiers && typeof OrebitScreeningReport === 'object') {
+      const parentRows = Array.isArray(bundle.phase1.source_rows?.assay) ? bundle.phase1.source_rows.assay.length : coerced.rows.length;
+      out.labTreatment = OrebitScreeningReport.summarizeLabQualifiers(bundle.phase1.labQualifiers, parentRows, 'explicit-source');
+    } else if (typeof OrebitScreeningReport === 'object') {
+      out.labTreatment = OrebitScreeningReport.parseLabQualifiersMeta(tok.schemaMeta).summary;
+    }
+    if (coerced._rawTokens && typeof _attachRawTokens === 'function') {
+      _attachRawTokens(out, coerced._rawTokens.headers, coerced._rawTokens.tokenRows, coerced._rawTokens.decimal);
+    }
+    return out;
   } catch (e) { console.warn('[loadBundle] core transform failed', e); return null; }
 }
 
@@ -1284,7 +1298,12 @@ async function loadBundle(bundle, options = {}) {
       toast(t('res.loadBundle.invalidBundleFileNoUsable'), 'bad');
       return;
     }
-    bundle = { ...bundle, data: conv };
+    bundle = {
+      ...bundle,
+      data: conv,
+      ...(conv.schemaMeta && !bundle.schemaMeta ? { schemaMeta: conv.schemaMeta } : {}),
+      ...(conv.labTreatment && !bundle.labTreatment ? { labTreatment: conv.labTreatment } : {}),
+    };
   }
   if (!bundle.data) {
     toast(t('res.loadBundle.invalidBundleFile'), 'bad');
@@ -1327,8 +1346,14 @@ async function loadBundle(bundle, options = {}) {
       projectDomain: bundle.sourcePhase === 'Resource' ? bundle.geologicalDomain : null,
       declaredCrs: bundle.declaredCrs ?? bundle.metadata?.crs,
       projectSettings: pendingSettings,
-      upstreamTopcutLines: Array.isArray(bundle.upstreamTopcutLines) ? bundle.upstreamTopcutLines.slice() : undefined
+      upstreamTopcutLines: Array.isArray(bundle.upstreamTopcutLines) ? bundle.upstreamTopcutLines.slice() : undefined,
+      labTreatment: bundle.labTreatment ? JSON.parse(JSON.stringify(bundle.labTreatment)) : undefined,
+      labQualifiers: bundle.data?.labQualifiers ? JSON.parse(JSON.stringify(bundle.data.labQualifiers)) : undefined
     };
+    if (bundle.data._rawTokens && typeof _attachRawTokens === 'function') {
+      const rt = bundle.data._rawTokens;
+      _attachRawTokens(parsed, parsed.cols.slice(), rt.tokenRows, rt.decimal);
+    }
     try {
       ingestDataset(parsed, bundle.data.name || bundle.name || 'Loaded Project', undefined, mapping?.unit, ++_ingestSeq);
     } catch (err) {
@@ -2226,6 +2251,7 @@ function showTab(n) {
  if (n > 1) window.__p3Visited.add(n);
  currentTab = n;
  _activateTab(n);
+ _syncGateReturnBanner(n);
 
  if (n === 2) safeRender(t('tab.upload'), () => renderUploadTab());
  else if (n === 3) safeRender(t('tab.setup'), () => renderDraftedResourceStage(n,()=>renderSetupTab()));
@@ -2322,16 +2348,27 @@ function validateDataP3() {
     issues.push({ sev: 'bad', label: 'Grade column not resolved', detail: 'Select a valid grade element in Setup', rows: [] });
   }
 
-  // 3) Duplicate coordinate points (exact X/Y/Z) — flag double-sampling.
+  // 3) Coincident coordinate points (exact unrounded X/Y/Z) — keep unchanged, flag for review.
   if (xi >= 0 && yi >= 0 && zi >= 0) {
-    const seen = new Set(); let dups = 0;
+    const hi = colIdx('hole_id');
+    const rawPts = [];
     for (let r = 0; r < n; r++) {
       const x = asNum(rows[r][xi]), y = asNum(rows[r][yi]), z = asNum(rows[r][zi]);
       if (x === null || y === null || z === null) continue;
-      const key = `${x},${y},${z}`;
-      if (seen.has(key)) dups++; else seen.add(key);
+      rawPts.push({ x, y, z, rid: hi >= 0 ? rows[r][hi] : null, rowNum: r + 1 });
     }
-    if (dups > 0) issues.push({ sev: 'warn', label: 'Duplicate coordinate points', detail: `${dups} sample(s) at identical X/Y/Z (auto-jittered for kriging, but check source)`, rows: [] });
+    const cg = coincidentSampleGroups(rawPts);
+    if (cg.groupCount > 0) {
+      const dupRows = [];
+      for (const g of cg.groups) for (const idx of g.indices) dupRows.push(rawPts[idx].rowNum);
+      dupRows.sort((a, b) => a - b);
+      issues.push({
+        sev: 'warn',
+        label: t('res.est.coincidentLabel'),
+        detail: t('res.est.coincidentDetail').replace('{rows}', _us(cg.totalRows)).replace('{groups}', _us(cg.groupCount)),
+        rows: dupRows
+      });
+    }
   }
 
   const counts = { bad: issues.filter(i => i.sev === 'bad').length, warn: issues.filter(i => i.sev === 'warn').length };
@@ -2391,11 +2428,14 @@ function elementValues(elemCol, rows) {
 /* ---------- CSV parser ---------- */
 // parseCSV(), _lastSchemaMeta, and _extractTopcutLines() are inlined from src/shared/io/parse.js above.
 let _importedTopcutLines = [];
+let _importedLabTreatment = null;
+let _importedLabQualifiers = null;
 function _resourceTreatmentNoticeHtml() {
   const lines=Array.isArray(_importedTopcutLines)?_importedTopcutLines:[];
   const title=t(lines.length?'res.treatment.upstreamDetected':'res.treatment.historyUnknown');
   const detail=t('res.treatment.reimportPolicy');
-  return `<div class="hint warn" id="resourceTreatmentNotice" style="margin:8px 0;padding:9px;font-size:12px;"><strong>${escapeHtml(title)}</strong><br>${escapeHtml(detail)}${lines.length?'<br>'+lines.map(line=>'<code>'+escapeHtml(line)+'</code>').join('<br>'):''}</div>`;
+  const labLine=(typeof OrebitScreeningReport==='object'&&_importedLabTreatment)?OrebitScreeningReport.formatLabTreatment(_importedLabTreatment):'';
+  return `<div class="hint warn" id="resourceTreatmentNotice" style="margin:8px 0;padding:9px;font-size:12px;"><strong>${escapeHtml(title)}</strong><br>${escapeHtml(detail)}${labLine?'<br><span id="resourceLabTreatmentText">'+escapeHtml(labLine)+'</span>':''}${lines.length?'<br>'+lines.map(line=>'<code>'+escapeHtml(line)+'</code>').join('<br>'):''}</div>`;
 }
 
 
@@ -2516,6 +2556,7 @@ const _originalSetData = typeof setUploadStatus === 'function' ? null : null;
 
 function handleUploadEvent(ev) {
  const file = ev.target.files[0];
+ if (ev && ev.target && 'value' in ev.target) ev.target.value = '';
  if (!file) return;
  const uploadSeq = ++_ingestSeq;
  const reader = new FileReader();
@@ -2523,7 +2564,7 @@ function handleUploadEvent(ev) {
  if (uploadSeq !== _ingestSeq) return;
  const previousDataset = DATA, previousSchemaMeta = _lastSchemaMeta;
  try {
- const parsed = parseCSV(e.target.result);
+ const parsed = parseCSV(e.target.result, { fileName: file.name });
  OrebitHandoff.bindFileImport(parsed, file);
  ingestDataset(parsed, file.name, window._lastRejected || [], null, uploadSeq);
  if (DATA === previousDataset) {
@@ -2535,7 +2576,12 @@ function handleUploadEvent(ev) {
  }
  } catch (err) {
  if (DATA === previousDataset) window._lastSchemaMeta = _lastSchemaMeta = previousSchemaMeta;
- setUploadStatus(`<div class="hint bad">Parse error: ${escapeHtml(err.message)}</div>`);
+ if (err && Array.isArray(err.csvShapeErrors) && err.csvShapeErrors.length) {
+   window._lastCsvShapeErrors = err.csvShapeErrors;
+   setUploadStatus(csvShapeErrorHtml(err.csvShapeErrors));
+ } else {
+   setUploadStatus(`<div class="hint bad">Parse error: ${escapeHtml(err.message)}</div>`);
+ }
  }
  };
  reader.readAsText(file);
@@ -2548,6 +2594,11 @@ function handleUploadEvent(ev) {
 // here too, otherwise composites land in DATA un-normalized and the estimation pipeline
 // can't read them ("data gak keload sempurna").
 function ingestDataset(parsed, sourceName, rejected, manualUnit=null, seq=_ingestSeq) {
+ if (parsed && Array.isArray(parsed.shapeErrors) && parsed.shapeErrors.length) {
+   if (typeof window !== 'undefined') window._lastCsvShapeErrors = parsed.shapeErrors;
+   setUploadStatus(csvShapeErrorHtml(parsed.shapeErrors));
+   return;
+ }
  // Sprint F: relaxed schema with normalization. Accept Stage 02 master export
  // OR composite-Xm.csv OR raw P1/P2 with from_m/to_m. Normalize composite
  // aliases (comp_from/comp_to → from_m/to_m, *_comp → *) so downstream code
@@ -2598,6 +2649,27 @@ function ingestDataset(parsed, sourceName, rejected, manualUnit=null, seq=_inges
  if (!parsed.cols.includes('density')) {
    const di = parsed.cols.findIndex(c => ALIAS_INDEX[_norm(c).replace(/_comp$/, '')] === 'density');
    if (di >= 0) parsed.cols[di] = 'density';
+ }
+ // BHID, kode_lubang, etc. -> hole_id using the same shared alias index.
+ if (!parsed.cols.includes('hole_id')) {
+   const hi = parsed.cols.findIndex(c => ALIAS_INDEX[_norm(c)] === 'hole_id');
+   if (hi >= 0) parsed.cols[hi] = 'hole_id';
+ }
+ // Re-evaluate text-role canonical columns from original raw CSV tokens so
+ // leading zeros and literal codes like 'NA' survive header normalization.
+ const _rtIn = (parsed._rawTokens && Array.isArray(parsed._rawTokens.tokenRows) && parsed._rawTokens.tokenRows.length === parsed.rows.length)
+   ? parsed._rawTokens : null;
+ if (_rtIn && typeof parseCoerceCellForRole === 'function') {
+   const textRoleByCol = { hole_id: 'hole_id', lithology: 'category', domain: 'domain', sample_id: 'qc' };
+   for (let ci = 0; ci < parsed.cols.length && ci < _rtIn.headers.length; ci++) {
+     const colName = parsed.cols[ci];
+     const role = textRoleByCol[colName];
+     if (!role) continue;
+     for (let r = 0; r < parsed.rows.length; r++) {
+       parsed.rows[r][ci] = parseCoerceCellForRole(_rtIn.tokenRows[r][ci], role, _rtIn.decimal);
+     }
+   }
+   _rtIn.headers = parsed.cols.slice();
  }
 
  // Required columns check (post-aliasing).
@@ -2672,6 +2744,36 @@ function finalizeUploadLoad(parsed, fileName, elFound, report, manualUnit=null) 
  setGeoCRS(typeof parsed.declaredCrs === 'string' ? parsed.declaredCrs : meta?.crs);
  _importedTopcutLines = Array.isArray(parsed.upstreamTopcutLines)
    ? parsed.upstreamTopcutLines.slice() : _extractTopcutLines(meta);
+ if (parsed.labTreatment) {
+   _importedLabTreatment = JSON.parse(JSON.stringify(parsed.labTreatment));
+   _importedLabQualifiers = parsed.labQualifiers ? JSON.parse(JSON.stringify(parsed.labQualifiers)) : null;
+ } else if (parsed.labQualifiers && typeof OrebitScreeningReport === 'object') {
+   _importedLabQualifiers = JSON.parse(JSON.stringify(parsed.labQualifiers));
+   _importedLabTreatment = Array.isArray(_importedLabQualifiers.entries) && _importedLabQualifiers.entries.length
+     ? OrebitScreeningReport.summarizeLabQualifiers(_importedLabQualifiers, parsed.rows.length, 'direct-import')
+     : null;
+ } else if (typeof OrebitScreeningReport === 'object') {
+   const parsedLab = OrebitScreeningReport.parseLabQualifiersMeta(meta);
+   if (parsedLab.valid || meta?.schema === 'v1') {
+     _importedLabTreatment = parsedLab.summary;
+     _importedLabQualifiers = null;
+   } else if (parsed._rawTokens && Array.isArray(parsed._rawTokens.tokenRows) && typeof extractLabQualifiersFromTokens === 'function') {
+     const quals = extractLabQualifiersFromTokens(parsed._rawTokens.headers, parsed._rawTokens.tokenRows, parsed._rawTokens.decimal);
+     if (quals.entries.length) {
+       _importedLabQualifiers = quals;
+       _importedLabTreatment = OrebitScreeningReport.summarizeLabQualifiers(quals, parsed.rows.length, 'direct-import');
+     } else {
+       _importedLabQualifiers = null;
+       _importedLabTreatment = null;
+     }
+   } else {
+     _importedLabQualifiers = null;
+     _importedLabTreatment = null;
+   }
+ } else {
+   _importedLabQualifiers = null;
+   _importedLabTreatment = null;
+ }
  // Apply DECLARED unit from CSV header (# units: <col>=<unit>) for the active element.
  // A manual import-panel assignment wins; otherwise use this file's declaration.
  // A previous dataset's unit must never be reused.
@@ -2766,6 +2868,9 @@ function autoFillSoftColumns(parsed, missingSoft) {
 
   const filled=OrebitHandoff.inheritImport(parsed, { ...parsed, cols: newCols, rows: newRows });
   filled.upstreamTopcutLines=Array.isArray(parsed.upstreamTopcutLines)?parsed.upstreamTopcutLines.slice():[];
+  if (parsed._rawTokens && typeof _attachRawTokens === 'function') {
+    _attachRawTokens(filled, parsed._rawTokens.headers.slice(), parsed._rawTokens.tokenRows, parsed._rawTokens.decimal);
+  }
   return filled;
 }
 
@@ -2791,6 +2896,9 @@ function renderColumnMappingPanel(parsed, fileName, missing, elFound0, report, r
  // Ensure the import tab is visible so the mapping panel can be seen
  if (typeof showTab === 'function') showTab(2);
  _pendingUpload = { ...parsed, cols: parsed.cols.slice(), rows: parsed.rows, name: fileName, rejected: rejected || [], upstreamTopcutLines:parsed.upstreamTopcutLines||[] };
+ if (parsed._rawTokens && typeof _attachRawTokens === 'function') {
+   _attachRawTokens(_pendingUpload, parsed._rawTokens.headers.slice(), parsed._rawTokens.tokenRows, parsed._rawTokens.decimal);
+ }
  OrebitHandoff.inheritImport(parsed, _pendingUpload);
  // The OLD dataset stays active until the gate opens -- say so (D7/D18).
  const reportHtml = report ? renderImportReportHtml(report, { tr: _resImportTr, pendingName: importActiveDatasetLabel(DATA, { tr: _resImportTr }) }) : '';
@@ -2928,7 +3036,50 @@ function applyColumnMapping() {
      mappedColumns:newCols.slice(), gradeColumn:gradeKey, unit:unitSel};
  }
  Object.keys(_colmapDraft).forEach(key => delete _colmapDraft[key]);
- const parsed = { ..._pendingUpload, cols: newCols, rows: _pendingUpload.rows };
+ const _rtMap = (_pendingUpload._rawTokens && Array.isArray(_pendingUpload._rawTokens.tokenRows) && _pendingUpload._rawTokens.tokenRows.length === _pendingUpload.rows.length)
+   ? _pendingUpload._rawTokens : null;
+ let mappedRows = _pendingUpload.rows.map(r => r.slice());
+ let mappedTokenRows = _rtMap ? _rtMap.tokenRows.slice() : null;
+ if (_rtMap && typeof parseCoerceCellForRole === 'function') {
+   const roleForTarget = {
+     hole_id: 'hole_id',
+     lithology: 'category',
+     domain: 'domain',
+     from_m: 'other_numeric',
+     to_m: 'other_numeric',
+     midx: 'other_numeric',
+     midy: 'other_numeric',
+     midz: 'other_numeric',
+   };
+   const unwrapParsed = v => (v !== null && typeof v === 'object') ? v.value : v;
+   for (let ci = 0; ci < newCols.length && ci < _rtMap.headers.length; ci++) {
+     const target = newCols[ci];
+     const role = roleForTarget[target] || (target === gradeKey ? 'grade' : null);
+     if (!role) continue;
+     for (let r = 0; r < mappedRows.length; r++) {
+       mappedRows[r][ci] = unwrapParsed(parseCoerceCellForRole(mappedTokenRows[r][ci], role, _rtMap.decimal));
+     }
+   }
+ }
+ // Reject genuinely blank hole_id rows after mapping so blank IDs never enter DATA.
+ const holeIdxMapped = newCols.indexOf('hole_id');
+ if (holeIdxMapped >= 0) {
+   const keptRows = [];
+   const keptTokens = mappedTokenRows ? [] : null;
+   for (let r = 0; r < mappedRows.length; r++) {
+     const hv = mappedRows[r][holeIdxMapped];
+     if (hv === null || hv === undefined || String(hv).trim() === '') continue;
+     if (!_rtMap) mappedRows[r][holeIdxMapped] = String(hv).trim();
+     keptRows.push(mappedRows[r]);
+     if (keptTokens) keptTokens.push(mappedTokenRows[r]);
+   }
+   mappedRows = keptRows;
+   if (keptTokens) mappedTokenRows = keptTokens;
+ }
+ const parsed = { ..._pendingUpload, cols: newCols, rows: mappedRows };
+ if (_rtMap && typeof _attachRawTokens === 'function') {
+   _attachRawTokens(parsed, newCols.slice(), mappedTokenRows, _rtMap.decimal);
+ }
  delete parsed.projectToSave;
  delete parsed.schemaMetaForApply;
  delete parsed.hasSchemaMetaForApply;
@@ -2939,7 +3090,7 @@ function applyColumnMapping() {
  if (newCols.includes('lithology')) {
  const li = newCols.indexOf('lithology');
  parsed.cols = newCols.concat(['domain']);
- parsed.rows = _pendingUpload.rows.map(r => {
+ parsed.rows = mappedRows.map(r => {
  const nr = r.slice();
  nr.push(r[li] != null && r[li] !== '' ? String(r[li]) : 'UNDEF');
  return nr;
@@ -2947,7 +3098,7 @@ function applyColumnMapping() {
  } else {
  // Single undifferentiated domain.
  parsed.cols = newCols.concat(['domain']);
- parsed.rows = _pendingUpload.rows.map(r => { const nr = r.slice(); nr.push('1'); return nr; });
+ parsed.rows = mappedRows.map(r => { const nr = r.slice(); nr.push('1'); return nr; });
  }
  }
 
@@ -2984,12 +3135,15 @@ function setUploadStatus(html) {
 
 function resetToSample() {
   _importedTopcutLines = []; // sample data carries no upstream top-cut history
+  _importedLabTreatment = null;
+  _importedLabQualifiers = null;
 
   // Populate data preview (best-effort, may be empty until data loaded)
   try { setTimeout(function() {
     var d = window.STATE?.blocks || window.DATA?.rows || window.STATE?.merged || [];
     if (Array.isArray(d) && d.length) window._renderDataPreview(d, null, {maxRows: 10});
   }, 100); } catch (e) { console.warn("preview", e); }
+ window.OrebitShellBridge?.bumpDatasetRevision?.(); // an explicit reset is the newest dataset choice
  setActiveDataset(EMBEDDED_DATA, { source: DATASET_SOURCE.SAMPLE });
  // Setup's automatic declustering-cell size is derived from the active sample
  // spacing. Do not carry a manually adjusted or uploaded-data value into it.
@@ -5747,7 +5901,6 @@ function getSamples({countOnly=false}={}) {
  const hi = colIdx('hole_id'), fi = colIdx('from_m'), ti = colIdx('to_m');
  const hasMd = fi >= 0 && ti >= 0;
  const out = [];
- const seen = new Map(); // "x,y,z" -> count
  let validCount=0;
  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
  const r = rows[rIdx];
@@ -5755,17 +5908,50 @@ function getSamples({countOnly=false}={}) {
  const x = asNum(r[xi]), y = asNum(r[yi]), z = asNum(r[zi]);
  if (v === null || x === null || y === null || z === null) continue;
  if(countOnly){validCount++;continue;}
- const key = `${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
- const count = seen.get(key) || 0;
- seen.set(key, count + 1);
- // Jitter co-located samples by 0.001m * count to avoid singular kriging matrix
- const jx = x + count * 0.001;
- const jy = y + count * 0.001;
- const jz = z + count * 0.001;
  const f = hasMd ? asNum(r[fi]) : null, t = hasMd ? asNum(r[ti]) : null;
- out.push({ x: jx, y: jy, z: jz, v, rid: r[hi], md: (f !== null && t !== null) ? (f + t) / 2 : null });
+ out.push({ x, y, z, v, rid: r[hi], md: (f !== null && t !== null) ? (f + t) / 2 : null });
  }
  return countOnly?validCount:out;
+}
+
+function coincidentSampleGroups(samples) {
+ const norm = n => n === 0 ? 0 : n;
+ const byXYZ = new Map();
+ for (let i = 0; i < (samples || []).length; i++) {
+  const s = samples[i];
+  if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.z)) continue;
+  const x = norm(s.x), y = norm(s.y), z = norm(s.z);
+  let ym = byXYZ.get(x); if (!ym) { ym = new Map(); byXYZ.set(x, ym); }
+  let zm = ym.get(y); if (!zm) { zm = new Map(); ym.set(y, zm); }
+  let bucket = zm.get(z); if (!bucket) { bucket = { x, y, z, indices: [], holeIds: [] }; zm.set(z, bucket); }
+  bucket.indices.push(i);
+  const hid = s.rid != null && String(s.rid).trim() !== '' ? String(s.rid).trim() : null;
+  if (hid && !bucket.holeIds.includes(hid)) bucket.holeIds.push(hid);
+ }
+ const groups = [];
+ let totalRows = 0;
+ for (const ym of byXYZ.values()) for (const zm of ym.values()) for (const b of zm.values()) {
+  if (b.indices.length > 1) {
+   groups.push({ x: b.x, y: b.y, z: b.z, count: b.indices.length, indices: b.indices, holeIds: b.holeIds });
+   totalRows += b.indices.length;
+  }
+ }
+ return { totalRows, groupCount: groups.length, groups };
+}
+
+function _coincidentSamplesBannerHtml(samples) {
+ const cg = coincidentSampleGroups(samples);
+ if (!cg.groupCount) return '';
+ const preview = cg.groups.slice(0, 3).map(g => {
+  const ids = g.holeIds.length ? g.holeIds.slice(0, 4).join(', ') : '';
+  return `(${g.x}, ${g.y}, ${g.z})${ids ? ` [${ids}]` : ''}`;
+ }).join('; ');
+ const more = cg.groupCount > 3 ? ` (+${cg.groupCount - 3})` : '';
+ const msg = t('res.est.coincidentWarn')
+  .replace('{rows}', _us(cg.totalRows))
+  .replace('{groups}', _us(cg.groupCount))
+  .replace('{preview}', () => escapeHtml(preview + more));
+ return `<div id="coincidentSamplesWarn" class="hint warn">${msg} <button type="button" class="btn small secondary" onclick="showTab(2)">${escapeHtml(t('res.est.coincidentReview'))}</button></div>`;
 }
 
 function betweenHoleStats(samples, holeIdx) {
@@ -6730,9 +6916,11 @@ function renderEstimation() {
  : '';
  radiusRatioHtml = `<p style="font-size:12.5px;color:var(--fg-mute);margin-top:6px;${ratio > 2 ? 'color:var(--warn-ink);' : ''}">${t('res.se.radiusRangeRatio').replace('{ratio}', ratio.toFixed(1))}${warnHtml}</p>`;
  }
+ const coincidentBannerHtml = _coincidentSamplesBannerHtml(getSamples());
  div.innerHTML = `
  ${!haveModel? `<div class="hint warn"> ${gateHint('res.renderEstimation.noVariogramModelYetRun', 4)}</div>` : ''}
  ${!haveBlocks? `<div class="hint warn"> ${gateHint('res.renderEstimation.noBlockGridYetRun', 5)}</div>` : ''}
+ ${coincidentBannerHtml}
  ${densityHint}
 <div class="card"><h3>${t('res.se.title')}</h3><p id="resourceSearchAppliedSummary">${searchEllipsoidSummary(searchState)}</p>${radiusRatioHtml}
 <div class="row-controls" style="margin-top:10px;"><label>${t('res.se.rMajor')} <input type="number" id="srMaj" value="${searchState.rMaj.toFixed(0)}" step="10" style="width:90px;"></label><label>${t('res.se.rSemi')} <input type="number" id="srSemi" value="${searchState.rSemi.toFixed(0)}" step="10" style="width:90px;"></label><label>${t('res.se.rMinor')} <input type="number" id="srMin" value="${searchState.rMin.toFixed(0)}" step="5" style="width:90px;"></label><label>${t('res.se.azimuth')} <input type="number" id="sAz" value="${searchState.azDeg}" min="0" max="360" step="5" style="width:90px;"></label><label>Dip (°): <input type="number" id="sDip" value="${searchState.dipDeg}" min="-90" max="90" step="5" style="width:90px;"></label><label>${t('res.renderEstimation.minNeighbors')}: <input type="number" id="sMinN" value="${searchState.minNeighbors}" min="2" max="50" style="width:80px;"></label><label>${t('res.renderEstimation.maxNeighbors')}: <input type="number" id="sMaxN" value="${searchState.maxNeighbors}" min="2" max="50" style="width:80px;"></label></div><details id="resourceSearchOptions" data-workflow-options style="margin-top:10px;"><summary>${t('flow.options')}</summary><p style="font-size:13px;color:var(--fg-mute);">${t('res.renderEstimation.default15VariogramRange')}</p><p class="hint ${variogramState.model && !variogramState.model.struct1 && variogramState.model.covarianceMode !== 'model-range' ? 'warn' : ''}">${t(variogramState.model && !variogramState.model.struct1 && variogramState.model.covarianceMode !== 'model-range' ? 'res.covariance.legacy' : 'res.covariance.model')}</p><div class="row-controls" style="margin-top:8px;"><label>${t('res.vg.customRake')} (°): <input type="number" id="sRake" value="${_nf(searchState.rakeDeg)?searchState.rakeDeg:0}" min="-180" max="180" step="5" style="width:90px;"></label><label>${t('res.search.maxPerHole')} <input id="sMaxHole" type="number" min="0" max="50" value="${searchState.maxPerHole||0}" style="width:70px;"></label><label><input id="sSecondPass" type="checkbox" ${searchState.secondPass?'checked':''}> ${t('res.search.secondPass')}</label><label>${t('res.search.factor')} <input id="sPassFactor" type="number" min="1" max="5" step="0.5" value="${searchState.secondPassFactor||2}" style="width:70px;"></label><label>${t('res.search.minSecond')} <input id="sPassMin" type="number" min="2" max="50" value="${searchState.secondPassMin||4}" style="width:70px;"></label><label title="${t('res.renderEstimation.octantSearchDivideSearchEllipsoid')}"><input type="checkbox" id="sOctant" ${searchState.useOctant ? 'checked' : ''}> Octant search</label><label title="${escapeHtml(t('res.est.domainBoundaryTitle'))}"><input type="checkbox" id="sDomainBound" ${searchState.domainBoundary ? 'checked' : ''}> ${t('res.est.domainBoundary')}</label></div></details><div class="row-controls" style="margin-top:12px;"><button id="resourceRunEstimate" data-action-role="apply" class="btn" onclick="runEstimation()" ${!haveModel ||!haveBlocks? 'disabled' : ''}> ${t('res.renderEstimation.runEstimationIdwOkNn')}</button></div><div id="estimStatus" style="margin-top:12px;font-size:13px;"></div></div><div id="estimResults" style="margin-top:14px;"></div>
@@ -6911,8 +7099,9 @@ async function runEstimation() {
    const bps = (N / Math.max(0.001, (performance.now() - t0) / 1000)).toFixed(0);
    const supportedCount=estimationSupport?estimationSupport.blockIndexes.size:N;
    const { idw, ok, nn, variance, nNb, nearestDist, passNumber, nHoles, estimated, skippedBbox, skippedUnsupportedSupport, negClamped, outsideDomain } = res;
+   const okUnavailable = res.okUnavailable || 0;
    estimState.lastEngine = engineName;
-   estimState.results = { idw, ok, nn, variance, nNb, nearestDist, passNumber, nHoles, estimated, skippedBbox, skippedUnsupportedSupport, supportRevision:estimationSupport?.revision||null, negClamped, outsideDomain, domainBoundary: !!bound,
+   estimState.results = { idw, ok, nn, variance, nNb, nearestDist, passNumber, nHoles, estimated, skippedBbox, skippedUnsupportedSupport, okUnavailable, supportRevision:estimationSupport?.revision||null, negClamped, outsideDomain, domainBoundary: !!bound,
     diagnostics:{model:JSON.parse(JSON.stringify(model)),search:JSON.parse(JSON.stringify(searchState)),sampleCount:samples.length,
      idwCoverage:OrebitResourceEstimateContract.coverage({grades:idw,supportedCount,totalCount:N}),
      okCoverage:OrebitResourceEstimateContract.coverage({grades:ok,supportedCount,totalCount:N}),
@@ -6938,6 +7127,7 @@ async function runEstimation() {
     .replace('{pct}', (estimated / N * 100).toFixed(1)).replace('{skipped}', _us(skippedBbox))
     .replace('{bps}', bps)}</span>`
     + (bound ? `<div style="margin-top:4px;color:var(--fg-mute);">${t('res.est.domainBoundaryDone').replace('{n}', _us(outsideDomain)).replace('{dom}', escapeHtml(String(setupState.domain)))}</div>` : '')
+    + (okUnavailable > 0 ? `<div id="okUnavailableWarn" class="hint warn" style="margin-top:6px;">${escapeHtml(t('res.est.okUnavailableWarn').replace('{n}', _us(okUnavailable)))} <button type="button" class="btn small secondary" onclick="showTab(2)">${escapeHtml(t('res.est.coincidentReview'))}</button></div>` : '')
     + (estimationSupport ? `<div class="hint" data-support-revision="${estimationSupport.revision}">${t('res.est.supportUsed').replace('{n}',(N-skippedUnsupportedSupport).toLocaleString('en-US')).replace('{excluded}',_us(skippedUnsupportedSupport))}</div>` : ''));
    if (typeof logPipeline === 'function') logPipeline('Estimation', `${(setupState.element||'grade')} kriging (IDW/OK/NN) → ${_us(estimated)}/${_us(N)} blocks`);
    classState = { thresholds: null, labels: null };
@@ -7105,6 +7295,7 @@ function renderEstimResults() {
   ${r.diagnostics?.okCoverage? `<div class="hint" style="margin-top:10px;">${t('res.est.coverageSummary').replace('{estimated}',String(r.diagnostics.okCoverage.estimatedBlocks)).replace('{supported}',String(r.diagnostics.okCoverage.supportedBlocks)).replace('{pct}',(r.diagnostics.okCoverage.coverage*100).toFixed(1)).replace('{unestimated}',String(r.diagnostics.okCoverage.unestimatedSupportedBlocks))}</div>`:''}
   ${(typeof buildVarianceBucketHTML === 'function')? buildVarianceBucketHTML() : ''}
   ${r.negClamped > 0 ? `<div class="hint warn" style="margin-top:10px;">${t('res.est.negClamped').replace('{n}', _us(r.negClamped)).replace('{pct}', (r.negClamped / Math.max(1, r.estimated) * 100).toFixed(1))}</div>` : ''}
+  ${r.okUnavailable > 0 ? `<div id="estimResultsOkUnavailable" class="hint warn" style="margin-top:10px;">${escapeHtml(t('res.est.okUnavailableWarn').replace('{n}', _us(r.okUnavailable)))} <button type="button" class="btn small secondary" onclick="showTab(2)">${escapeHtml(t('res.est.coincidentReview'))}</button></div>` : ''}
 <table class="thin" style="margin-top:14px;width:100%;font-size:12px;"><thead><tr><th>Method</th><th>n</th><th>Mean</th><th>Median</th><th>SD</th><th>CV</th><th>Min</th><th>Max</th></tr></thead><tbody id="estimStatTable"><tr><td><span style="display:inline-block;width:10px;height:10px;background:#3b82f6;border-radius:2px;margin-right:6px;"></span>${abbr('IDW', 'idw')}</td><td>${_us(idwFinite.length)}</td><td>${sIDW.mean}</td><td>${sIDW.p50}</td><td>${sIDW.sd}</td><td>${sIDW.cv}</td><td>${sIDW.min}</td><td>${sIDW.max}</td></tr><tr><td><span style="display:inline-block;width:10px;height:10px;background:var(--plot-c1);border-radius:2px;margin-right:6px;"></span>${abbr('OK', 'ok')}</td><td>${_us(okFinite.length)}</td><td>${sOK.mean}</td><td>${sOK.p50}</td><td>${sOK.sd}</td><td>${sOK.cv}</td><td>${sOK.min}</td><td>${sOK.max}</td></tr><tr><td><span style="display:inline-block;width:10px;height:10px;background:#dc2626;border-radius:2px;margin-right:6px;"></span>${abbr('NN', 'nn')}</td><td>${_us(nnFinite.length)}</td><td>${sNN.mean}</td><td>${sNN.p50}</td><td>${sNN.sd}</td><td>${sNN.cv}</td><td>${sNN.min}</td><td>${sNN.max}</td></tr></tbody></table><p style="margin-top:10px;font-size:13px;color:var(--fg-mute);">→ Continue to <strong>Tab 7</strong> (cross-val) for validation, <strong>Tab 9</strong> for classification.</p></div>
 
 <div class="card mt14"><h3> Neighbor Count Distribution</h3><p class="fn" style="margin:4px 0 8px;">How many samples the search found for each block. A block needs at least the minimum to be estimated; blocks left of the dashed line were not estimated. Many blocks at the maximum means the search is capped, not short of data.</p><div id="neighborHist" class="plot-container" style="min-height:320px;"></div><div id="neighborSummary"></div></div>
@@ -7598,6 +7789,70 @@ function renderCrossVal() {
  if (crossvalState.metrics) renderCVResults();
 }
 
+function _parseParentObservationIds(raw) {
+ let arr = raw;
+ if (typeof raw === 'string') {
+  const s = raw.trim();
+  if (!s) return null;
+  try { arr = JSON.parse(s); } catch (_e) { return null; }
+ }
+ if (!Array.isArray(arr) || !arr.length) return null;
+ const out = [];
+ const seen = new Set();
+ for (const item of arr) {
+  if (typeof item !== 'string') return null;
+  const id = item.trim();
+  if (!id) return null;
+  if (!seen.has(id)) { seen.add(id); out.push(id); }
+ }
+ return out.length ? out : null;
+}
+
+function _buildParentExclusionSet(targetIdx, targetParents, parentToIndices) {
+ const excluded = new Set([targetIdx]);
+ if (!Array.isArray(targetParents) || !parentToIndices) return excluded;
+ for (const pid of targetParents) {
+  const list = parentToIndices.get(pid);
+  if (!list) continue;
+  for (let q = 0; q < list.length; q++) excluded.add(list[q]);
+ }
+ return excluded;
+}
+
+function _readCVParentLineage() {
+ const pi = colIdx('parent_observation_ids');
+ if (pi < 0) return { mode: 'row', uniqueParents: null, sampleParents: null, parentToIndices: null, invalidCount: 0 };
+ const rows = rowsFiltered();
+ const eli = colIdx(setupState.element);
+ const xi = colIdx('midx'), yi = colIdx('midy'), zi = colIdx('midz');
+ const sampleParents = [];
+ const parentToIndices = new Map();
+ let invalidCount = 0;
+ let sampleIdx = 0;
+ for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+  const r = rows[rIdx];
+  const v = asNum(r[eli]);
+  const x = asNum(r[xi]), y = asNum(r[yi]), z = asNum(r[zi]);
+  if (v === null || x === null || y === null || z === null) continue;
+  const parsed = _parseParentObservationIds(r[pi]);
+  if (!parsed) {
+   invalidCount++;
+  } else {
+   sampleParents.push(parsed);
+   for (const pid of parsed) {
+    let list = parentToIndices.get(pid);
+    if (!list) { list = []; parentToIndices.set(pid, list); }
+    list.push(sampleIdx);
+   }
+  }
+  sampleIdx++;
+ }
+ if (invalidCount > 0 || sampleParents.length !== sampleIdx) {
+  return { mode: 'unavailable', uniqueParents: null, sampleParents: null, parentToIndices: null, invalidCount };
+ }
+ return { mode: 'parent', uniqueParents: parentToIndices.size, sampleParents, parentToIndices, invalidCount: 0 };
+}
+
 function runCrossVal() {
  if (!variogramState.model) return;
  if (typeof resourceGradeUnitValid === 'function' && !resourceGradeUnitValid()) {
@@ -7625,6 +7880,29 @@ function runCrossVal() {
  let targets = all.map((_, i) => i);
  if (all.length > limit) targets = _seededSubsample(targets, limit).sort((a, b) => a - b);
  const pool = all;
+ const lineage = _readCVParentLineage();
+ if (lineage.mode === 'unavailable') {
+  crossvalState.results = null;
+  crossvalState.metrics = null;
+  crossvalState.appliedSignature = validationSignature;
+  crossvalState.diagnostics = {
+   model: JSON.parse(JSON.stringify(variogramState.model)),
+   search: JSON.parse(JSON.stringify(searchState)),
+   mode: 'unavailable', uniqueParents: null,
+   targetCount: targets.length, validPairs: 0, skipped: targets.length,
+   invalidLineageCount: lineage.invalidCount
+  };
+  if (window.__resourceAcceptedBaseline && window.__resourceAcceptedBaseline.calculationSignature === validationSignature) {
+   window.__resourceAcceptedBaseline.crossvalResults = null;
+   window.__resourceAcceptedBaseline.crossvalMetrics = null;
+   window.__resourceAcceptedBaseline.crossvalApplied = crossvalState.appliedSignature;
+   window.__resourceAcceptedBaseline.crossvalDiagnostics = crossvalState.diagnostics;
+  }
+  setCVStatus(`<span style="color:var(--bad-ink);">Independent cross-validation unavailable: ${lineage.invalidCount} row(s) have missing or malformed parent_observation_ids.</span>`);
+  renderCVResults();
+  if (typeof onPipelineStateChanged === 'function') onPipelineStateChanged();
+  return;
+ }
  setCVStatus(`<span style="color:var(--accent);"><span style="color:var(--accent);">⋯</span> LOO on ${targets.length} samples...</span>`);
  crossvalState._running = true;
  const cvBtn = document.querySelector('#crossvalContent button.btn');
@@ -7653,11 +7931,17 @@ function runCrossVal() {
  // CHANGED 2026-07-31: FIX BUG — was passing `0` (integer) instead of `idx` (grid index object).
  // This caused idx.cellSize = undefined → NaN cell coords → 0 neighbors found → 0 valid pairs.
  // Exclude the LOO target before top-k selection, with or without a hole cap.
- const cvSearch = Object.assign({},searchState,{excludeIndex:i});
+ const excludeIndices = lineage.mode === 'parent'
+  ? _buildParentExclusionSet(i, lineage.sampleParents[i], lineage.parentToIndices)
+  : null;
+ const cvSearch = excludeIndices
+  ? Object.assign({}, searchState, { excludeIndex: i, excludeIndices })
+  : Object.assign({}, searchState, { excludeIndex: i });
  const neighAll = neighborsAround(idx, target.x, target.y, target.z, pool, cvSearch);
  const nbTop = [];
  for (let q = 0; q < neighAll.length && nbTop.length < searchState.maxNeighbors; q++) {
- if (neighAll[q].idx!== i) nbTop.push(neighAll[q]);
+ const qi = neighAll[q].idx;
+ if (qi !== i && (!excludeIndices || !excludeIndices.has(qi))) nbTop.push(neighAll[q]);
  }
  if (nbTop.length < searchState.minNeighbors) { skipped++; continue; }
  actual.push(target.v);
@@ -7674,11 +7958,12 @@ function runCrossVal() {
  nn: regressionMetrics(actual, predNN)
  };
  crossvalState.appliedSignature=validationSignature;
- crossvalState.diagnostics={model:JSON.parse(JSON.stringify(variogramState.model)),search:JSON.parse(JSON.stringify(searchState)),targetCount:targets.length,validPairs:actual.length,skipped};
+ crossvalState.diagnostics={model:JSON.parse(JSON.stringify(variogramState.model)),search:JSON.parse(JSON.stringify(searchState)),mode:lineage.mode,uniqueParents:lineage.uniqueParents,targetCount:targets.length,validPairs:actual.length,skipped};
  if(window.__resourceAcceptedBaseline&&window.__resourceAcceptedBaseline.calculationSignature===validationSignature){
   window.__resourceAcceptedBaseline.crossvalResults=crossvalState.results;
   window.__resourceAcceptedBaseline.crossvalMetrics=crossvalState.metrics;
   window.__resourceAcceptedBaseline.crossvalApplied=crossvalState.appliedSignature;
+  window.__resourceAcceptedBaseline.crossvalDiagnostics=crossvalState.diagnostics;
  }
  const skipNote = skipped > 0? ` · <strong>${skipped}</strong> skipped (insufficient neighbors)` : '';
  // CHANGED 2026-07-28: auto-fix suggestion when 0 valid pairs (senior geologist audit #14)
@@ -7688,7 +7973,10 @@ function runCrossVal() {
 <button class="btn" style="margin-left:10px;" onclick="autoFixCrossValRadius()">Auto-fix radius & rerun</button>
 </div>`);
  } else {
-   setCVStatus(`<span style="color:var(--good-ink);">${actual.length} valid pairs in ${dt}s${skipNote}.</span>`);
+   const modeNote = lineage.mode === 'parent'
+  ? ` · parent holdout (${lineage.uniqueParents} parents)`
+  : ' · row-only LOO (parent lineage absent)';
+ setCVStatus(`<span style="color:var(--good-ink);">${actual.length} valid pairs in ${dt}s${modeNote}${skipNote}.</span>`);
  }
  renderCVResults();
  if (typeof onPipelineStateChanged === 'function') onPipelineStateChanged();
@@ -7791,17 +8079,26 @@ function regressionMetrics(actual, pred) {
 }
 
 async function renderCVResults() {
- await ensurePlotly();
  const div = _g('cvResults');
  const m = crossvalState.metrics;
- if (!m) return;
+ if (!m) { if (div) div.innerHTML = ''; return; }
+ await ensurePlotly();
+ const curDiv = _g('cvResults');
+ const curM = crossvalState.metrics;
  const r = crossvalState.results;
+ if (!curDiv || !curM || !r) return;
+ const cvSummary = resourceCrossValidationSummary();
+ const cvBasis = cvSummary.basis;
  const card = (label, x) => x? `
 <div class="metric-tile"><div class="label">${label}</div><div style="font-size:11.5px;color:var(--fg-mute);">n=${x.n}</div><div style="font-size:13px;margin-top:4px;">R²: <strong>${x.r2.toFixed(3)}</strong></div><div style="font-size:13px;">Slope: <strong>${slopeText(x)}</strong></div><div style="font-size:13px;">RMSE: <strong>${x.rmse.toFixed(2)}</strong></div><div style="font-size:13px;">MAE: <strong>${x.mae.toFixed(2)}</strong></div><div style="font-size:13px;">Bias: <strong>${x.bias >= 0? '+' : ''}${x.bias.toFixed(2)}</strong></div>
 </div>` : '';
- div.innerHTML = `
-<div class="card"><h3> Metrics per Method</h3><h4>Scatter: actual vs predicted</h4><div id="cvScatter" class="plot-container" style="min-height:420px;"></div><div class="metric-grid" style="margin-top:14px;">${card('IDW', m.idw)}${card('OK', m.ok)}${card('NN', m.nn)}</div></div>${typeof renderNextStep === 'function'? renderNextStep(7) : ''}
- `;
+ const hasPairs = Boolean(curM.idw || curM.ok || curM.nn);
+ const basisHtml = cvBasis ? `<p id="cvValidationBasis" class="hint" style="margin:6px 0 10px;">${escapeHtml(cvBasis)}</p>` : '';
+ const bodyHtml = hasPairs
+  ? `${basisHtml}<h4>Scatter: actual vs predicted</h4><div id="cvScatter" class="plot-container" style="min-height:420px;"></div><div class="metric-grid" style="margin-top:14px;">${card('IDW', curM.idw)}${card('OK', curM.ok)}${card('NN', curM.nn)}</div>`
+  : basisHtml;
+ curDiv.innerHTML = `<div class="card"><h3> Metrics per Method</h3>${bodyHtml}</div>${typeof renderNextStep === 'function'? renderNextStep(7) : ''}`;
+ if (!hasPairs) return;
  const _okF = r.predOK.filter(Number.isFinite);
  const _allLim = r.actual.concat(_okF);
  const lim = [_allLim.reduce((a,b) => Math.min(a,b), Infinity),
@@ -8076,27 +8373,80 @@ function resourceSummaryAdvancedRows() {
 }
 function resourceCrossValidationSummary(accepted=resourceAcceptedSnapshot()) {
  const metrics=crossvalState.metrics;
- if(accepted&&crossvalState.appliedSignature&&crossvalState.appliedSignature!==accepted.calculationSignature){
-  return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),value:t('res.summary.crossvalPending'),basis:null,tier:'pending',slope:null,biasPct:null,n:null};
+ const diag=crossvalState.diagnostics||null;
+ const format=OrebitScreeningReport.summaryNumber;
+ const expectedSig=accepted?accepted.calculationSignature:(typeof resourceCalculationSignature==='function'?resourceCalculationSignature():null);
+ if(crossvalState.appliedSignature&&expectedSig&&crossvalState.appliedSignature!==expectedSig){
+  return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),value:t('res.summary.crossvalPending'),basis:null,tier:'pending',slope:null,biasPct:null,n:null,mode:null,uniqueParents:null,targetCount:null,validPairs:null,skipped:null};
+ }
+ if(diag?.mode==='unavailable'){
+  const targets=Number.isInteger(diag.targetCount)?diag.targetCount:0;
+  const skipped=Number.isInteger(diag.skipped)?diag.skipped:targets;
+  return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),
+   value:t('res.summary.crossvalUnavailable'),
+   basis:t('res.summary.crossvalBasisUnavailable').replace('{targets}',format(targets,{count:true})).replace('{skipped}',format(skipped,{count:true})),
+   tier:null,slope:null,biasPct:null,n:null,mode:'unavailable',uniqueParents:null,targetCount:targets,validPairs:0,skipped};
  }
  const cv=metrics?.ok||metrics?.idw||metrics?.nn;
- if(!cv)return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),
-  value:metrics?t('res.verdict.unknown'):t('res.summary.crossvalPending'),basis:null,tier:metrics?'unknown':'pending',slope:null,biasPct:null,n:null};
+ if(!cv){
+  if(metrics&&diag&&(diag.mode==='parent'||diag.mode==='row')){
+   const mode=diag.mode;
+   const uniqueParents=mode==='parent'&&Number.isInteger(diag.uniqueParents)?diag.uniqueParents:null;
+   const targetCount=Number.isInteger(diag.targetCount)?diag.targetCount:0;
+   const validPairs=Number.isInteger(diag.validPairs)?diag.validPairs:0;
+   const skipped=Number.isInteger(diag.skipped)?diag.skipped:Math.max(0,targetCount-validPairs);
+   const basisCore=mode==='parent'
+    ?t('res.summary.crossvalBasisParent')
+      .replace('{parents}',format(uniqueParents??0,{count:true}))
+      .replace('{valid}',format(validPairs,{count:true}))
+      .replace('{targets}',format(targetCount,{count:true}))
+      .replace('{skipped}',format(skipped,{count:true}))
+    :t('res.summary.crossvalBasisRow')
+      .replace('{valid}',format(validPairs,{count:true}))
+      .replace('{targets}',format(targetCount,{count:true}))
+      .replace('{skipped}',format(skipped,{count:true}));
+   return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),
+    value:t('res.verdict.unknown'),basis:basisCore,tier:'unknown',slope:null,biasPct:null,n:null,
+    mode,uniqueParents,targetCount,validPairs,skipped};
+  }
+  return {metrics:null,label:t('res.renderKCMIReport.crossValidationOk'),
+   value:metrics?t('res.verdict.unknown'):t('res.summary.crossvalPending'),basis:null,tier:metrics?'unknown':'pending',slope:null,biasPct:null,n:null,mode:diag?.mode||null,uniqueParents:null,targetCount:diag?.targetCount??null,validPairs:diag?.validPairs??null,skipped:diag?.skipped??null};
+ }
  const method=metrics.ok?t('res.summary.crossvalMethod.ok')
   :metrics.idw?t('res.summary.crossvalMethod.idw'):t('res.summary.crossvalMethod.nn');
- const verdict=cvVerdict(cv),format=OrebitScreeningReport.summaryNumber;
+ const verdict=cvVerdict(cv);
+ const mode=diag?.mode||'row';
+ const uniqueParents=mode==='parent'&&Number.isInteger(diag?.uniqueParents)?diag.uniqueParents:null;
+ const targetCount=Number.isInteger(diag?.targetCount)?diag.targetCount:cv.n;
+ const validPairs=Number.isInteger(diag?.validPairs)?diag.validPairs:cv.n;
+ const skipped=Number.isInteger(diag?.skipped)?diag.skipped:0;
+ const basisCore=mode==='parent'
+  ?t('res.summary.crossvalBasisParent')
+    .replace('{parents}',format(uniqueParents??0,{count:true}))
+    .replace('{valid}',format(validPairs,{count:true}))
+    .replace('{targets}',format(targetCount,{count:true}))
+    .replace('{skipped}',format(skipped,{count:true}))
+  :t('res.summary.crossvalBasisRow')
+    .replace('{valid}',format(validPairs,{count:true}))
+    .replace('{targets}',format(targetCount,{count:true}))
+    .replace('{skipped}',format(skipped,{count:true}));
  return {
   metrics:cv,
   tier:verdict.tier,
   slope:cv.slope,
   biasPct:verdict.biasPct,
   n:cv.n,
+  mode,
+  uniqueParents,
+  targetCount,
+  validPairs,
+  skipped,
   verdictText:t(VERDICT_LABEL[verdict.tier]),
   label:t('res.summary.crossval').replace('{method}',method),
   value:t('res.summary.crossvalValue').replace('{slope}',format(cv.slope)??'—')
    .replace('{bias}',!_nf(verdict.biasPct)?'—':format(verdict.biasPct)+'%')
    .replace('{verdict}',t(VERDICT_LABEL[verdict.tier])),
-  basis:t('res.summary.crossvalBasis').replace('{n}',format(cv.n,{count:true}))+' · '+t('res.summary.crossvalThresholds')
+  basis:basisCore+' · '+t('res.summary.crossvalThresholds')
  };
 }
 
@@ -8169,6 +8519,7 @@ function resourceCaptureAcceptedBaseline() {
   crossvalResults:crossvalState.results,
   crossvalMetrics:crossvalState.metrics,
   crossvalApplied:crossvalState.appliedSignature,
+  crossvalDiagnostics:crossvalState.diagnostics?JSON.parse(JSON.stringify(crossvalState.diagnostics)):null,
   resultSnapshot:snapshot,
   gtCurveSnapshot:window._gtCurveSnapshot
  };
@@ -8222,7 +8573,7 @@ function undoResourceSettingChange() {
  window.__resourceBlockSupport=b.blockSupport;
  estimState={results:b.estimResults,done:b.estimDone,appliedSignature:b.appliedSignature};
  classState={...b.classState};
- crossvalState={results:b.crossvalResults,metrics:b.crossvalMetrics,appliedSignature:b.crossvalApplied};
+ crossvalState={results:b.crossvalResults,metrics:b.crossvalMetrics,appliedSignature:b.crossvalApplied,diagnostics:b.crossvalDiagnostics?JSON.parse(JSON.stringify(b.crossvalDiagnostics)):null};
  window.__resourceResultSnapshot=b.resultSnapshot;
  window._gtCurveSnapshot=b.gtCurveSnapshot;
  window.__resourceStaleResult=null;
@@ -8306,7 +8657,7 @@ function renderResultSummary() {
    metric(t('res.summary.coverage'),q(head.estimatedBlocks/head.blocks*100,1)+'%',t('res.summary.coverageBasis'));
    metric(t('res.summary.notEstimated'),(head.blocks-head.estimatedBlocks).toLocaleString(),t('res.summary.metricOfBlocks').replace('{n}',head.blocks.toLocaleString()));
    const cv=head.cv||resourceCrossValidationSummary();
-   metric(cv.label,cv.metrics?cv.value:t('res.summary.crossvalPending'),cv.basis);
+   metric(cv.label,cv.value,cv.basis);
    host.append(metrics);
    const actions=el('div',null,'result-summary-actions');
    const review=action(t('res.summary.reviewSettings'),()=>inspectResourceSummaryStage(6),'inspect');review.dataset.summaryReviewSettings='';
@@ -8326,6 +8677,10 @@ function renderResultSummary() {
   const screeningNotice=el('p',null,'result-summary-notice');
   screeningNotice.append(_resStatusSvg('info'),el('span',noticeText));
   screeningNotice.id='resultSummaryScreeningNotice';host.append(screeningNotice);
+  if(typeof OrebitScreeningReport==='object'&&_importedLabTreatment){
+   const labNote=el('p',OrebitScreeningReport.formatLabTreatment(_importedLabTreatment),'result-summary-note');
+   labNote.id='resultSummaryLabTreatment';host.append(labNote);
+  }
   if(partial){
    const status=el('p',null,'result-summary-notice');
    status.append(_resStatusSvg('review'),el('span',t('res.summary.partialNotice').replace('{estimated}',head.estimatedBlocks.toLocaleString()).replace('{blocks}',head.blocks.toLocaleString())));
@@ -10183,6 +10538,10 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
  const _ID = document.documentElement.lang === 'id';
  const exportsBlocked =!haveEstim ||!haveBlocks;
  const exportsBlockedTitle = exportsBlocked? `title="${t('res.renderKCMIReport.runEstimationFirstTab6')}"` : '';
+ const pitoptHead = haveEstim && haveBlocks && typeof resourceEstimateHeadline === 'function' ? resourceEstimateHeadline() : null;
+ const pitoptStale = typeof OrebitRevision !== 'undefined' && OrebitRevision.isStale();
+ const pitoptBlocked = exportsBlocked || !window.__resourceResultSnapshot || !pitoptHead || pitoptHead.stale || pitoptHead.revision == null || pitoptStale;
+ const pitoptBlockedTitle = pitoptBlocked ? `title="${escapeHtml(t('res.pitopt.staleBlocked'))}"` : exportsBlockedTitle;
  const classBlocked =!haveClass;
  const classBlockedTitle = classBlocked? `title="${t('res.renderKCMIReport.runClassificationFirstTab9')}"` : '';
  const varBlocked =!haveVario;
@@ -10228,7 +10587,7 @@ ${t('res.renderKCMIReport.commercialJorcKcmiReportingCross')}
 </table><p style="font-size:11px;color:var(--fg-mute);margin-top:6px;">${t('res.renderKCMIReport.perKcmi2017Table1')}</p></div>
 
 <div class="card mt14"><h3>${t('res.renderKCMIReport.industryExports')}</h3><p style="font-size:13px;color:var(--fg-mute);margin-bottom:6px;">${t('res.renderKCMIReport.handOffDownstreamCommercialSoftware')}
-</p><div class="industry-export-grid"><button class="btn" onclick="exportBlockCSV('generic')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelCsvGeneric')}</button><button class="btn" onclick="exportBlockCSV('audit')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.export.auditCSV')}</button><button class="btn" onclick="exportResultSnapshotCSV()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.summary.snapshotCsv')}</button><button class="btn" onclick="exportBlockCSV('gslib')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelGslibTxt')}</button><button class="btn" onclick="exportBlockCSV('ijk')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelIjkCsv')}</button><button class="btn" onclick="exportBlockCSV('minimal')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelMinimalCsv')}</button><button class="btn secondary" onclick="export3DBlockTraceStr()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.3dBlockModelTraceStr')}</button><button class="btn secondary" onclick="exportIndustryBlockCSV()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelCsvIndustryFormat')}</button><button class="btn" onclick="exportVariogramJSON()" ${varBlocked? 'disabled' : ''} ${varBlockedTitle}>${t('res.renderKCMIReport.variogramModelJson')}</button><button class="btn" onclick="exportClassificationCSV()" ${classBlocked || exportsBlocked? 'disabled' : ''} ${classBlocked? classBlockedTitle : exportsBlockedTitle}>${t('res.renderKCMIReport.classificationCsv')}</button></div><p style="font-size:11.5px;color:var(--fg-mute);margin-top:8px;">${t('res.exportFormats.blockCsv').replace('{krigingVarianceAbbr}', abbr('kriging variance', 'krigingVariance'))}
+</p><div class="industry-export-grid"><button class="btn" onclick="exportBlockCSV('generic')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelCsvGeneric')}</button><button class="btn" onclick="exportBlockCSV('audit')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.export.auditCSV')}</button><button class="btn" data-pitopt-prepare="" onclick="openPitOptTransferDialog()" ${pitoptBlocked? 'disabled' : ''} ${pitoptBlockedTitle}>${t('res.pitopt.btn')}</button><button class="btn" onclick="exportResultSnapshotCSV()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.summary.snapshotCsv')}</button><button class="btn" onclick="exportBlockCSV('gslib')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelGslibTxt')}</button><button class="btn" onclick="exportBlockCSV('ijk')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelIjkCsv')}</button><button class="btn" onclick="exportBlockCSV('minimal')" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelMinimalCsv')}</button><button class="btn secondary" onclick="export3DBlockTraceStr()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.3dBlockModelTraceStr')}</button><button class="btn secondary" onclick="exportIndustryBlockCSV()" ${exportsBlocked? 'disabled' : ''} ${exportsBlockedTitle}>${t('res.renderKCMIReport.blockModelCsvIndustryFormat')}</button><button class="btn" onclick="exportVariogramJSON()" ${varBlocked? 'disabled' : ''} ${varBlockedTitle}>${t('res.renderKCMIReport.variogramModelJson')}</button><button class="btn" onclick="exportClassificationCSV()" ${classBlocked || exportsBlocked? 'disabled' : ''} ${classBlocked? classBlockedTitle : exportsBlockedTitle}>${t('res.renderKCMIReport.classificationCsv')}</button></div><p style="font-size:11.5px;color:var(--fg-mute);margin-top:8px;">${t('res.exportFormats.blockCsv').replace('{krigingVarianceAbbr}', abbr('kriging variance', 'krigingVariance'))}
  ${t('res.exportFormats.gslib')
    .replace('{nuggetAbbr}', abbr('nugget', 'nugget')).replace('{sillAbbr}', abbr('sill', 'sill'))
    .replace('{rangeAbbr}', abbr('range', 'range')).replace('{anisotropyAbbr}', abbr('anisotropy', 'anisotropy'))}
@@ -10904,7 +11263,9 @@ if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
  const q5ElemName = plotLabel(elementLabelFor(setupState.element)).replace(/\s*\([^)]*\)\s*$/,'') || elemLab;
  const q5Headline=!report?briefText('noEstimate'):selected.blocks?(energyGrade?`${sn(selected.mt)} ${resourceQuantityUnit()} @ ${sn(selected.meanGrade)} ${OrebitScreeningReport.unitLabel(report.unit)} ${q5ElemName} · ${energyTxt}`:volumeGrade?`${sn(selected.volMm3)} ${resourceQuantityUnit()} at ${sn(selected.meanGrade)} ${OrebitScreeningReport.unitLabel(report.unit)} ${q5ElemName} · ${sn(report.metalTonnes)} t metal`:t('res.summary.headline').replace('{quantity}',sn(selected.mt)).replace('{qunit}',resourceQuantityUnit()).replace('{grade}',sn(selected.meanGrade)).replace('{unit}',OrebitScreeningReport.unitLabel(report.unit)).replace('{element}',q5ElemName).replace('{metal}',sn(report.metalTonnes))):text('emptySelectionShort');
  const cvSummary=resourceCrossValidationSummary();
- const cvStatus=cvSummary.metrics?{text:cvSummary.label+': '+cvSummary.value,tier:cvVerdict(cvSummary.metrics).tier}:{text:cvSummary.label+': '+cvSummary.value,tier:'pending'};
+ const cvStatus=cvSummary.metrics
+  ?{text:cvSummary.label+': '+cvSummary.value,tier:cvVerdict(cvSummary.metrics).tier}
+  :{text:cvSummary.label+': '+cvSummary.value,tier:(cvSummary.mode==='unavailable'||cvSummary.tier==='unknown')?null:'pending'};
  const cutoffRows=report?resourceSummaryCutoffRows(report.unit):[];
  const unitTok = report ? OrebitScreeningReport.unitLabel(report.unit) : '';
  const qUnit = resourceQuantityUnit();
@@ -10931,6 +11292,7 @@ if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
   }));
  }
  snapshotMetaLines.push(_fmt('res.reportSummary.snapshotTreatment',{detail:_importedTopcutLines.length?_importedTopcutLines.join('; '):t('res.reportSummary.snapshotTreatmentNone')}));
+ if(cvSummary.basis)snapshotMetaLines.push(cvSummary.basis);
  OrebitScreeningReport.prepend(pdf,'Resource',[
    [t('res.reportSummary.result'),result+' '+text('basis')+': '+reportBasis],
    [t('res.reportSummary.meaning'),massBasis+' '+bridge+' '+selectionNarrative],
@@ -10961,6 +11323,7 @@ if (!DATA) { toast(t('res.maybeShowSupportMoment.noDataLoaded'), 'warn'); return
  const upstreamScope=OrebitScreeningReport.sourceScope(_lastSchemaMeta).summary;
  const auditRows=[
    ...(upstreamScope?[['Core source scope',upstreamScope]]:[]),
+   ...(typeof OrebitScreeningReport==='object'?[['Laboratory limit treatment',OrebitScreeningReport.formatLabTreatment(_importedLabTreatment)]]:[]),
    [t('kcmi.reportChecklistTitle'),[
      [t('kcmi.checkDomain'),handoffChecklist.domainGeometryReviewed],
      [t('kcmi.checkCutoff'),handoffChecklist.cutoffEconomicsDocumented],
@@ -11335,20 +11698,61 @@ function _safeFilename(s) {
 // the name is never typed twice, and one helper each for an inline hint
 // (renders a real button) and a toast (uses the action-button toast()
 // added for exactly this). 2026-09-08.
-const RESOURCE_GATE_TAB = { 4: 'tab.variography', 5: 'tab.blockmodel', 6: 'tab.estimation', 9: 'tab.classification' };
+const RESOURCE_GATE_TAB = {
+  1: 'tab.dashboard', 2: 'tab.upload', 3: 'tab.setup', 4: 'tab.variography',
+  5: 'tab.blockmodel', 6: 'tab.estimation', 7: 'tab.crossval', 8: 'tab.swath',
+  9: 'tab.classification', 10: 'tab.gradetonnage', 11: 'tab.threed', 12: 'tab.kcmireport'
+};
 function _gateTabLabel(tabIdx) {
   const key = RESOURCE_GATE_TAB[tabIdx];
   return key ? (window.__t ? window.__t(key) : t(key)) : ('Tab ' + tabIdx);
+}
+let _gateReturn = null;
+function openGateRemedy(tabIdx) {
+  if (typeof currentTab === 'number' && currentTab !== tabIdx) {
+    _gateReturn = { from: currentTab, to: tabIdx, data: typeof DATA !== 'undefined' ? DATA : null, rows: typeof DATA !== 'undefined' && DATA ? DATA.rows : null };
+  }
+  showTab(tabIdx);
+}
+function returnFromGateRemedy() {
+  const from = _gateReturn ? _gateReturn.from : null;
+  _gateReturn = null;
+  if (from != null) showTab(from);
+}
+function _syncGateReturnBanner(n) {
+  const prev = document.getElementById('gateReturnBanner');
+  if (prev) prev.remove();
+  const curData = typeof DATA !== 'undefined' ? DATA : null;
+  const curRows = curData ? curData.rows : null;
+  if (!_gateReturn || _gateReturn.to !== n || _gateReturn.data !== curData || _gateReturn.rows !== curRows) {
+    _gateReturn = null;
+    return;
+  }
+  const panel = document.getElementById(`tab${n}`);
+  if (!panel) return;
+  const tt = window.__t || t;
+  const label = (tt('res.gate.returnTo') || '← Back to {tab}').replace('{tab}', _gateTabLabel(_gateReturn.from));
+  const bar = document.createElement('div');
+  bar.id = 'gateReturnBanner';
+  bar.className = 'hint';
+  bar.setAttribute('role', 'status');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn small secondary';
+  btn.textContent = label;
+  btn.addEventListener('click', returnFromGateRemedy);
+  bar.appendChild(btn);
+  panel.insertBefore(bar, panel.firstChild);
 }
 function gateHint(msgKey, tabIdx) {
   const tt = window.__t || t;
   const label = _gateTabLabel(tabIdx);
   const openLabel = (tt('res.gate.openTab') || 'Open {tab}').replace('{tab}', label);
-  return `${tt(msgKey)} <button type="button" class="btn small secondary" onclick="showTab(${tabIdx})">${openLabel}</button>`;
+  return `${tt(msgKey)} <button type="button" class="btn small secondary" onclick="openGateRemedy(${tabIdx})">${openLabel}</button>`;
 }
 function gateToast(msgKey, tabIdx) {
   const tt = window.__t || t;
-  toast(tt(msgKey), 'warn', { label: _gateTabLabel(tabIdx), onClick: () => showTab(tabIdx) });
+  toast(tt(msgKey), 'warn', { label: _gateTabLabel(tabIdx), onClick: () => openGateRemedy(tabIdx) });
 }
 
 function _exportPreflight(retryFn, opts) {
@@ -11492,6 +11896,341 @@ function _exportSupport(accepted) {
  }
  return { volume: i => accepted?.support ? vol.get(i) || 0 : '', domains: i => [...(codes.get(i) || [])].join('|') };
 }
+function _pitoptCleanMeta(v) {
+ return String(v ?? '').replace(/[\r\n\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function _pitoptActiveProjectName() {
+ const raw = (typeof STATE !== 'undefined' && STATE.currentProjectName)
+  || (typeof AutoSave !== 'undefined' && AutoSave._projectName) || '';
+ return _pitoptCleanMeta(raw);
+}
+function _pitoptSourceRevision(handoff) {
+ if (handoff && typeof handoff === 'object' && handoff.sourceRevision != null && String(handoff.sourceRevision).trim() !== '') {
+  return _pitoptCleanMeta(handoff.sourceRevision);
+ }
+ if (typeof OrebitRevision !== 'undefined' && typeof OrebitRevision.status === 'function') {
+  const st = OrebitRevision.status();
+  if (st && st.state !== 'local' && Number(st.upRev) > 0) return _pitoptCleanMeta(st.upRev);
+ }
+ return '';
+}
+function _pitoptDensityLabel() {
+ if (isVolumetricGrade(setupState.element)) {
+  return _exportRockDensity(0) ? t('res.pitopt.densityVolEntered') : t('res.pitopt.densityVolUnknown');
+ }
+ if (blockState.blockDensities && blockState.densitySource === 'sample') return t('res.pitopt.densitySample');
+ if (blockState.blockDensities && blockState.densitySource === 'domain') return t('res.pitopt.densityDomain');
+ const val = _nf(blockState.density) ? String(blockState.density) : '';
+ return (blockState.densityUserSet ? t('res.pitopt.densityUniformEntered') : t('res.pitopt.densityUniformAssumed')).replace('{val}', val);
+}
+function _pitoptGradeColumns(results) {
+ const cols = [];
+ if (results?.ok) cols.push('OK');
+ if (results?.idw) cols.push('IDW');
+ if (results?.nn) cols.push('NN');
+ return cols;
+}
+function _pitoptHandoffHeader(accepted, handoff) {
+ const opts = handoff && typeof handoff === 'object' ? handoff : {};
+ const avail = _pitoptGradeColumns(accepted.results);
+ const gradeCol = String(opts.gradeCol || 'OK').toUpperCase();
+ if (!['OK', 'IDW', 'NN'].includes(gradeCol) || !avail.includes(gradeCol)) {
+  throw new Error('Invalid grade column for PitOpt handoff: ' + gradeCol);
+ }
+ const h = [
+  '# PitOpt handoff: 1',
+  '# Estimate revision: ' + _pitoptCleanMeta(accepted.revision),
+ ];
+ const srcRev = _pitoptSourceRevision(opts);
+ if (srcRev) h.push('# Source revision: ' + srcRev);
+ const projName = _pitoptActiveProjectName();
+ if (projName) h.push('# Project name: ' + projName);
+ h.push('# Grade column: ' + gradeCol);
+ const rawDomain = accepted.domain != null ? accepted.domain : setupState.domain;
+ const domain = _pitoptCleanMeta(rawDomain);
+ if (domain && domain.toLowerCase() !== 'all') h.push('# Domain: ' + domain);
+ h.push('# Block scope: full');
+ return h;
+}
+function buildAuditCSV(accepted, handoff) {
+ const isHandoff = !!handoff;
+ let snap = accepted;
+ let handoffLines = [];
+ if (isHandoff) {
+  const active = resourceAcceptedSnapshot();
+  const head = resourceEstimateHeadline();
+  const upstreamStale = typeof OrebitRevision !== 'undefined' && OrebitRevision.isStale();
+  if (!snap || !active || snap !== active || !head || head.stale || snap.revision == null || upstreamStale) {
+   throw new Error(t('res.pitopt.staleBlocked'));
+  }
+  handoffLines = _pitoptHandoffHeader(snap, handoff);
+  if (window.__resourceResultSnapshot) {
+   window._resourceReportSnapshot = resourceReportSummary(setupState.reportCutoff, !!window._gtCurveSnapshot?.useClass);
+  }
+ }
+ const r = snap?.results || estimState.results;
+ const blocks = snap?.blocks || blockState.blocks;
+ const support = _exportSupport(snap);
+ const labels = (classState && classState.labels) ? classState.labels : null;
+ const [bx, by, bz] = snap?.gridSize || blockState.size;
+ const N = blocks.length;
+ const today = new Date().toISOString().slice(0, 10);
+ const baseName = _safeFilename(`blockmodel_${escapeHtml(setupState.element)}_${escapeHtml(today)}`);
+ const classLabel = (c) => c === 3 ? 'High' : c === 2 ? 'Medium' : c === 1 ? 'Low' : 'Outside';
+ const NA_NUM = -999;
+ const fmt = (v, p) => _nf(v) ? (+v).toFixed(p ?? 4) : NA_NUM.toFixed(p ?? 4);
+ const lines = [
+  ...handoffLines,
+  ..._blockModelHeader(),
+  'X,Y,Z,X_INC,Y_INC,Z_INC,IDW,OK,NN,KRIGE_VAR,NEAR_DIST,N_NEIGHBORS,CLASS,DENSITY,PASS,N_HOLES,SUPPORT_VOLUME_M3,SUPPORT_DOMAINS'
+ ];
+ for (let i = 0; i < N; i++) {
+  const b = blocks[i];
+  const c = labels ? labels[i] : 0;
+  lines.push([
+   b.cx.toFixed(3), b.cy.toFixed(3), b.cz.toFixed(3),
+   bx, by, bz,
+   fmt(r.idw[i], 6), fmt(r.ok[i], 6), fmt(r.nn[i], 6),
+   fmt(r.variance[i], 6), fmt(r.nearestDist[i], 3),
+   r.nNb[i] | 0,
+   classLabel(c),
+   _exportRockDensity(i, snap),
+   r.passNumber ? r.passNumber[i] : (_nf(r.ok[i]) ? 1 : 0),
+   r.nHoles ? r.nHoles[i] : '',
+   support.volume(i),
+   support.domains(i)
+  ].join(','));
+ }
+ const filename = `${escapeHtml(baseName)}_${isHandoff ? 'pitopt_audit' : 'audit'}.csv`;
+ return { text: lines.join('\n') + '\n', filename };
+}
+function openPitOptTransferDialog() {
+ const old = _g('pitoptTransferModal');
+ if (old) old.remove();
+ validateResourceCalculationContext();
+ const snap = resourceAcceptedSnapshot();
+ const head = resourceEstimateHeadline();
+ const upstreamStale = typeof OrebitRevision !== 'undefined' && OrebitRevision.isStale();
+ if (!snap || !head || head.stale || snap.revision == null || upstreamStale) {
+  toast(t('res.pitopt.staleBlocked'), 'warn');
+  return null;
+ }
+ const opener = document.activeElement;
+ const openedDomain = setupState.domain;
+ const openedSig = resourceCalculationSignature();
+ const openedRev = snap.revision;
+ const availCols = _pitoptGradeColumns(snap.results);
+ const projName = _pitoptActiveProjectName();
+ const srcRev = _pitoptSourceRevision({});
+ const crs = _pitoptCleanMeta(window.GEO_CRS);
+ const domLabel = openedDomain && String(openedDomain).toLowerCase() !== 'all'
+  ? _pitoptCleanMeta(openedDomain) : t('res.pitopt.domainAll');
+ const scopeText = t('res.pitopt.scopeValue')
+  .replace('{total}', String(head.blocks))
+  .replace('{est}', String(head.estimatedBlocks));
+ const mk = (tag, attrs, text) => {
+  const node = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+   if (k === 'style') node.style.cssText = v;
+   else if (k === 'className') node.className = v;
+   else node.setAttribute(k, v);
+  }
+  if (text != null) node.textContent = text;
+  return node;
+ };
+ const overlay = mk('div', {
+  id: 'pitoptTransferModal',
+  className: 'orebit-modal-overlay',
+  style: 'position:fixed;inset:0;z-index:99997;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,0.5);box-sizing:border-box;',
+ });
+ const form = mk('form', {
+  className: 'orebit-modal',
+  style: 'width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow-y:auto;background:var(--bg2);color:var(--fg);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box;',
+ });
+ const header = mk('div', { className: 'modal-header', style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;' });
+ header.append(
+  mk('h3', { id: 'pitoptTransferTitle', style: 'margin:0;font-size:17px;' }, t('res.pitopt.title')),
+  mk('button', { type: 'button', className: 'modal-close', id: 'pitoptTransferClose', 'aria-label': t('a11y.close'), style: 'background:none;border:0;color:var(--fg-mute);font-size:20px;line-height:1;cursor:pointer;' }, '\u00d7')
+ );
+ const table = mk('table', { style: 'width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:12.5px;margin-bottom:10px;overflow-wrap:anywhere;' });
+ const addRow = (k, v) => {
+  const tr = mk('tr');
+  tr.append(
+   mk('th', { style: 'text-align:left;padding:5px 8px 5px 0;color:var(--fg-mute);font-weight:500;vertical-align:top;width:42%;' }, k),
+   mk('td', { style: 'padding:5px 0;word-break:break-word;' }, v)
+  );
+  table.append(tr);
+ };
+ addRow(t('res.pitopt.project'), projName || t('res.pitopt.notRecorded'));
+ addRow(t('res.pitopt.estimateRev'), String(openedRev));
+ if (srcRev) addRow(t('res.pitopt.sourceRev'), srcRev);
+ addRow(t('res.pitopt.element'), `${_pitoptCleanMeta(setupState.element)} (${gradeUnitFor(setupState.element)})`);
+ addRow(t('res.pitopt.domain'), domLabel);
+ addRow(t('res.pitopt.scope'), scopeText);
+ addRow(t('res.pitopt.crs'), crs || t('res.pitopt.notRecorded'));
+ addRow(t('res.pitopt.density'), _pitoptDensityLabel());
+ const gradeSel = mk('select', { id: 'pitoptGradeCol', style: 'width:100%;max-width:220px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);color:var(--fg);margin-bottom:10px;' });
+ for (const c of availCols) {
+  const opt = mk('option', { value: c }, c);
+  if (c === 'OK') opt.selected = true;
+  gradeSel.append(opt);
+ }
+ const guideBox = mk('div', { style: 'padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);font-size:12.5px;line-height:1.45;margin-bottom:10px;' });
+ const fileEl = mk('div', { id: 'pitoptTransferFile', style: 'font-family:Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg-mute);margin-top:4px;word-break:break-all;' });
+ const copyBtn = mk('button', { type: 'button', className: 'btn small secondary', id: 'pitoptCopyHint', 'data-pitopt-copy-hint': '', style: 'margin-top:8px;display:none;' }, t('res.pitopt.copyHint'));
+ guideBox.append(mk('div', { id: 'pitoptTransferGuide' }, t('res.pitopt.guide')), fileEl, copyBtn);
+ const statusEl = mk('div', { id: 'pitoptTransferStatus', role: 'status', 'aria-live': 'polite', style: 'font-size:12px;line-height:1.45;margin-bottom:10px;min-height:0;' });
+ const fallbackBtn = mk('button', { type: 'button', className: 'btn small secondary', id: 'pitoptFallbackCsv', 'data-pitopt-fallback-csv': '', style: 'margin-bottom:10px;display:none;' }, t('res.pitopt.fallbackCsvBtn'));
+ const btnRow = mk('div', { style: 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;' });
+ const cancelBtn = mk('button', { type: 'button', className: 'btn secondary', id: 'pitoptTransferCancel' }, t('res.pitopt.cancel'));
+ const desktopBridge = typeof orebitFileApi === 'function' ? orebitFileApi() : null;
+ const canOpenDesktop = !!(desktopBridge && typeof desktopBridge.open_in_pitopt === 'function');
+ const saveBtn = mk('button', { type: 'submit', className: canOpenDesktop ? 'btn secondary' : 'btn btn-primary', id: 'pitoptTransferSave' }, t('res.pitopt.save'));
+ const openDesktopBtn = canOpenDesktop ? mk('button', { type: 'button', className: 'btn btn-primary', id: 'pitoptTransferOpen', 'data-pitopt-open': '' }, t('res.pitopt.openBtn')) : null;
+ btnRow.append(cancelBtn, saveBtn);
+ if (openDesktopBtn) btnRow.append(openDesktopBtn);
+ form.append(
+  header,
+  mk('p', { style: 'margin:0 0 12px;font-size:12.5px;color:var(--fg-mute);line-height:1.45;' }, t('res.pitopt.subtitle')),
+  table,
+  mk('label', { for: 'pitoptGradeCol', style: 'display:block;font-size:12px;font-weight:600;margin:8px 0 4px;' }, t('res.pitopt.gradeCol')),
+  gradeSel,
+  mk('p', { style: 'margin:0 0 10px;font-size:11.5px;color:var(--fg-mute);line-height:1.4;' }, t('res.pitopt.selectionNote')),
+  guideBox,
+  statusEl,
+  fallbackBtn,
+  btnRow
+ );
+ overlay.append(form);
+ document.body.appendChild(overlay);
+ const closeBtn = header.querySelector('#pitoptTransferClose');
+ let lastSavedFilename = '';
+ let actionInFlight = false;
+ const setActionsDisabled = (disabled) => {
+  if (saveBtn.isConnected) saveBtn.disabled = disabled;
+  if (openDesktopBtn && openDesktopBtn.isConnected) openDesktopBtn.disabled = disabled;
+  if (fallbackBtn.isConnected) fallbackBtn.disabled = disabled;
+ };
+ const close = () => { overlay.remove(); if (typeof releaseFocus === 'function') releaseFocus(form); };
+ const isSnapshotUnchanged = () => {
+  validateResourceCalculationContext();
+  const currentSnap = resourceAcceptedSnapshot();
+  const currentHead = resourceEstimateHeadline();
+  const staleNow = typeof OrebitRevision !== 'undefined' && OrebitRevision.isStale();
+  if (!currentSnap || currentSnap !== snap || currentSnap.revision !== openedRev ||
+      !currentHead || currentHead.stale || staleNow ||
+      setupState.domain !== openedDomain || resourceCalculationSignature() !== openedSig) {
+   return null;
+  }
+  return currentSnap;
+ };
+ closeBtn.onclick = close;
+ cancelBtn.onclick = close;
+ overlay.onclick = (e) => { if (e.target === overlay) close(); };
+ copyBtn.onclick = async () => {
+  const hint = t('res.pitopt.guide') + (lastSavedFilename ? ` (${lastSavedFilename})` : '');
+  try {
+   if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(hint);
+    statusEl.style.color = 'var(--good-ink)';
+    statusEl.textContent = t('res.pitopt.copiedHint');
+    return;
+   }
+  } catch (e) {}
+  statusEl.style.color = 'var(--warn-ink)';
+  statusEl.textContent = t('res.pitopt.copyFailed');
+ };
+ const runCsvSave = async () => {
+  if (actionInFlight) return;
+  const currentSnap = isSnapshotUnchanged();
+  if (!currentSnap) {
+   statusEl.style.color = 'var(--bad-ink)';
+   statusEl.textContent = t('res.pitopt.changedMidDialog');
+   setActionsDisabled(true);
+   fallbackBtn.style.display = 'none';
+   cancelBtn.focus();
+   return;
+  }
+  actionInFlight = true;
+  setActionsDisabled(true);
+  try {
+   const built = buildAuditCSV(currentSnap, { gradeCol: gradeSel.value || 'OK' });
+   const desktopApi = typeof orebitFileApi === 'function' ? orebitFileApi() : null;
+   const saved = await orebitSaveFile(built.filename, built.text, 'text/csv;charset=utf-8');
+   if (!saved) {
+    statusEl.style.color = 'var(--warn-ink)';
+    statusEl.textContent = t('res.pitopt.saveCancelled');
+    return;
+   }
+   lastSavedFilename = built.filename;
+   fileEl.textContent = built.filename;
+   copyBtn.style.display = '';
+   fallbackBtn.style.display = 'none';
+   cancelBtn.textContent = t('res.pitopt.close');
+   statusEl.style.color = 'var(--good-ink)';
+   statusEl.textContent = (desktopApi ? t('res.pitopt.desktopSaveNote') : t('res.pitopt.browserDownloadNote'))
+    .replace('{file}', built.filename);
+  } catch (err) {
+   statusEl.style.color = 'var(--bad-ink)';
+   statusEl.textContent = String(err && err.message || err);
+  } finally {
+   actionInFlight = false;
+   setActionsDisabled(false);
+   if (form.isConnected && !form.contains(document.activeElement)) cancelBtn.focus();
+  }
+ };
+ fallbackBtn.onclick = runCsvSave;
+ if (openDesktopBtn) {
+  openDesktopBtn.onclick = async () => {
+   if (actionInFlight) return;
+   const currentSnap = isSnapshotUnchanged();
+   if (!currentSnap) {
+    statusEl.style.color = 'var(--bad-ink)';
+    statusEl.textContent = t('res.pitopt.changedMidDialog');
+    setActionsDisabled(true);
+    fallbackBtn.style.display = 'none';
+    cancelBtn.focus();
+    return;
+   }
+   actionInFlight = true;
+   setActionsDisabled(true);
+   fallbackBtn.style.display = 'none';
+   statusEl.style.color = 'var(--fg-mute)';
+   statusEl.textContent = t('res.pitopt.openingStatus');
+   try {
+    const built = buildAuditCSV(currentSnap, { gradeCol: gradeSel.value || 'OK' });
+    const res = await desktopBridge.open_in_pitopt(built.text);
+    if (res === 'opened') {
+     statusEl.style.color = 'var(--good-ink)';
+     statusEl.textContent = t('res.pitopt.openedStatus');
+     cancelBtn.textContent = t('res.pitopt.close');
+    } else if (res === 'unavailable') {
+     statusEl.style.color = 'var(--warn-ink)';
+     statusEl.textContent = t('res.pitopt.unavailableStatus');
+     fallbackBtn.style.display = '';
+    } else {
+     statusEl.style.color = 'var(--bad-ink)';
+     statusEl.textContent = t('res.pitopt.failedStatus');
+     fallbackBtn.style.display = '';
+    }
+   } catch (err) {
+    statusEl.style.color = 'var(--bad-ink)';
+    statusEl.textContent = t('res.pitopt.failedStatus');
+    fallbackBtn.style.display = '';
+   } finally {
+    actionInFlight = false;
+    setActionsDisabled(false);
+    if (form.isConnected && !form.contains(document.activeElement)) cancelBtn.focus();
+   }
+  };
+ }
+ form.onsubmit = async (e) => {
+  e.preventDefault();
+  await runCsvSave();
+ };
+ openModalDialog(form, { overlay, opener, labelledby: 'pitoptTransferTitle', initialFocus: openDesktopBtn || saveBtn, close });
+ return overlay;
+}
 function exportBlockCSV(flavor, opts) {
  if (!_exportPreflight(() => exportBlockCSV(flavor, { ...(opts || {}), _allowStale: true }), opts)) return;
  const r = estimState.results;
@@ -11511,12 +12250,16 @@ function exportBlockCSV(flavor, opts) {
  const classCode = (c) => c === 3? 'H' : c === 2? 'M' : c === 1? 'L' : 'OUT';
  const NA_NUM = -999;
  const fmt = (v, p) => _nf(v)? (+v).toFixed(p?? 4) : NA_NUM.toFixed(p?? 4);
- if (flavor === 'generic' || flavor === 'audit') {
- const audit = flavor === 'audit';
+ if (flavor === 'audit') {
+  const built = buildAuditCSV(accepted, false);
+  _downloadBlob(built.text, built.filename, 'text/csv;charset=utf-8');
+  return;
+ }
+ if (flavor === 'generic') {
  // Generic block-model CSV — full attribute set, easy import to QGIS / Excel / commercial software.
  const lines = [
  ..._blockModelHeader(),
- 'X,Y,Z,X_INC,Y_INC,Z_INC,IDW,OK,NN,KRIGE_VAR,NEAR_DIST,N_NEIGHBORS,CLASS' + (audit ? ',DENSITY,PASS,N_HOLES,SUPPORT_VOLUME_M3,SUPPORT_DOMAINS' : '')
+ 'X,Y,Z,X_INC,Y_INC,Z_INC,IDW,OK,NN,KRIGE_VAR,NEAR_DIST,N_NEIGHBORS,CLASS'
  ];
  for (let i = 0; i < N; i++) {
  const b = blocks[i];
@@ -11527,10 +12270,10 @@ function exportBlockCSV(flavor, opts) {
  fmt(r.idw[i], 6), fmt(r.ok[i], 6), fmt(r.nn[i], 6),
  fmt(r.variance[i], 6), fmt(r.nearestDist[i], 3),
  r.nNb[i] | 0,
- classLabel(c), ...(audit ? [_exportRockDensity(i), r.passNumber ? r.passNumber[i] : (_nf(r.ok[i]) ? 1 : 0), r.nHoles ? r.nHoles[i] : '',support.volume(i),support.domains(i)] : [])
+ classLabel(c)
  ].join(','));
  }
- _downloadBlob(lines.join('\n') + '\n', `${escapeHtml(baseName)}_${audit ? 'audit' : 'generic'}.csv`, 'text/csv;charset=utf-8');
+ _downloadBlob(lines.join('\n') + '\n', `${escapeHtml(baseName)}_generic.csv`, 'text/csv;charset=utf-8');
  return;
  }
 
@@ -11638,7 +12381,11 @@ async function exportResultSnapshotCSV() {
   gridSize: [bx, by, bz],
   reportCutoff: setupState.reportCutoff,
   useClass: !!window._gtCurveSnapshot?.useClass,
-  cv: head.cv?.metrics ? { method: head.cv.label, slope: head.cv.slope, biasPct: head.cv.biasPct, n: head.cv.n, tier: head.cv.tier } : null
+  cv: head.cv?.metrics
+   ? { method: head.cv.label, mode: head.cv.mode, uniqueParents: head.cv.uniqueParents, targetCount: head.cv.targetCount, validPairs: head.cv.validPairs, skipped: head.cv.skipped, basis: head.cv.basis, slope: head.cv.slope, biasPct: head.cv.biasPct, n: head.cv.n, tier: head.cv.tier }
+   : (head.cv?.mode === 'unavailable' || head.cv?.mode === 'parent' || head.cv?.mode === 'row'
+     ? { mode: head.cv.mode, uniqueParents: head.cv.uniqueParents, targetCount: head.cv.targetCount, validPairs: head.cv.validPairs, skipped: head.cv.skipped, basis: head.cv.basis, tier: null }
+     : null)
  };
  const lines = [
   ..._provHeader(true),
@@ -11647,6 +12394,7 @@ async function exportResultSnapshotCSV() {
   ..._estimationParamsNote(),
   `# schema: orebit-resource-estimate-snapshot`,
   `# version: 1`,
+  ...(typeof OrebitScreeningReport==='object'&&OrebitScreeningReport.labQualifiersCsvLine(_importedLabTreatment)?[OrebitScreeningReport.labQualifiersCsvLine(_importedLabTreatment)]:[]),
   `# snapshot_summary: ${JSON.stringify(summaryPayload)}`,
   'BLOCK_INDEX,X,Y,Z,DX,DY,DZ,OK_GRADE,DENSITY,SUPPORT_VOLUME_M3,ESTIMATED,PASS,N_HOLES,SUPPORT_DOMAINS'
  ];
@@ -12026,6 +12774,7 @@ window.addEventListener('DOMContentLoaded', () => {
    crossvalResults: crossvalState.results,
    crossvalMetrics: crossvalState.metrics,
    crossvalApplied: crossvalState.appliedSignature,
+   crossvalDiagnostics: crossvalState.diagnostics ? JSON.parse(JSON.stringify(crossvalState.diagnostics)) : null,
    resultSnapshot: window.__resourceResultSnapshot,
    gtCurveSnapshot: window._gtCurveSnapshot,
    reportSnapshot: window._resourceReportSnapshot,
@@ -12048,7 +12797,7 @@ window.addEventListener('DOMContentLoaded', () => {
   window.__resourceBlockSupport = backup.blockSupport;
   estimState = { results: backup.estimResults, done: backup.estimDone, appliedSignature: backup.appliedSignature };
   classState = backup.classState;
-  crossvalState = { results: backup.crossvalResults, metrics: backup.crossvalMetrics, appliedSignature: backup.crossvalApplied };
+  crossvalState = { results: backup.crossvalResults, metrics: backup.crossvalMetrics, appliedSignature: backup.crossvalApplied, diagnostics: backup.crossvalDiagnostics ? JSON.parse(JSON.stringify(backup.crossvalDiagnostics)) : null };
   window.__resourceResultSnapshot = backup.resultSnapshot;
   window._gtCurveSnapshot = backup.gtCurveSnapshot;
   window._resourceReportSnapshot = backup.reportSnapshot;

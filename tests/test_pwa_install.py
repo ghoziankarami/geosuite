@@ -593,6 +593,29 @@ def main():
         check('updated module is available on the next offline launch',pg.evaluate("window.__pwaUpdateCanary==='new-version'"))
         ctx.set_offline(False)
 
+        # Simulate a query-specific entry left by the previous worker.
+        pg.evaluate("""async () => {
+          const c = await caches.open('geosuite-app-v6:/');
+          const old = await c.match('/Core.html', {ignoreSearch:true});
+          await c.put('/Core.html?source=app', old);
+          await c.delete('/Core.html');
+        }""")
+        ctx.set_offline(True)
+        pg.goto(f"{base}/Core.html?source=app", wait_until="load")
+        check("legacy query-only cache remains usable offline", pg.evaluate("window.__pwaUpdateCanary==='new-version'"))
+        ctx.set_offline(False)
+        # A standalone launch and an embedded engine share a module. Updating
+        # one URL must not leave the oldest query variant first in Cache.match.
+        core.write_text(core.read_text().replace('window.__pwaUpdateCanary="new-version"',
+                                                'window.__pwaUpdateCanary="next-version"'))
+        pg.goto(f"{base}/Core.html?embed=1", wait_until="load")
+        check("embedded engine receives the next update", pg.evaluate("window.__pwaUpdateCanary==='next-version'"))
+        ctx.set_offline(True)
+        pg.goto(f"{base}/Core.html?source=app", wait_until="load")
+        check("standalone offline launch uses the last embedded update",
+              pg.evaluate("window.__pwaUpdateCanary==='next-version' && localStorage.getItem('pwa-project-canary')==='keep-project'"))
+        ctx.set_offline(False)
+
         print("\n── Install button ──")
         pg.reload(wait_until="load")
         pg.wait_for_function("() => typeof showTab === 'function'", timeout=60000)

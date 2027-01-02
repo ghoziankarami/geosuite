@@ -242,6 +242,7 @@ var OrebitHandoff = (function () {
   }
   function activated(input, dataset, projectContexts, projectDomain) {
     var token = importSources.get(input), record = pendingDomain;
+    window.OrebitShellBridge?.datasetActivated?.(!!record && token === record);
     domainJob++;domainValidation=Promise.resolve();
     received = null; boundDataset = null; boundSample = false; pendingDomain = null; receivedContexts = []; returnedCheckpointReturn=null;
     if (Array.isArray(projectContexts) && projectContexts.length) receivedContexts = projectContexts.slice();

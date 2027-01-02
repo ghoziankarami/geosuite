@@ -125,8 +125,8 @@ function neighborsAround(idx, x, y, z, samples, search) {
         visitedBuckets.add(k);
         for (let li = 0; li < list.length; li++) {
           const si = list[li];
-          // LOO targets do not consume a drillhole quota or a top-k slot.
-          if (si === search.excludeIndex) continue;
+          // LOO / shared-parent holdout targets do not consume a drillhole quota or a top-k slot.
+          if (si === search.excludeIndex || (search.excludeIndices && search.excludeIndices.has(si))) continue;
           const s = samples[si];
           const ddx = s.x - x, ddy = s.y - y, ddz = s.z - z;
           const ndist = ellipsoidDist(ddx, ddy, ddz, search);
@@ -244,6 +244,13 @@ function ordinaryKriging(neighbors, x, y, z, samples, model, anis, buffers) {
  bRhs = new Float64Array(dim);
  }
  const stride = dim + 1;
+ for (let i = 0; i < n; i++) {
+ const si = samples[neighbors[i].idx];
+ for (let j = i + 1; j < n; j++) {
+ const sj = samples[neighbors[j].idx];
+ if (si.x === sj.x && si.y === sj.y && si.z === sj.z) return null;
+ }
+ }
  // Fill A row-major: A[i][j], plus augmented column [i][dim]=b[i].
  for (let i = 0; i < n; i++) {
  const si = samples[neighbors[i].idx];
@@ -508,7 +515,7 @@ function initKrigingState(cfg) {
   variance: new Float32Array(N).fill(NaN), nNb: new Int16Array(N), nearestDist: new Float32Array(N).fill(NaN),
   passNumber: new Uint8Array(N), nHoles: new Int16Array(N),
   krigBuffers: { A: new Float64Array(maxDim * (maxDim + 1)), x: new Float64Array(maxDim), b: new Float64Array(maxDim) },
-  estimated: 0, skippedBbox: 0, skippedUnsupportedSupport: 0, negClamped: 0, outsideDomain: 0
+  estimated: 0, skippedBbox: 0, skippedUnsupportedSupport: 0, okUnavailable: 0, negClamped: 0, outsideDomain: 0
  };
 }
 function krigeChunk(st, start, end) {
@@ -545,6 +552,8 @@ function krigeChunk(st, start, end) {
    ok[k] = okRes.value;
    variance[k] = okRes.variance;
    if (okRes.clamped) st.negClamped++;
+  } else {
+   st.okUnavailable++;
   }
   st.estimated++;
  }
@@ -573,7 +582,7 @@ function __orebitKrigingWorkerMain(scope) {
    scope.postMessage({
     type: 'done', idw: st.idw, ok: st.ok, nn: st.nn, variance: st.variance,
     nNb: st.nNb, nearestDist: st.nearestDist, passNumber: st.passNumber, nHoles: st.nHoles,
-    estimated: st.estimated, skippedBbox: st.skippedBbox, skippedUnsupportedSupport: st.skippedUnsupportedSupport,
+    estimated: st.estimated, skippedBbox: st.skippedBbox, skippedUnsupportedSupport: st.skippedUnsupportedSupport, okUnavailable: st.okUnavailable,
     negClamped: st.negClamped, outsideDomain: st.outsideDomain
    }, [st.idw.buffer, st.ok.buffer, st.nn.buffer, st.variance.buffer, st.nNb.buffer, st.nearestDist.buffer, st.passNumber.buffer, st.nHoles.buffer]);
   } catch (err) {

@@ -309,13 +309,13 @@ NN berbeda sekitar 8,0 % dari OK. Tinjau clustering dan rata-rata declustered; s
 
 ## 9. Cross-validation
 
-Leave-one-out: 92 pairs.
+Parent-excluded cross-validation (shared `parent_observation_ids` held out): 87 pairs.
 
 | Method | Slope | r² | Bias | RMSE |
 |---|---:|---:|---:|---:|
-| OK | 1,01 | 0,73 | 0,08 | 4,72 |
-| IDW | 0,97 | 0,75 | 0,24 | 4,62 |
-| NN | 0,89 | 0,73 | -0,12 | 4,84 |
+| OK | 0,89 | 0,57 | 0,10 | 6,12 |
+| IDW | 0,82 | 0,53 | 0,47 | 6,52 |
+| NN | 0,71 | 0,47 | 0,08 | 7,26 |
 
 ![Cross-validation](img/thalanga-12-resource-crossval.png)
 

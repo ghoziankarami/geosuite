@@ -159,6 +159,82 @@ async function _opcAssayDataRevision(data) {
   return _opcSha256({columns,rows:data.rows});
 }
 
+function _opcParseQualifierLimit(token, kind) {
+  if (typeof token !== 'string' || !token || token.length > 64 || token.trim() !== token) return null;
+  const m = token.match(kind === 'below' ? /^<\s*([\d.,]+)$/ : /^>\s*([\d.,]+)$/);
+  if (!m) return null;
+  const raw = m[1];
+  const candidates = [];
+  // Only accept the alternate separator as thousands grouping when it follows valid 3-digit grouping.
+  if (/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(raw) || /^\.\d+$/.test(raw)) {
+    const n = parseFloat(raw.replace(/,/g, ''));
+    if (Number.isFinite(n)) candidates.push(n);
+  }
+  if (/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(raw) || /^,\d+$/.test(raw)) {
+    const n = parseFloat(raw.replace(/\./g, '').replace(',', '.'));
+    if (Number.isFinite(n)) candidates.push(n);
+  }
+  return candidates.length ? candidates : null;
+}
+
+function validateLabTreatment(labTreatment) {
+  if (labTreatment === undefined) return undefined;
+  if (!labTreatment || typeof labTreatment !== 'object' || Array.isArray(labTreatment)) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  const keys = Object.keys(labTreatment).sort().join(',');
+  if (keys !== 'basis,grades,parentRows,policy,schema,version') _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  if (labTreatment.schema !== 'orebit-lab-qualifiers' || labTreatment.version !== 1) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  if (!['explicit-source', 'direct-import', 'unknown'].includes(labTreatment.basis)) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  const pol = labTreatment.policy;
+  if (!pol || typeof pol !== 'object' || Array.isArray(pol) || Object.keys(pol).sort().join(',') !== 'above,below' ||
+      pol.below !== 'half-limit' || pol.above !== 'at-limit') _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  const pr = labTreatment.parentRows;
+  if (pr !== null && (!Number.isInteger(pr) || pr < 0)) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  if (!labTreatment.grades || typeof labTreatment.grades !== 'object' || Array.isArray(labTreatment.grades)) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  for (const col of Object.keys(labTreatment.grades)) {
+    const e = labTreatment.grades[col];
+    if (!col || !e || typeof e !== 'object' || Array.isArray(e) || Object.keys(e).sort().join(',') !== 'above,below') _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+    if (!Number.isInteger(e.below) || e.below < 0 || !Number.isInteger(e.above) || e.above < 0) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+    if (pr !== null && (e.below > pr || e.above > pr || e.below + e.above > pr)) _opcFail('PROJECT_LAB_TREATMENT_INVALID');
+  }
+  return labTreatment;
+}
+
+function validateLabQualifiers(labQualifiers, columns, rowCount) {
+  if (labQualifiers === undefined) return undefined;
+  if (!labQualifiers || typeof labQualifiers !== 'object' || Array.isArray(labQualifiers)) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+  const topKeys = Object.keys(labQualifiers).sort();
+  if (topKeys.length !== 2 || topKeys[0] !== 'entries' || topKeys[1] !== 'version') _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+  if (labQualifiers.version !== 1 || !Array.isArray(labQualifiers.entries)) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+  if (typeof classifyColumns !== 'function') _opcFail('PROJECT_COLUMN_SCHEMA_UNAVAILABLE');
+  const colList = Array.isArray(columns) ? columns : [];
+  const roleByHeader = new Map();
+  classifyColumns(colList, []).columns.forEach(c => {
+    if (!roleByHeader.has(c.header)) roleByHeader.set(c.header, c.role);
+  });
+  const seen = new Set();
+  for (const entry of labQualifiers.entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    const keys = Object.keys(entry).sort();
+    if (keys.length !== 5 || keys[0] !== 'column' || keys[1] !== 'kind' || keys[2] !== 'limit' || keys[3] !== 'row' || keys[4] !== 'token') {
+      _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    }
+    if (!Number.isInteger(entry.row) || entry.row < 0 || entry.row >= rowCount) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    if (typeof entry.column !== 'string' || !colList.includes(entry.column) || roleByHeader.get(entry.column) !== 'grade') {
+      _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    }
+    if (entry.kind !== 'below' && entry.kind !== 'above') _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    if (typeof entry.limit !== 'number' || !Number.isFinite(entry.limit)) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    const parsedLimits = _opcParseQualifierLimit(entry.token, entry.kind);
+    if (!parsedLimits || !parsedLimits.some(n => Math.abs(n - entry.limit) <= Math.max(1e-12, Math.abs(entry.limit) * 1e-12))) {
+      _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    }
+    const pairKey = entry.row + '\0' + entry.column;
+    if (seen.has(pairKey)) _opcFail('PROJECT_LAB_QUALIFIERS_INVALID');
+    seen.add(pairKey);
+  }
+  return labQualifiers;
+}
+
 function _opcDescribe(bundle) {
   const phase = bundle?.sourcePhase;
   if (phase === 'Core') {
@@ -166,6 +242,7 @@ function _opcDescribe(bundle) {
     const exactRows = bundle.phase1.source_rows;
     if (exactRows != null && (typeof exactRows !== 'object' || Array.isArray(exactRows) ||
         Object.keys(exactRows).length !== 4)) _opcFail('PROJECT_SOURCE_ROWS_INVALID');
+    const hasLabQualifiers = Object.prototype.hasOwnProperty.call(bundle.phase1, 'labQualifiers') && bundle.phase1.labQualifiers !== undefined;
     return ['collar', 'survey', 'assay', 'geology'].map(role => {
       const key = role + '_csv';
       const text = bundle.phase1[key];
@@ -176,7 +253,14 @@ function _opcDescribe(bundle) {
           exactRows[role].some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
             Object.values(row).some(value => value !== null && !['string','number','boolean'].includes(typeof value) ||
               typeof value === 'number' && !Number.isFinite(value))))) _opcFail('PROJECT_SOURCE_ROWS_INVALID');
-      return { role, content: exactRows == null ? text : _opcGeometryCanonical({csv:text, rows:exactRows[role]}), rowCount, columns,
+      let content = exactRows == null ? text : _opcGeometryCanonical({csv:text, rows:exactRows[role]});
+      if (role === 'assay' && hasLabQualifiers) {
+        const quals = validateLabQualifiers(bundle.phase1.labQualifiers, columns, rowCount);
+        content = _opcGeometryCanonical(exactRows == null
+          ? { csv: text, labQualifiers: quals }
+          : { csv: text, rows: exactRows[role], labQualifiers: quals });
+      }
+      return { role, content, rowCount, columns,
         columnRoles: _opcColumnRoles(phase, role, columns, rowCount) };
     });
   }
@@ -191,7 +275,16 @@ function _opcDescribe(bundle) {
       if (!Array.isArray(row) && (!row || typeof row !== 'object' || Array.isArray(row))) _opcFail('PROJECT_SOURCE_ROW_INVALID');
     }
     const role = phase === 'Assay' ? 'assay-intervals' : 'resource-intervals';
-    return [{ role, content: JSON.stringify({ columns, rows: data.rows }), rowCount: data.rows.length,
+    const hasLabQualifiers = Object.prototype.hasOwnProperty.call(data, 'labQualifiers') && data.labQualifiers !== undefined;
+    const hasLabTreatment = Object.prototype.hasOwnProperty.call(bundle, 'labTreatment') && bundle.labTreatment !== undefined;
+    let content = JSON.stringify({ columns, rows: data.rows });
+    if (hasLabQualifiers || hasLabTreatment) {
+      const payload = { columns, rows: data.rows };
+      if (hasLabQualifiers) payload.labQualifiers = validateLabQualifiers(data.labQualifiers, columns, data.rows.length);
+      if (hasLabTreatment) payload.labTreatment = validateLabTreatment(bundle.labTreatment);
+      content = _opcGeometryCanonical(payload);
+    }
+    return [{ role, content, rowCount: data.rows.length,
       columns, columnRoles: _opcColumnRoles(phase, role, columns, data.rows.length) }];
   }
   _opcFail('PROJECT_SOURCE_PHASE_INVALID');

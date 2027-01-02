@@ -14,13 +14,16 @@ function _compCellNumber(v) {
 
 // Pure length-weighted composite for a single [start,end) depth bin from
 // Core's merged object rows.
-function lengthWeightedComposite(rows, start, end, gradeCols) {
+function lengthWeightedComposite(rows, start, end, gradeCols, opts) {
   let totalWeight = 0;
   const gradeSums = {};
   const gradeWeights = {};
   gradeCols.forEach(c => { gradeSums[c] = 0; gradeWeights[c] = 0; });
   let bestLith = null, bestOverlap = 0;
   let midxSum = 0, midySum = 0, midzSum = 0, xyzWeight = 0;
+  const mid = (start + end) / 2;
+  const hasPosProvider = typeof opts?.positionAt === 'function';
+  const suppliedMidOnly = !!opts?.suppliedMidpointOnly;
 
   rows.forEach(r => {
     const rf = _compCellNumber(r.from_m), rt = _compCellNumber(r.to_m);
@@ -40,23 +43,29 @@ function lengthWeightedComposite(rows, start, end, gradeCols) {
       bestLith = r.lithology || null;
     }
 
-    const mx = _compCellNumber(r.midx), my = _compCellNumber(r.midy), mz = _compCellNumber(r.midz);
-    if (isFinite(mx) && isFinite(my) && isFinite(mz)) {
-      midxSum += mx * overlap;
-      midySum += my * overlap;
-      midzSum += mz * overlap;
-      xyzWeight += overlap;
+    if (!hasPosProvider) {
+      const rowMid = (rf + rt) / 2;
+      if (suppliedMidOnly && Math.abs(rowMid - mid) >= 1e-9) return;
+      const mx = _compCellNumber(r.midx), my = _compCellNumber(r.midy), mz = _compCellNumber(r.midz);
+      if (isFinite(mx) && isFinite(my) && isFinite(mz)) {
+        midxSum += mx * overlap;
+        midySum += my * overlap;
+        midzSum += mz * overlap;
+        xyzWeight += overlap;
+      }
     }
   });
 
   if (totalWeight <= 0) return null;
 
+  const surveyPos = hasPosProvider ? opts.positionAt(opts.holeId, mid) : null;
+  const hasSurveyPos = surveyPos && isFinite(surveyPos.x) && isFinite(surveyPos.y) && isFinite(surveyPos.z);
   const compRow = {
     from_m: start,
     to_m: end,
-    midx: xyzWeight > 0 ? midxSum / xyzWeight : null,
-    midy: xyzWeight > 0 ? midySum / xyzWeight : null,
-    midz: xyzWeight > 0 ? midzSum / xyzWeight : null,
+    midx: hasPosProvider ? (hasSurveyPos ? surveyPos.x : null) : (xyzWeight > 0 ? midxSum / xyzWeight : null),
+    midy: hasPosProvider ? (hasSurveyPos ? surveyPos.y : null) : (xyzWeight > 0 ? midySum / xyzWeight : null),
+    midz: hasPosProvider ? (hasSurveyPos ? surveyPos.z : null) : (xyzWeight > 0 ? midzSum / xyzWeight : null),
     lithology: bestLith,
   };
   let minRecovery = 1;
@@ -70,7 +79,7 @@ function lengthWeightedComposite(rows, start, end, gradeCols) {
   return compRow;
 }
 
-function computeCoreComposites(rows, compLen, gradeCols) {
+function computeCoreComposites(rows, compLen, gradeCols, opts) {
   if (!rows || !rows.length) return [];
   const results = [];
   const byHole = Object.create(null);
@@ -80,17 +89,43 @@ function computeCoreComposites(rows, compLen, gradeCols) {
   });
 
   Object.entries(byHole).forEach(([holeId, holeRows]) => {
-    holeRows.sort((a, b) => Number(a.from_m) - Number(b.from_m));
-    const maxDepth = holeRows.reduce((mx, r) => {
-      const t = Number(r.to_m);
-      return isFinite(t) && t > mx ? t : mx;
-    }, 0);
-    if (!(maxDepth > 0)) return;
+    // Pre-parse once per hole without mutating caller rows; keep stable sort order.
+    let maxDepth = 0;
+    const items = [];
+    for (let i = 0; i < holeRows.length; i++) {
+      const r = holeRows[i];
+      const from = _compCellNumber(r.from_m);
+      const to = _compCellNumber(r.to_m);
+      if (isFinite(to) && to > maxDepth) maxDepth = to;
+      if (isFinite(from) && isFinite(to) && to > from) {
+        items.push({ row: r, from, to, origIdx: i });
+      }
+    }
+    if (!(maxDepth > 0) || !items.length) return;
+    items.sort((a, b) => (a.from - b.from) || (a.origIdx - b.origIdx));
+    const binOpts = opts ? Object.assign({}, opts, { holeId }) : null;
 
+    // Two-pointer sweep: advance incoming cursor by bin end, retire only intervals
+    // ending at or before bin start (never drops a long parent when a nested short one ends).
+    let cursor = 0;
+    const active = [];
+    const activeRows = [];
     for (let start = 0; start < maxDepth; start += compLen) {
       const end = Math.min(start + compLen, maxDepth);
       if (end - start < 0.001) continue;
-      const compRow = lengthWeightedComposite(holeRows, start, end, gradeCols);
+      let w = 0;
+      for (let i = 0; i < active.length; i++) {
+        if (active[i].to > start) active[w++] = active[i];
+      }
+      active.length = w;
+      while (cursor < items.length && items[cursor].from < end) {
+        if (items[cursor].to > start) active.push(items[cursor]);
+        cursor++;
+      }
+      if (!active.length) continue;
+      activeRows.length = active.length;
+      for (let i = 0; i < active.length; i++) activeRows[i] = active[i].row;
+      const compRow = lengthWeightedComposite(activeRows, start, end, gradeCols, binOpts);
       if (!compRow) continue;
       results.push({ hole_id: holeId, ...compRow });
     }
@@ -357,7 +392,7 @@ function splitRowsAtDomainBoundary(rows, spans, hi, fi, ti, di) {
 function computeComposites(lengthOrConfig, minLengthOrCols, breakAtLitho, cacheResult, domainSpans) {
   if (lengthOrConfig && typeof lengthOrConfig === 'object') {
     if (lengthOrConfig.mode === 'core') {
-      return computeCoreComposites(lengthOrConfig.rows, lengthOrConfig.length, lengthOrConfig.gradeCols);
+      return computeCoreComposites(lengthOrConfig.rows, lengthOrConfig.length, lengthOrConfig.gradeCols, lengthOrConfig.positionAt ? { positionAt: lengthOrConfig.positionAt } : null);
     }
     const result = computeAssayComposites(lengthOrConfig);
     if (lengthOrConfig.cacheResult) _compositeCache = result;
@@ -371,7 +406,12 @@ function computeComposites(lengthOrConfig, minLengthOrCols, breakAtLitho, cacheR
     if (!STATE.merged) computeMerge();
     if (!STATE.merged || !STATE.merged.length) return [];
     const gradeCols = minLengthOrCols || getActualGradeColumns();
-    return computeCoreComposites(STATE.merged, lengthOrConfig, gradeCols);
+    const useSupplied = typeof window !== 'undefined' && !!window._coreUseProvidedXYZ;
+    if (!useSupplied && !STATE.desurvey && typeof computeDesurvey === 'function') computeDesurvey();
+    return computeCoreComposites(STATE.merged, lengthOrConfig, gradeCols, {
+      positionAt: useSupplied ? null : (typeof getXYZAtDepth === 'function' ? (hid, md) => getXYZAtDepth(hid, md) : null),
+      suppliedMidpointOnly: useSupplied,
+    });
   }
   if (typeof DATA === 'undefined' || !DATA) return null;
   const length = lengthOrConfig === undefined ? 1.0 : lengthOrConfig;

@@ -154,7 +154,7 @@
       counts:{source:source.rows.length,retainedParents:parentIds.size,preparedIntervals:prepared.length,rejectedParents:rejected.length},
       assumptions:['Split parts retain their one parent observation ID.','Reusing a parent grade over split support is an explicit representativity assumption, not independent sampling.']});
   }
-  function aggregatePreparedComposites(source,preparation,signal){
+  function aggregatePreparedComposites(source,preparation,signal,options){
     const fail=code=>{const error=Error(code);error.code=code;throw error;};
     if(signal?.aborted)fail('AGGREGATION_ABORTED');
     if(!source||!Array.isArray(source.parentObservationIds)||source.parentObservationIds.length!==source.rows?.length||preparation?.schema!=='orebit-prepared-composites'||preparation.sourceRevision!==source.revision)fail('PREPARATION_SOURCE_STALE');
@@ -190,12 +190,17 @@
             const parentElement=parent.elements[id]||{supportLength:0,weightedValue:0};parentElement.supportLength+=overlap;parentElement.weightedValue+=grade.grade*overlap;parent.elements[id]=parentElement;}
         }
         if(support<minimum||support<=1e-9)continue;
-        const mid=(from+to)/2,xyz=xyzAt(hole,mid),contributions=[...supportByParent].map(([parentObservationId,v])=>({parentObservationId,supportLength:+v.supportLength.toFixed(6),
+        const mid=(from+to)/2;
+        const hasPosProvider=typeof options?.positionAt==='function';
+        const surveyXYZ=hasPosProvider?options.positionAt(hole,mid):null;
+        const hasSurveyXYZ=surveyXYZ&&Number.isFinite(surveyXYZ.x)&&Number.isFinite(surveyXYZ.y)&&Number.isFinite(surveyXYZ.z);
+        const xyz=hasPosProvider?(hasSurveyXYZ?{x:surveyXYZ.x,y:surveyXYZ.y,z:surveyXYZ.z}:null):xyzAt(hole,mid);
+        const contributions=[...supportByParent].map(([parentObservationId,v])=>({parentObservationId,supportLength:+v.supportLength.toFixed(6),
           elements:Object.fromEntries(Object.entries(v.elements).map(([id,e])=>[id,{supportLength:+e.supportLength.toFixed(6),weightedValue:+e.weightedValue.toFixed(10),mean:+(e.weightedValue/e.supportLength).toFixed(10)}]))}));
         composites.push({holeId:hole,fromMD:+from.toFixed(6),toMD:+to.toFixed(6),supportLength:+support.toFixed(6),geologicalDomainId:domain,
           grades:Object.fromEntries(Object.entries(supportByElement).map(([id,v])=>[id,{supportLength:+v.supportLength.toFixed(6),weightedValue:+v.weightedValue.toFixed(10),mean:+(v.weightedValue/v.supportLength).toFixed(10)}])),
           parentObservationIds:contributions.map(v=>v.parentObservationId),parentContributions:contributions,coordinates:xyz,
-          coordinateStatus:xyz?'interpolated-from-measured-assay-stations':'unavailable-within-measured-stations'});
+          coordinateStatus:hasSurveyXYZ?'survey':(xyz?'interpolated-from-measured-assay-stations':'unavailable-within-measured-stations')});
       }
     }
     return freezeDeep({schema:'orebit-composite-aggregation',version:1,sourceRevision:source.revision,membershipRevision:preparation.membershipRevision,

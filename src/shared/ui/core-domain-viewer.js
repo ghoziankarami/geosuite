@@ -57,9 +57,12 @@
   let domainDrafts=[];
   const copy=value=>JSON.parse(JSON.stringify(value));
   // Preview geometry only. An open ring never enters the accepted solids.
+  function previewSections(){
+    return loft.draft.length<3?loft.sections:loft.sections.filter(s=>!sameKey(s,loft.draftAt));
+  }
   window.orebitLoftLines = () => {
     if(buildMethod!=='loft')return [];
-    const lines=loft.sections.map(s=>({...s,points:[...s.points,s.points[0]]}));
+    const lines=previewSections().map(s=>({...s,points:[...s.points,s.points[0]]}));
     if(loft.draftAt && loft.draft.length)lines.push({...loft.draftAt,points:loft.draft.map(p=>[p.h,p.rl])});
     return lines.map(s=>{
       const plane=OrebitGeometryPrimitives.sectionPlane([...s.origin,0],s.azimuth);
@@ -897,6 +900,8 @@
   function selectWorkflowStep(step, focus=true) {
     if(!['book','contacts','solid','handoff'].includes(step))return;
     workflowStep=step;
+    updateLoftPreview();
+    if(step!=='contacts')stopStudioEdit();
     document.querySelectorAll('#tab14 [data-domain-panel]').forEach(panel=>{panel.hidden=panel.dataset.domainPanel!==step;});
     document.querySelectorAll('.domain-steps [data-domain-step]').forEach(button=>{
       if(button.dataset.domainStep===step)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
@@ -1165,8 +1170,8 @@
     const tick = document.createElement('input'); Object.assign(tick, {type:'checkbox', id:'domainSolidReview', checked:solid.reviewed});
     const tickLabel = el('label', 'domain-check'); tickLabel.append(tick, el('span', null, t('dom.solid.review')));
     tick.addEventListener('change', () => { solid.reviewed = tick.checked; go.disabled = !ready(); });
-    const reviewer=el('input');Object.assign(reviewer,{type:'text',id:'domainSolidReviewer',value:solid.reviewer,maxLength:OrebitDomainState.reviewLimits.reviewer,required:true});
-    const reason=el('textarea');Object.assign(reason,{id:'domainSolidReason',value:solid.reason,rows:3,maxLength:OrebitDomainState.reviewLimits.reason,required:true});
+    const reviewer=el('input');Object.assign(reviewer,{type:'text',id:'domainSolidReviewer',value:solid.reviewer,maxLength:OrebitDomainState.reviewLimits.reviewer,required:false});
+    const reason=el('textarea');Object.assign(reason,{id:'domainSolidReason',value:solid.reason,rows:3,maxLength:OrebitDomainState.reviewLimits.reason,required:false});
     for(const control of [reviewer,reason]){
       control.setAttribute('aria-describedby','domainSolidAcceptWhy');
       control.addEventListener('input',()=>{solid.reviewer=reviewer.value;solid.reason=reason.value;go.disabled=!ready();explainReview();});
@@ -1174,12 +1179,13 @@
     const go = el('button', 'btn btn-primary', r.status==='separated'?tt('dom.surfacePair.acceptSeparated',{n:r.separation.parts.length}):t('dom.solid.accept')); Object.assign(go, {type:'button', id:'domainSolidAcceptBtn'});
     let accepting=false;
     const reviewReady=()=>{try{OrebitDomainState.reviewIdentity({reviewer:solid.reviewer,reason:solid.reason});return true;}catch{return false;}};
-    const ready = () => !accepting && geometryOk && v.topography === true && solid.reviewed && solid.code.trim() !== '' && reviewReady();
+    const ready = () => !accepting && geometryOk && v.topography === true && solid.code.trim() !== '' && reviewReady();
     go.disabled = !ready();
     go.addEventListener('click', async () => {
       accepting=true;go.disabled=true;name.disabled=tick.disabled=reviewer.disabled=reason.disabled=true;
       try {
-        const entry={sourceRevision:r.sourceRevision,code:solid.code, density:solid.density, mesh:r.mesh, volume:r.volume, validation:r.validation, review:solid.reviewed,reviewRecord:{reviewer:solid.reviewer,reason:solid.reason},
+        solid.reviewed=true;tick.checked=true;
+        const entry={sourceRevision:r.sourceRevision,code:solid.code, density:solid.density, mesh:r.mesh, volume:r.volume, validation:r.validation, review:true,reviewRecord:{reviewer:solid.reviewer,reason:solid.reason},
           inputs:r.inputs || {topographyAudit:{type:'per-hole collar elevation check',fullSurfaceClipping:false},rules:{top:contact.rule === 'last_to' ? 'first_from' : contact.rule, base:'last_to', target:contact.target, threshold:contact.threshold,
             maxEdge:r.maxEdge, maxEdgeSource:r.maxEdgeSource, topography:r.topography}, holes:r.holes}};
         const entries=r.status==='separated'?r.separation.parts.map((part,index)=>({...entry,...part,code:index?solid.code.trim()+' / '+(index+1):solid.code.trim(),
@@ -1214,7 +1220,10 @@
     }
     for (const [index,stored] of domains.entries()) {
       done.append(el('p', 'domain-note', tt('dom.solid.accepted', {code:stored.code, volume:fmt(stored.build.volume, 0)})));
-      if(stored.build.review)done.append(el('p','domain-note domain-review-record',tt('dom.solid.reviewRecord',stored.build.review)));
+      if(stored.build.review){
+        const rv={...stored.build.review,reviewer:stored.build.review.reviewer||t('dom.solid.reviewerNotProvided'),reason:stored.build.review.reason||t('dom.solid.reviewReasonNotProvided')};
+        done.append(el('p','domain-note domain-review-record',tt('dom.solid.reviewRecord',rv)));
+      }
       if(stored.build.stale)done.append(el('p','domain-note',t('dom.ready.stale')+' · '+t('dom.solid.staleReview')));
       const undo = el('button', 'btn secondary', t('dom.solid.remove')); Object.assign(undo, {type:'button', id:'domainSolidRemove'+(index?'-'+index:'')});
       undo.setAttribute('aria-label',t('dom.solid.remove')+' '+stored.code);
@@ -1260,8 +1269,23 @@
       view:{mode:view.mode,azimuth:view.azimuth,width:view.width,offset:view.offset,ve:view.ve,veAuto:view.veAuto},
     });
   }
+  // Only consecutive ring edits can skip a full Studio layer refresh.
+  let loftBase=-1,loftRevision=-1;
+  window.orebitLoftOnlySince=(before,after)=>before>=loftBase&&after===loftRevision;
   function changed() {
-    solid.accepted=null;saveWorkspace();
+    const before=OrebitCoreDomain.interpretationRevision();
+    try{saveWorkspace();}
+    catch(e){
+      if(e.message!=='DOMAIN_STATE_BUDGET')throw e;
+      const saved=OrebitCoreDomain.exportState().workspace;
+      Object.assign(loft,saved?.loft||{draft:[],draftAt:null,sections:[],undo:[],redo:[]});
+      domainDrafts=saved?.domainDrafts||[];
+      loft.error=t('dom.loft.stateLimit');
+      return render();
+    }
+    if(before!==loftRevision)loftBase=before;
+    loftRevision=OrebitCoreDomain.interpretationRevision();
+    solid.accepted=null;
     if (solid.result?.kind === 'loft') { solid.result = null; solid.error = null; }
     // Draft edits must not silently export a prior accepted loft as the current interpretation.
     if (OrebitCoreDomain.hasAcceptedLoft(loft.domainCode)) {
@@ -1359,22 +1383,216 @@
     loft.draft = []; loft.draftAt = null; loft.error = null;
     changed();
   }
+  // The inset is an orthographic view of Core's mesh. No second WebGL context.
+  function drawLoftInset(canvas, data, yaw, pitch) {
+    const ctx=canvas.getContext('2d'), {lines,mesh,open}=data;
+    const bounds=[Infinity,Infinity,-Infinity,-Infinity];
+    const origin=lines[0][0], c=Math.cos(yaw),s=Math.sin(yaw),a=Math.cos(pitch),b=Math.sin(pitch);
+    function project([x,y,z]){
+      x-=origin[0]; y-=origin[1]; z-=origin[2];
+      const u=x*c-y*s, depth=x*s+y*c, v=-z*a-depth*b;
+      bounds[0]=Math.min(bounds[0],u);bounds[1]=Math.min(bounds[1],v);
+      bounds[2]=Math.max(bounds[2],u);bounds[3]=Math.max(bounds[3],v);
+      return [u,v,depth*a-z*b];
+    }
+    const rings=lines.map(line=>line.map(project)), vertices=mesh?.v.map(project);
+    const [left,top,right,bottom]=bounds;
+    const scale=Math.min(396/Math.max(1,right-left),178/Math.max(1,bottom-top));
+    const screen=([x,y])=>[220+(x-(left+right)/2)*scale,110+(y-(top+bottom)/2)*scale];
+    ctx.clearRect(0,0,440,220);
+    ctx.strokeStyle='#263950';ctx.lineWidth=1;
+    for(let i=0;i<440;i+=32){
+      ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,220);ctx.moveTo(0,i);ctx.lineTo(440,i);ctx.stroke();
+    }
+    if(mesh){
+      const pts=vertices.map(screen);
+      const depth=([i,j,k])=>vertices[i][2]+vertices[j][2]+vertices[k][2];
+      for(const [i,j,k] of mesh.f.slice().sort((f,g)=>depth(g)-depth(f))){
+        const [x,y]=pts[i],[u,v]=pts[j],[w,h]=pts[k];
+        const area=(u-x)*(h-y)-(v-y)*(w-x);
+        const dz=(vertices[j][2]-vertices[i][2])*scale,ez=(vertices[k][2]-vertices[i][2])*scale;
+        const length=Math.hypot(area,(v-y)*ez-(h-y)*dz,(w-x)*dz-(u-x)*ez);
+        ctx.fillStyle='hsl(173 65% '+(29+26*Math.abs(area)/(length||1))+'%)';
+        ctx.strokeStyle='#155e64';
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.lineTo(w,h);ctx.closePath();ctx.fill();ctx.stroke();
+      }
+    }
+    rings.forEach((ring,index)=>{
+      ctx.strokeStyle=data.mode==='invalid'?'#fb7185':open&&index===rings.length-1?'#facc15':'#b0fff0';
+      ctx.lineWidth=3;ctx.beginPath();
+      for(const point of ring)ctx.lineTo(...screen(point));
+      ctx.stroke();
+      if(open&&index===rings.length-1)for(const point of ring){
+        ctx.beginPath();ctx.arc(...screen(point),4,0,2*Math.PI);ctx.fillStyle=ctx.strokeStyle;ctx.fill();
+      }
+    });
+  }
+
+  function createLoftInset(){
+    let box,canvas,caption,heading,observer,current,yaw=.58,pitch=.48;
+    let frame;
+    function rotate(){
+      if(!frame&&current)frame=requestAnimationFrame(()=>{
+        frame=0;
+        if(current&&box.open)drawLoftInset(canvas,current,yaw,pitch);
+      });
+    }
+    function discard(){
+      cancelLoftPreview();
+      observer?.disconnect();
+      box?.remove();
+      box=canvas=caption=heading=observer=current=null;
+    }
+    function showPreview(data){
+      if(!data)return discard();
+      if(data==='pending'){
+        if(box){
+          current=null;
+          box.dataset.mode='pending';
+          caption.textContent='…';
+          canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+        }
+        return;
+      }
+      const stage=parent.document.querySelector('#studio3dPanel .s3d-stage');
+      if(!stage||!window.orebitSectionStudio())return discard();
+      if(!box){
+        box=parent.document.createElement('details');
+        box.id='studioLoftPreview';box.open=true;
+        box.style.cssText='position:absolute;bottom:54px;left:10px;z-index:4;width:min(224px,44%);background:#101e30;color:#e2e8f0;border:1px solid #42556a;border-radius:10px;padding:7px 10px;font:12px/1.45 system-ui;overflow-wrap:anywhere;max-height:60%;overflow:auto;box-shadow:0 4px 15px #0004';
+        heading=parent.document.createElement('summary');heading.style.cursor='pointer';
+        canvas=parent.document.createElement('canvas');canvas.width=440;canvas.height=220;
+        canvas.style.cssText='width:100%;height:auto;cursor:grab;margin:5px 0;touch-action:none';
+        canvas.tabIndex=0;
+        canvas.onkeydown=e=>{
+          if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+          e.preventDefault();e.stopPropagation();
+          yaw+=(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*.2;
+          pitch=Math.max(-1.5,Math.min(1.5,pitch+(e.key==='ArrowUp'?1:e.key==='ArrowDown'?-1:0)*.2));
+          rotate();
+        };
+        caption=parent.document.createElement('div');caption.setAttribute('role','status');
+        box.append(heading,canvas,caption);stage.append(box);
+        let start;
+        canvas.onpointerdown=e=>{
+          canvas.setPointerCapture(e.pointerId);start=[e.clientX,e.clientY,yaw,pitch];
+        };
+        canvas.onpointermove=e=>{
+          if(!start||!canvas.hasPointerCapture(e.pointerId))return;
+          yaw=start[2]+(e.clientX-start[0])*.015;
+          pitch=Math.max(-1.5,Math.min(1.5,start[3]+(e.clientY-start[1])*.015));
+          rotate();
+        };
+        observer=new MutationObserver(()=>{
+          if(!box?.isConnected||!window.orebitSectionStudio())discard();
+        });
+        observer.observe(parent.document.getElementById('shell'),{attributes:true,attributeFilter:['class']});
+        observer.observe(document.getElementById('tab14'),{attributes:true,attributeFilter:['class']});
+        observer.observe(stage,{childList:true});
+      }
+      current=data;
+      box.dataset.mode=data.mode;
+      heading.textContent=t('dom.loft.previewTitle');
+      canvas.setAttribute('aria-label',t('dom.loft.previewRotate'));
+      canvas.title=t('dom.loft.previewRotate');
+      caption.textContent=data.label;
+      if(data.rule){
+        const rule=parent.document.createElement('div');
+        rule.textContent=data.rule;rule.style.color='#99f6e4';caption.append(rule);
+      }
+      drawLoftInset(canvas,data,yaw,pitch);
+    }
+    window.addEventListener('pagehide',discard);
+    return showPreview;
+  }
+
+  function previewGeometry({sections,draft,at,endRule,correspondence}){
+    try {
+      if(draft.length>=3){
+        OrebitGeometryPrimitives.inspectPolygon(draft);
+        sections.push({origin:at.origin,azimuth:at.azimuth,points:draft});
+      }
+      if(sections.length<2)return {mode:'outline'};
+      const {r}=OrebitDomainLoft.sectionLoft(sections,endRule,correspondence);
+      if(r.status==='solid')return {mode:draft.length?'open':'closed',mesh:r.mesh,volume:r.volume};
+    }catch(e){
+      if(!String(e.message).startsWith('DOMAIN_'))throw e;
+    }
+    return {mode:'invalid'};
+  }
+
+  let previewTimer,preview,previewWorker;
+  function cancelLoftPreview(){
+    clearTimeout(previewTimer);
+    previewWorker?.terminate();
+    previewWorker=null;
+  }
+  function updateLoftPreview() {
+    cancelLoftPreview();
+    if(!window.orebitSectionStudio)return;
+    if(buildMethod!=='loft'||!['contacts','solid'].includes(workflowStep)||!window.orebitSectionStudio()||
+       workspaceSource!==OrebitCoreDomain.sourceRevision()||(!loft.sections.length&&!loft.draft.length))return preview?.(null);
+    preview??=createLoftInset();
+    const source=OrebitCoreDomain.sourceRevision(),rev=OrebitCoreDomain.interpretationRevision();
+    preview('pending');
+    previewTimer=setTimeout(()=>{
+      function active(){
+        return source===OrebitCoreDomain.sourceRevision()&&rev===OrebitCoreDomain.interpretationRevision()&&window.orebitSectionStudio();
+      }
+      if(!active())return updateLoftPreview();
+      const lines=window.orebitLoftLines();
+      if(!lines.length)return preview(null);
+      const draft=loft.draft.map(p=>[p.h,p.rl]),open=draft.length>0,endRule=loft.endRule||'zero';
+      const sections=previewSections().map(({origin,azimuth,normal,points})=>({origin,azimuth,normal,points}));
+      const input={sections,draft,at:loft.draftAt,endRule,correspondence:loft.correspondence};
+      function show({mode,mesh,volume}){
+        if(!active())return updateLoftPreview();
+        const key=mode==='invalid'?'Invalid':mode==='outline'?'Outline':!open?'Draft':draft.length<3?'Previous':'Open';
+        const label=t('dom.loft.preview'+key)+(mesh?' · '+fmt(volume,1)+' m³':'');
+        preview({lines,open,mode,mesh,label,rule:mesh?t('dom.loft.end.'+endRule):''});
+      }
+      // Use the same embedded geometry in offline builds. Send only ring coordinates.
+      if(typeof Worker==='function'&&typeof installLoftGeometry==='function'&&(sections.length||draft.length>=3)){
+        let url,worker;
+        try{
+          const code=installLoftGeometry.toString()+';installLoftGeometry();'+previewGeometry.toString()+
+            ';onmessage=e=>postMessage(previewGeometry(e.data))';
+          url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+          worker=previewWorker=new Worker(url);
+          worker.onmessage=e=>{
+            if(worker!==previewWorker)return;
+            cancelLoftPreview();
+            show(e.data);
+          };
+          worker.onerror=e=>{
+            if(worker!==previewWorker)return;
+            e.preventDefault();
+            cancelLoftPreview();
+            if(active())show(previewGeometry(input));
+            else updateLoftPreview();
+          };
+          worker.postMessage(input);
+          return;
+        }catch(e){cancelLoftPreview();}
+        finally{if(url)URL.revokeObjectURL(url);}
+      }
+      show(previewGeometry(input));
+    },90);
+  }
+
   function buildLoft() {
     solid.result = null; solid.error = null;
     if (loft.sections.length < 2 || loft.draft.length || !loft.endRule || !solid.topography || (solid.topography==='imported'&&!solid.terrainSurface)) return;
     const P = OrebitGeometryPrimitives;
     try {
-      const first = loft.sections[0], plane = P.sectionPlane([first.origin[0], first.origin[1], 0], first.azimuth);
-      const placed = loft.sections.map(s => { const d = [s.origin[0] - first.origin[0], s.origin[1] - first.origin[1], 0]; return {s, du:P.dot(d, plane.u), station:P.dot(d, plane.normal)}; });
-      // The section plane's v axis points down from z = 0, so local v is −RL.
-      const r = OrebitDomainLoft.loft({plane, endRule:loft.endRule,correspondence:loft.correspondence, sections:placed.map(x => ({station:x.station, normal:x.s.normal, ring:x.s.points.map(([h, rl]) => [h + x.du, -rl])}))});
+      const {first,plane,placed,r}=OrebitDomainLoft.sectionLoft(loft.sections,loft.endRule,loft.correspondence);
       // Honouring: every snapped contact is a vertex of the solid, in the plane of its section.
       let honouring = true, offPlane = 0;const badAnchors=[];
       const holes = new Set();
       for (const x of placed) x.s.snaps.forEach((snap, i) => {
         if (!snap) return;
         holes.add(snap.hole); offPlane = Math.max(offPlane, snap.off);
-        const [h, rl] = x.s.points[i], q = P.unproject(plane, [h + x.du, -rl, x.station]);
+        const q = P.unproject(plane, [...x.ring[i], x.station]);
         if (!r.mesh.v.some(w => Math.hypot(w[0] - q[0], w[1] - q[1], w[2] - q[2]) <= 1e-6)) honouring = false;
         // A historical projected anchor is not proof that the current trace
         // still passes through it. Missing/excluded/moved holes require repair.
@@ -1408,7 +1626,21 @@
       if (!solid.code) solid.code = contact.target ? contact.target.slice(contact.target.indexOf(':') + 1) : '';
     } catch (e) { solid.error = loftError(e); }
   }
+  let studioEdit;
+  window.orebitLeaveSection=()=>{
+    if(buildMethod==='loft' && loft.draft.length && !window.confirm(t('dom.loft.leaveStudio')))return false;
+    stopStudioEdit();
+    cancelLoftPreview();
+    preview?.(null);
+    return true;
+  };
+  function stopStudioEdit() {
+    studioEdit?.cancel();
+    studioEdit=null;
+    $('domainStudioDigitize')?.setAttribute('aria-pressed','false');
+  }
   function loftPanel() {
+    updateLoftPreview();
     const box = $('domainLoftForm'); if (!box) return;
     box.textContent = '';
     const inSection = view.mode === 'section' && !!here, draft = draftHere();
@@ -1447,6 +1679,32 @@
     add.disabled = !inSection; close.disabled = draft.length < 3; undo.disabled = !loft.undo.length; redo.disabled = !loft.redo.length; clear.disabled = !draft.length;
     go.disabled = loft.sections.length < 2 || !!loft.draft.length || !loft.endRule || !solid.topography || (solid.topography==='imported'&&!solid.terrainSurface);
     const points = el('div', 'domain-viewer-inputs domain-loft-points'); points.append(add, close, undo, redo, clear);
+    const connect=window.orebitSectionStudio?.();
+    const editable=connect && inSection && buildMethod==='loft' && loft.tool==='digitize' &&
+      view.azimuth<=175 && view.width>=5 && view.width<=100 && (!loft.draft.length || draft.length) &&
+      !loft.sections.some(s=>sameKey(s,hereKey()));
+    const current=()=>workflowStep==='contacts' && loft.tool==='digitize' && studioEdit && sameKey(studioEdit.at,hereKey()) && studioEdit.width===view.width &&
+      studioEdit.source===OrebitCoreDomain.sourceRevision() && studioEdit.rev===OrebitCoreDomain.interpretationRevision();
+    if(studioEdit && (!editable || (!studioEdit.placing && !current())))stopStudioEdit();
+    if(connect && inSection && buildMethod==='loft'){
+      const toggle=button('dom.later.digitize','domainStudioDigitize',()=>{
+        if(workflowStep!=='contacts'||studioEdit)return stopStudioEdit();
+        const edit={at:hereKey(),width:view.width,source:OrebitCoreDomain.sourceRevision(),rev:OrebitCoreDomain.interpretationRevision()};
+        edit.cancel=connect(edit.at,view.width,point=>{
+          if(!current())return stopStudioEdit();
+          const [h]=OrebitGeometryPrimitives.project(here.plane,point);
+          edit.placing=true;
+          try { addPoint(h,point[2]); } finally { edit.placing=false; }
+          edit.rev=OrebitCoreDomain.interpretationRevision();
+        },stopStudioEdit);
+        studioEdit=edit;
+        toggle.setAttribute('aria-pressed','true');
+      });
+      toggle.textContent+=' · 3D Studio';
+      toggle.disabled=!editable;
+      toggle.setAttribute('aria-pressed',String(!!studioEdit));
+      points.prepend(toggle);
+    }
     if (loft.tool === 'edit') {
       const selected = selectedVertex(), choices = el('select'); choices.id = 'domainLoftVertex';
       choices.append(new Option(t('dom.loft.vertexChoose'), ''));

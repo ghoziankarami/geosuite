@@ -236,12 +236,12 @@ try:
                   and abs(loft_built['meshVolume'] - 5000) < 1e-6,
                   tag+': two native closed triangles build an independent 5,000 m³ loft')
             page.locator('#domainSolidReview').check()
-            check(page.locator('#domainSolidAcceptBtn').is_disabled()
+            check(page.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'&&OrebitCoreDomain.summaries().length===0")
                   and page.locator('#domainSolidReviewer').is_visible()
                   and page.locator('#domainSolidReason').is_visible(),
-                  tag+': a review tick without reviewer and rationale cannot accept a solid')
+                  tag+': optional reviewer and rationale remain visible without auto-approving the solid')
             page.locator('#domainSolidReviewer').fill('Synthetic reviewer')
-            check(page.locator('#domainSolidAcceptBtn').is_disabled(), tag+': reviewer alone cannot accept a solid')
+            check(page.evaluate("async()=>(await OrebitCoreDomain.readiness()).status!=='validated'"), tag+': typing reviewer alone does not approve a solid')
             page.locator('#domainSolidReason').fill('Synthetic fixture: inspected both section rings and the independent volume.')
             page.locator('#domainSolidAcceptBtn').click()
             page.wait_for_function('()=>document.querySelector("#domainReadiness [aria-current=true]")?.dataset.state==="validated"')
@@ -252,7 +252,7 @@ try:
               const state=OrebitCoreDomain.exportState(),d=state.domains.find(d=>d.code==='SAP'),b=d.build;
               const before=JSON.stringify(state),errors=[];
               const entry={code:d.code,mesh:b.mesh,volume:b.volume,density:d.density,validation:b.validation,inputs:b.inputs,review:true};
-              for(const record of [null,{}, {reviewer:' ',reason:'reason'}, {reviewer:'name',reason:' '},
+              for(const record of [null,{reviewer:123,reason:'reason'}, {reviewer:'name',reason:123}, {reviewer:'bad\\nname',reason:'reason'},
                                    {reviewer:'x'.repeat(121),reason:'reason'}, {reviewer:'name',reason:'x'.repeat(2001)}]){
                 try{await OrebitCoreDomain.acceptSolid({...entry,reviewRecord:record});errors.push('ACCEPTED');}
                 catch(e){errors.push(e.message);}
@@ -284,7 +284,8 @@ try:
             check(built and abs(built['volume'] - 60000) < 1e-6
                   and abs(built['meshVolume'] - 60000) < 1e-6,
                   tag+': native uploaded contacts build the independent 60,000 m³ prism')
-            check(page.locator('#domainSolidAcceptBtn').is_disabled(), tag+': build does not record review')
+            check(built and built['validation'] and built['validation'].get('geologistReview') is not True
+                  and not page.locator('#domainSolidReview').is_checked(), tag+': build does not record review')
             page.locator('#domainSolidReview').check()
             page.locator('#domainSolidReviewer').fill('Synthetic reviewer')
             page.locator('#domainSolidReason').fill('Synthetic fixture: inspected top/base contacts and the independent prism volume.')

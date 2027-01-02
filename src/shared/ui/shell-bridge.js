@@ -58,12 +58,35 @@
     }
   }
 
+  var localDatasetRev = 0;
+  function bumpDatasetRevision() {
+    // The shell numbers datasets for all phases, so an upload in one phase never
+    // looks older than, or equal to, a dataset loaded in another.
+    try { localDatasetRev = ++window.parent.OrebitShell.datasetRevision; } catch (e) { localDatasetRev += 1; }
+    try { window.__orebitDatasetRev = localDatasetRev; } catch (e) { /* ignore */ }
+    return localDatasetRev;
+  }
+
+  function currentIsSample() {
+    if (typeof window.__isSampleData === 'function') return !!window.__isSampleData();
+    if (typeof STATE !== 'undefined' && STATE && typeof STATE.usingSample === 'boolean') return STATE.usingSample;
+    return false;
+  }
+
   function stateSummary() {
     var summary = {};
     try {
+      var eng = engineName();
+      summary.engine = eng;
       if (typeof STATE !== 'undefined' && STATE && Array.isArray(STATE.collar)) {
         summary.holes = STATE.collar.length;
-        summary.rows = Array.isArray(STATE.assay) ? STATE.assay.length : 0;
+        summary.rawIntervals = Array.isArray(STATE.assay) ? STATE.assay.length : 0;
+        summary.rows = summary.rawIntervals;
+        summary.composites = Array.isArray(STATE.composite) ? STATE.composite.length : null;
+        summary.origin = STATE.usingSample
+          ? 'sample'
+          : ((summary.holes > 0 || summary.rawIntervals > 0) ? 'uploaded' : 'empty');
+        summary.element = '';
         if (window.OrebitCoreDomain && typeof window.OrebitCoreDomain.capture === 'function') {
           var domain = window.OrebitCoreDomain.capture();
           summary.hasDomainSolid = !!(domain && Array.isArray(domain.domains) && domain.domains.length);
@@ -71,10 +94,20 @@
       }
       if (typeof DATA !== 'undefined' && DATA && Array.isArray(DATA.rows)) {
         summary.rows = DATA.rows.length;
+        if (eng === 'assay') {
+          summary.rawIntervals = DATA.rows.length;
+          summary.composites = null;
+        } else {
+          summary.composites = DATA.rows.length;
+        }
+        var isSample = currentIsSample();
+        summary.origin = isSample ? 'sample' : (DATA.rows.length > 0 ? 'uploaded' : 'empty');
         if (typeof setupState !== 'undefined' && setupState && setupState.element) summary.element = setupState.element;
         else if (typeof primaryElement === 'function') summary.element = primaryElement();
+        else summary.element = '';
       }
       if (typeof estimState !== 'undefined' && estimState) summary.estimDone = !!estimState.done;
+      summary.revision = typeof window.__orebitDatasetRev === 'number' ? window.__orebitDatasetRev : localDatasetRev;
     } catch (e) { /* state not ready */ }
     return summary;
   }
@@ -91,6 +124,16 @@
 
   function emitState() {
     post('engine:state', { engine: engineName(), activeTab: activeTab(), summary: stateSummary(), nodeStatuses: {} });
+  }
+
+  // Assay and Resource call this on every dataset switch. A handoff keeps the revision
+  // of the dataset it came from. Deferred: the import finishes its own state first.
+  function datasetActivated(isHandoff) {
+    if (!embed) return;
+    setTimeout(function () {
+      if (!isHandoff && !currentIsSample()) bumpDatasetRevision();
+      emitState();
+    }, 0);
   }
 
   function captureExport(run) {
@@ -210,12 +253,15 @@
   function ingestData(payload) {
     var text = typeof payload.csvText === 'string' ? payload.csvText : '';
     if (!text) return;
+    if (typeof payload.rev === 'number') {
+      localDatasetRev = payload.rev;
+      try { window.__orebitDatasetRev = localDatasetRev; } catch (e) { /* ignore */ }
+    }
     var record = {
       name: String(payload.name || 'handoff.csv'),
       text: text,
       domain: payload.domain,
-      sample: payload.sample === true,
-      rev: payload.rev
+      sample: payload.sample === true
     };
     var owner = window.OrebitHandoff;
     var staged = owner && typeof owner.ingestRecord === 'function'
@@ -361,7 +407,7 @@
         if (!nodeId) return original.apply(this, arguments);
         if (typeof exportFn === 'function') {
           return captureExport(exportFn).then(function (captured) {
-            requestNav(nodeId, captured ? { name: captured.name, csvText: captured.text, source: engineName() } : null);
+            requestNav(nodeId, captured ? { name: captured.name, csvText: captured.text, source: engineName(), sample: currentIsSample(), rev: typeof window.__orebitDatasetRev === 'number' ? window.__orebitDatasetRev : localDatasetRev } : null);
             return true;
           });
         }
@@ -376,7 +422,7 @@
         if (!nodeId) return originalFile.apply(this, arguments);
         if (file && typeof file.text === 'function') {
           return file.text().then(function (text) {
-            requestNav(nodeId, { name: String(file.name || 'handoff.csv'), csvText: String(text || ''), source: engineName() });
+            requestNav(nodeId, { name: String(file.name || 'handoff.csv'), csvText: String(text || ''), source: engineName(), sample: currentIsSample(), rev: typeof window.__orebitDatasetRev === 'number' ? window.__orebitDatasetRev : localDatasetRev });
             return true;
           });
         }
@@ -417,6 +463,56 @@
   }
 
   if (!embed) return;
+
+  // Same-origin split only. Core owns editing, history and the active plane.
+  if (engineName() === 'core') window.orebitSectionStudio = function () {
+    try {
+      const shell = parent.document.getElementById('shell');
+      const studio = parent.OrebitStudio3D;
+      if (!shell?.classList.contains('split') || !window.frameElement?.classList.contains('active') || activeTab() !== 14 ||
+          !studio?.sectionPoint || studio.state().mode !== 'ready') return;
+      const canvas = shell.querySelector('#studio3dPanel canvas.s3d-canvas');
+      if (!canvas) return;
+      return function (at, width, place, stop) {
+        const center = studio.sectionPoint();
+        const az = at.azimuth * Math.PI / 180;
+        const offset = (at.origin[0]-center[0])*Math.cos(az) - (at.origin[1]-center[1])*Math.sin(az);
+        studio.setSection({active:true, ortho:true, plan:false, azDeg:at.azimuth, halfWidth:width, offset, length:0, fit:true, compact:true});
+        canvas.dataset.ring='';
+        const events = new AbortController();
+        const options = {capture:true, signal:events.signal};
+        let down;
+        canvas.addEventListener('pointerdown', e => {
+          down = e.isPrimary && !e.button && !e.shiftKey && !e.ctrlKey ? e : null;
+        }, options);
+        canvas.addEventListener('pointermove', e => {
+          if (down && Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>3) down=null;
+        }, options);
+        canvas.addEventListener('pointercancel', () => { down=null; }, options);
+        canvas.addEventListener('click', e => {
+          e.stopImmediatePropagation();
+          const s = studio.state().section;
+          if (!window.orebitSectionStudio() || !s.active || !s.ortho || s.plan ||
+              s.azDeg!==at.azimuth || s.halfWidth!==width || s.offset!==offset) return stop();
+          if (down && !e.button) place(studio.sectionPoint(e.clientX,e.clientY));
+          down=null;
+        }, options);
+        const observer = new MutationObserver(() => {
+          if (!canvas.isConnected || !window.orebitSectionStudio()) stop();
+        });
+        observer.observe(shell, {attributes:true, attributeFilter:['class']});
+        observer.observe(canvas.parentNode, {childList:true});
+        return () => { events.abort(); observer.disconnect(); delete canvas.dataset.ring; };
+      };
+    } catch (_) { return; } // A cross-origin embed has no shared Studio.
+  };
+
+  window.OrebitShellBridge = {
+    emitState: emitState,
+    stateSummary: stateSummary,
+    bumpDatasetRevision: bumpDatasetRevision,
+    datasetActivated: datasetActivated
+  };
 
   function boot() {
     setup();

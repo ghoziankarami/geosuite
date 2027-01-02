@@ -15,11 +15,12 @@
   const REQUIRED = ['topology','selfIntersection','topography','surfaceCrossings','overlap','honouring','geologistReview'];
   const REVIEW_LIMITS=Object.freeze({reviewer:120,reason:2000});
   function reviewIdentity(value) {
-    if(!value||typeof value!=='object'||Array.isArray(value)||
-       typeof value.reviewer!=='string'||!value.reviewer.trim()||value.reviewer.length>REVIEW_LIMITS.reviewer||
-       /[\u0000-\u001f\u007f]/.test(value.reviewer)||typeof value.reason!=='string'||!value.reason.trim()||
-       value.reason.length>REVIEW_LIMITS.reason||/\u0000/.test(value.reason))throw Error('DOMAIN_REVIEW_REQUIRED');
-    return {reviewer:value.reviewer.trim(),reason:value.reason.trim()};
+    if(!value||typeof value!=='object'||Array.isArray(value))throw Error('DOMAIN_REVIEW_REQUIRED');
+    const rev=value.reviewer==null?'':value.reviewer;
+    const rsn=value.reason==null?'':value.reason;
+    if(typeof rev!=='string'||rev.length>REVIEW_LIMITS.reviewer||/[\u0000-\u001f\u007f]/.test(rev)||
+       typeof rsn!=='string'||rsn.length>REVIEW_LIMITS.reason||/\u0000/.test(rsn))throw Error('DOMAIN_REVIEW_REQUIRED');
+    return {reviewer:rev.trim(),reason:rsn.trim()};
   }
   function create() {
     return {schemaVersion:1, source:null, crs:{kind:'unconfirmed',epsg:null,units:'m',renderOrigin:[0,0,0]},

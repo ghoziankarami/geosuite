@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -43,9 +44,10 @@ MIN_SIZE = (800, 600)
 class FileAPI:
     """Python-side API exposed to JavaScript via pywebview js_api."""
 
-    def __init__(self, module, mcp_controller=None):
+    def __init__(self, module, mcp_controller=None, single_origin=False):
         self.module = module
         self._mcp = mcp_controller
+        self._single_origin = bool(single_origin)
 
     def mcp_status(self):
         if self._mcp is None:
@@ -259,6 +261,122 @@ class FileAPI:
             return {"ok": True, "launched": launched}
         except OSError as exc:
             return {"ok": False, "error": str(exc)}
+
+    def open_in_pitopt(self, csv_text):
+        """Hand one Resource audit CSV directly to an installed PitOpt desktop app (protocol v1).
+
+        Returns 'opened', 'unavailable', or 'failed'. Never accepts paths or commands from JS.
+        """
+        if self.module != "Resource" and not self._single_origin:
+            return "unavailable"
+        if not isinstance(csv_text, str) or not csv_text:
+            return "failed"
+        try:
+            raw = csv_text.encode("utf-8")
+        except UnicodeEncodeError:
+            return "failed"
+        if len(raw) <= 0 or len(raw) > _PITOPT_MAX_UPLOAD:
+            return "failed"
+        has_handoff_marker = False
+        for line in csv_text.splitlines():
+            if not line.startswith("#"):
+                break
+            body = line.lstrip("# ").strip()
+            key, sep, value = body.partition(":")
+            if (
+                sep
+                and key.strip().lower() == "pitopt handoff"
+                and value.strip() == str(_PITOPT_HANDOFF_VERSION)
+            ):
+                has_handoff_marker = True
+                break
+        if not has_handoff_marker:
+            return "failed"
+
+        try:
+            ws_root = _pitopt_handoff_root()
+            handoff_parent = os.path.join(ws_root, ".handoff")
+            hdir = os.path.join(handoff_parent, "v1")
+            if (
+                os.path.islink(ws_root)
+                or os.path.islink(handoff_parent)
+                or os.path.islink(hdir)
+            ):
+                return "unavailable"
+            if not os.path.isdir(hdir):
+                return "unavailable"
+            cap_path = os.path.join(hdir, "capability.json")
+            if os.path.islink(cap_path):
+                return "unavailable"
+            cap_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            cap_fd = os.open(cap_path, cap_flags)
+            try:
+                cap_st = os.fstat(cap_fd)
+                if not stat.S_ISREG(cap_st.st_mode) or cap_st.st_size > 65536:
+                    return "unavailable"
+                if hasattr(os, "getuid") and cap_st.st_uid != os.getuid():
+                    return "unavailable"
+                with os.fdopen(cap_fd, "r", encoding="utf-8") as cf:
+                    cap_fd = -1
+                    cap = json.load(cf)
+            finally:
+                if cap_fd >= 0:
+                    os.close(cap_fd)
+            if (
+                not isinstance(cap, dict)
+                or type(cap.get("protocol")) is not int
+                or cap.get("protocol") != _PITOPT_HANDOFF_VERSION
+            ):
+                return "unavailable"
+        except (OSError, ValueError, TypeError):
+            return "unavailable"
+
+        exe = _find_pitopt_executable()
+        if not exe:
+            return "unavailable"
+
+        _purge_expired_pitopt_handoffs(hdir)
+        token = secrets.token_hex(16)
+        dest_csv = os.path.join(hdir, f"{token}.csv")
+        tmp_path = None
+        try:
+            if os.name == "posix":
+                for d in (handoff_parent, hdir):
+                    try:
+                        os.chmod(d, 0o700)
+                    except OSError:
+                        pass
+            fd, tmp_path = tempfile.mkstemp(
+                dir=hdir, prefix=f".{token}-", suffix=".tmp"
+            )
+            try:
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    fd = -1
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, dest_csv)
+                tmp_path = None
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+                if tmp_path and os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+        except OSError:
+            return "failed"
+
+        try:
+            _launch_pitopt(exe, dest_csv)
+        except (OSError, ValueError):
+            try:
+                if not os.path.islink(dest_csv):
+                    os.unlink(dest_csv)
+            except OSError:
+                pass
+            return "failed"
+        return "opened"
 
     def take_assay_checkpoint_return(self):
         """Consume a fresh Core checkpoint return once in Assay."""
@@ -3035,6 +3153,101 @@ def _module_from_html(html):
     return match.group(1) if match else "Core"
 
 
+_PITOPT_HANDOFF_VERSION = 1
+_PITOPT_HANDOFF_TTL_S = 30 * 60
+_PITOPT_MAX_UPLOAD = 4 * 2**30
+_PITOPT_TOKEN_RE = re.compile(r"^[0-9a-f]{32}\.(csv|json|claiming)$")
+
+
+def _pitopt_handoff_root():
+    return os.path.join(os.path.expanduser("~"), "PitOpt")
+
+
+def _find_pitopt_executable():
+    """Return a trusted OS-installed PitOpt executable path, or None. Rejects symlinks."""
+    candidates = []
+    if sys.platform == "darwin":
+        candidates.extend(
+            [
+                "/Applications/PitOpt.app/Contents/MacOS/PitOpt",
+                os.path.join(
+                    os.path.expanduser("~"),
+                    "Applications",
+                    "PitOpt.app",
+                    "Contents",
+                    "MacOS",
+                    "PitOpt",
+                ),
+            ]
+        )
+    elif sys.platform == "win32":
+        for env_key, rel in (
+            ("LOCALAPPDATA", os.path.join("Programs", "PitOpt", "PitOpt.exe")),
+            ("ProgramFiles", os.path.join("PitOpt", "PitOpt.exe")),
+            ("ProgramFiles(x86)", os.path.join("PitOpt", "PitOpt.exe")),
+        ):
+            base = os.environ.get(env_key)
+            if base and os.path.isabs(base):
+                candidates.append(os.path.join(base, rel))
+    for path in candidates:
+        try:
+            if os.path.islink(path):
+                continue
+            app_dir = path
+            symlink_ancestor = False
+            for _ in range(4):
+                parent = os.path.dirname(app_dir)
+                if parent in ("", app_dir, "/"):
+                    break
+                if os.path.basename(parent) in (
+                    "PitOpt.app",
+                    "PitOpt",
+                ) and os.path.islink(parent):
+                    symlink_ancestor = True
+                    break
+                app_dir = parent
+            if symlink_ancestor:
+                continue
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if sys.platform == "win32" or os.access(path, os.X_OK):
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _purge_expired_pitopt_handoffs(hdir, now=None):
+    """Remove expired managed 32-hex transfer files without touching capability.json or symlinks."""
+    ts = time.time() if now is None else float(now)
+    try:
+        entries = list(os.scandir(hdir))
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name == "capability.json" or not _PITOPT_TOKEN_RE.match(entry.name):
+            continue
+        try:
+            if entry.is_symlink():
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if stat.S_ISREG(st.st_mode) and (ts - st.st_mtime) > _PITOPT_HANDOFF_TTL_S:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
+def _launch_pitopt(exe, csv_path):
+    """Launch installed PitOpt with separate argv (never shell=True)."""
+    subprocess.Popen(
+        [exe, "--geosuite-import", str(csv_path)],
+        shell=False,
+        close_fds=True,
+        start_new_session=(os.name == "posix"),
+    )
+
+
 def _handoff_dir():
     base = os.environ.get("APPDATA") if sys.platform == "win32" else None
     if not base:
@@ -3510,7 +3723,11 @@ def main():
     try:
         import webview
 
-        api = FileAPI(module, mcp_controller=Handler._mcp)
+        api = FileAPI(
+            module,
+            mcp_controller=Handler._mcp,
+            single_origin=_single_origin(base_dir),
+        )
 
         gui_options = ["edgechromium", "mshtml", "gtk", "qt"]
         last_err = None

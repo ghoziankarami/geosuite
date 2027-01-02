@@ -321,15 +321,9 @@
         if (reply.type !== "done" || !summary.csvText) {
           return blockedResult("export_failed", payload.message || "Export " + kind + " unavailable");
         }
-        var srcWin = frameWindow(engine);
-        var isSample = false;
-        try { isSample = !!(srcWin && typeof srcWin.__isSampleData === "function" && srcWin.__isSampleData()); } catch (e) { isSample = false; }
-        SHELL.post(targetEngine, "shell:ingestData", {
-          name: summary.name || kind + ".csv",
-          csvText: summary.csvText,
-          source: engine,
-          sample: isSample
-        });
+        var w = frameWindow(engine), isSample = false, rev = 0;
+        try { isSample = !!(w && w.__isSampleData && w.__isSampleData()); rev = +(w && w.__orebitDatasetRev) || 0; } catch (e) {}
+        SHELL.post(targetEngine, "shell:ingestData", { name: summary.name || kind + ".csv", csvText: summary.csvText, source: engine, sample: isSample, rev: rev });
         return { ok: true };
       });
       return exported.then(function (result) {
@@ -411,6 +405,11 @@
           return waitForEstimate("resource", token, prevSnap).then(function (done) {
             if (token !== cancelToken || run.mode !== "running") return;
             if (!done) { fail(nodeId, t("timeout")); return; }
+            // The old view belongs to the previous snapshot. Quick does not
+            // open Studio, so only the next real visit can mark it current.
+            if (["ok", "stale"].includes(SHELL.statusOf("res.view3d"))) {
+              SHELL.setStatus("res.view3d", "unrun");
+            }
             advance();
           });
         }

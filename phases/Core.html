@@ -504,9 +504,13 @@ const SAMPLE_SOURCE_DATA = {...SAMPLE_DATA, ...SAMPLE_SOURCE_TABLES};
 /* @orebit-inline: shared/ui/chat-panel.js */
 /* @orebit-inline: shared/ui/screening-workflow.js */
 /* @orebit-inline: shared/ui/core-validation-repair.js */
+function installLoftGeometry(){
 /* @orebit-inline: shared/geom/primitives.js */
 /* @orebit-inline: shared/geom/mesh.js */
 /* @orebit-inline: shared/geom/solid.js */
+/* @orebit-inline: shared/geom/loft.js */
+}
+installLoftGeometry();
 /* @orebit-inline: shared/geom/interval-membership.js */
 /* @orebit-inline: shared/geom/convex-clip.js */
 /* @orebit-inline: shared/geom/terrain-clip.js */
@@ -517,7 +521,6 @@ const SAMPLE_SOURCE_DATA = {...SAMPLE_DATA, ...SAMPLE_SOURCE_TABLES};
 /* @orebit-inline: shared/geom/dxf.js */
 /* @orebit-inline: shared/geom/surface-import.js */
 /* @orebit-inline: shared/geom/interop.js */
-/* @orebit-inline: shared/geom/loft.js */
 /* @orebit-inline: shared/ui/core-domain.js */
 /* @orebit-inline: shared/ui/core-domain-viewer.js */
 /* @orebit-inline: shared/ui/core-eda-reference.js */
@@ -1000,6 +1003,9 @@ const STATE = {
   edits: { collar: new Map(), survey: new Map(), assay: new Map(), geology: new Map() },
   newRows: { collar: [], survey: [], assay: [], geology: [] },
   deletedIdx: { collar: new Set(), survey: new Set(), assay: new Set(), geology: new Set() },
+  // Sparse censored lab-limit records attached to the saved assay source.
+  labQualifiers: null,
+  labQualifierEdits: new Map(),
   // pagination + filter + sort
   page: { collar: 0, survey: 0, assay: 0, geology: 0 },
   pageSize: 50,
@@ -1093,8 +1099,78 @@ const UNDO = {
   },
 };
 
-function pushUndoCellEdit(tableName, idx, col, oldVal, isNew) {
-  UNDO.push({ type: 'cell-edit', table: tableName, idx, col, oldVal, isNew });
+function _labQualKey(row, col) { return row + '\0' + col; }
+
+function _activeLabQualifier(idx, col) {
+  const key = _labQualKey(idx, col);
+  if (STATE.labQualifierEdits && STATE.labQualifierEdits.has(key)) {
+    const draft = STATE.labQualifierEdits.get(key);
+    return draft ? { token: draft.token, kind: draft.kind, limit: draft.limit } : null;
+  }
+  const entries = STATE.labQualifiers && Array.isArray(STATE.labQualifiers.entries) ? STATE.labQualifiers.entries : null;
+  if (!entries) return null;
+  const hit = entries.find(q => q.row === idx && q.column === col);
+  return hit ? { token: hit.token, kind: hit.kind, limit: hit.limit } : null;
+}
+
+function _extractCoreAssayQualifiers(sourceRows, mappedRows, manualMapping) {
+  const rt = (sourceRows && sourceRows._rawTokens && Array.isArray(sourceRows._rawTokens.tokenRows) && sourceRows._rawTokens.tokenRows.length === (mappedRows ? mappedRows.length : -1))
+    ? sourceRows._rawTokens : null;
+  if (!rt || typeof parseLabQualifierToken !== 'function' || typeof classifyColumns !== 'function') return null;
+  const outSample = mappedRows[0] || {};
+  const outCols = Object.keys(outSample);
+  const roleByOutCol = new Map();
+  classifyColumns(outCols, []).columns.forEach(c => {
+    if (!roleByOutCol.has(c.header)) roleByOutCol.set(c.header, c.role);
+  });
+  const schema = TABLE_SCHEMA.assay;
+  const consumed = new Set();
+  const colMap = Object.create(null);
+  if (manualMapping && typeof manualMapping === 'object') {
+    Object.keys(manualMapping).forEach(target => {
+      const src = manualMapping[target];
+      if (src) { colMap[src] = target; consumed.add(src); }
+    });
+  } else {
+    schema.cols.forEach(col => {
+      const candidates = (schema.aliases && schema.aliases[col]) || [col];
+      const avail = rt.headers.filter(k => !consumed.has(k));
+      const matched = matchHeader(avail, candidates.filter(c => c !== null && c !== undefined));
+      if (matched) { colMap[matched] = col; consumed.add(matched); }
+    });
+  }
+  const gradePattern = /^(au|cu|pb|zn|ag|as|fe|s|sn|w|mo|co|ni|pt|pd|sb|bi|cr|mn|ti|v|u|th|re|li|be|ta|nb|zr|hf|sc|y|la|ce|nd|pr|sm|eu|gd|tb|dy|ho|er|tm|yb|lu)(_(gpt|ppm|ppb|pct|kg))?$|^(sno2|fe2o3|wo3|moo3|cuo|zno|pbo|al2o3|sio2|tio2|cao|mgo|na2o|k2o|p2o5|mno|cr2o3|nio|coo|reeo)$/i;
+  rt.headers.forEach(rawH => {
+    if (consumed.has(rawH)) return;
+    const norm = rawH.trim();
+    const canon = typeof canonicalGradeName === 'function' ? canonicalGradeName(norm) : null;
+    if (canon && Object.prototype.hasOwnProperty.call(outSample, canon) &&
+        !rt.headers.some(k2 => k2 !== rawH && k2.trim().toLowerCase() === canon)) {
+      colMap[rawH] = canon;
+      consumed.add(rawH);
+      return;
+    }
+    if (gradePattern.test(norm) || /\b(sno2|fe2o3|wo3|kadar|grade|kg\/m)\b/i.test(norm)) {
+      colMap[rawH] = norm;
+      consumed.add(rawH);
+    } else if (Object.prototype.hasOwnProperty.call(outSample, norm)) {
+      colMap[rawH] = norm;
+    }
+  });
+  const gradeSet = new Set();
+  Object.values(colMap).forEach(col => {
+    if (roleByOutCol.get(col) === 'grade') gradeSet.add(col);
+  });
+  return extractLabQualifiersFromTokens(rt.headers, rt.tokenRows, rt.decimal, {
+    columnMap: colMap,
+    gradeColumns: gradeSet,
+  });
+}
+
+function pushUndoCellEdit(tableName, idx, col, oldVal, isNew, qualUndo) {
+  const entry = { type: 'cell-edit', table: tableName, idx, col, oldVal, isNew };
+  if (qualUndo) entry.qualUndo = qualUndo;
+  UNDO.push(entry);
 }
 
 
@@ -1205,8 +1281,10 @@ function pushUndoAddRow(tableName) {
   UNDO.push({ type: 'add-row', table: tableName });
 }
 
-function pushUndoDeleteRow(tableName, idx, isNew, rowData) {
-  UNDO.push({ type: 'delete-row', table: tableName, idx, isNew, rowData });
+function pushUndoDeleteRow(tableName, idx, isNew, rowData, deletedQuals) {
+  const action = { type: 'delete-row', table: tableName, idx, isNew, rowData };
+  if (deletedQuals && deletedQuals.length) action.deletedQuals = deletedQuals;
+  UNDO.push(action);
 }
 
 function undoLast() {
@@ -1215,7 +1293,7 @@ function undoLast() {
   switch (action.type) {
     case 'validation-repair': window.OrebitCoreRepair.undoSource(); break;
     case 'cell-edit': {
-      const { table, idx, col, oldVal, isNew } = action;
+      const { table, idx, col, oldVal, isNew, qualUndo } = action;
       if (isNew) {
         const newIdx = idx - STATE[table].length;
         STATE.newRows[table][newIdx][col] = oldVal;
@@ -1223,6 +1301,11 @@ function undoLast() {
         const cur = STATE.edits[table].get(idx) || {...STATE[table][idx]};
         cur[col] = oldVal;
         STATE.edits[table].set(idx, cur);
+      }
+      if (table === 'assay' && qualUndo && STATE.labQualifierEdits) {
+        const qKey = _labQualKey(idx, col);
+        if (qualUndo.had) STATE.labQualifierEdits.set(qKey, qualUndo.val);
+        else STATE.labQualifierEdits.delete(qKey);
       }
       rerenderTable(table);
       toast(t('core.undoLast.undoCellEdit'), 'info');
@@ -1238,9 +1321,22 @@ function undoLast() {
       break;
     }
     case 'delete-row': {
-      const { table, idx, isNew, rowData } = action;
+      const { table, idx, isNew, rowData, deletedQuals } = action;
       if (isNew) {
         STATE.newRows[table].splice(idx - STATE[table].length, 0, rowData);
+        if (table === 'assay' && STATE.labQualifierEdits) {
+          const shifted = new Map();
+          STATE.labQualifierEdits.forEach((val, key) => {
+            const sep = key.indexOf('\0');
+            const r = Number(key.slice(0, sep));
+            const c = key.slice(sep + 1);
+            shifted.set(_labQualKey(r >= idx ? r + 1 : r, c), val);
+          });
+          if (Array.isArray(deletedQuals)) {
+            deletedQuals.forEach(([col, val]) => shifted.set(_labQualKey(idx, col), val));
+          }
+          STATE.labQualifierEdits = shifted;
+        }
       } else {
         STATE.deletedIdx[table].delete(idx);
       }
@@ -1355,7 +1451,7 @@ function resetToSample(options = {}) {
   window._lastImportReport = null;
   STATE.units = {}; STATE.unitsLocked = {};
   STATE.CHANGE_LOG = []; window._pipelineLog = [];
-  _lastUploadedFiles = null;
+  _lastUploadedFiles = _refusedUploadFiles = null;
   STATE.currentProjectName = null;
   STATE.saveStatus = 'idle';
   if (!options.preserveCurrentProject) { try { localStorage.removeItem('orebit-current-project'); } catch (e) {} }
@@ -1401,6 +1497,8 @@ function resetToSample(options = {}) {
   window.OrebitCoreScope?.reset(); STATE.desurvey = null;
   STATE.merged = null; STATE.mergeAudit = null;
   STATE.composite = null; STATE._compLen = null; STATE._compCols = null;
+  STATE.labQualifiers = null;
+  if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear();
   UNDO.stack = []; UNDO._updateBadge();
   STATE.usingSample = true;
   // Sprint F: auto-apply BDL with default mode (half) so demo data is immediately
@@ -1464,8 +1562,9 @@ async function loadOrebitDataset(slug) {
     if (Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==practiceDigests[slug]) return false;
     const parsed=await Promise.all(files.map(readCSV));
     if (seq!==_coreUploadSeq || practiceBlockReason()) return false;
-    for(const [i,{name,headers,rows,rejected}] of parsed.entries()){
+    for(const [i,{name,headers,rows,rejected,shapeErrors}] of parsed.entries()){
       const cls=['collar','survey','assay','geology'][i];
+      if(Array.isArray(shapeErrors) && shapeErrors.length) return false;
       if(classifyTable(headers,name)!==cls || rows.length!==spec[i+2] || rejected.length) return false;
       const {report}=_coreGateTable(cls,remapRows(rows,cls),rejected);
       if(!report.ready || report.rejected.length) return false;
@@ -2901,10 +3000,14 @@ function editCell(cell, tableName, idx, col, isNew) {
   if (cell.classList.contains('editing')) return;
   const schema = TABLE_SCHEMA[tableName];
   const oldVal = cell.textContent;
+  const isAssayGrade = tableName === 'assay' && schema.types[col] === 'num' && !['from_m', 'to_m', 'density'].includes(col);
+  const initialQual = isAssayGrade ? _activeLabQualifier(idx, col) : null;
+  const initialInput = initialQual ? initialQual.token : oldVal;
+  const qualDec = (typeof window !== 'undefined' && (window._coreNumberFormatMode === 'comma' || (window._coreNumberFormatMode !== 'dot' && window._coreDetectedDecimal === ','))) ? ',' : '.';
   cell.classList.add('editing');
-  const inputType = schema.types[col] === 'num' ? 'number' : 'text';
-  const stepAttr = inputType === 'number' ? 'step="any"' : '';
-  cell.innerHTML = `<input type="${inputType}" ${stepAttr} value="${escapeHtml(oldVal)}">`;
+  const inputType = isAssayGrade ? 'text' : (schema.types[col] === 'num' ? 'number' : 'text');
+  const extraAttr = isAssayGrade ? 'inputmode="decimal"' : (inputType === 'number' ? 'step="any"' : '');
+  cell.innerHTML = `<input type="${inputType}" ${extraAttr} value="${escapeHtml(initialInput)}">`;
   const input = cell.querySelector('input');
   input.focus();
   input.select();
@@ -2912,15 +3015,36 @@ function editCell(cell, tableName, idx, col, isNew) {
   let nextDir = null; // 'tab' | 'shift-tab' | 'enter' | null
   const commit = (deferRender = false) => {
     let v = input.value;
-    if (schema.types[col] === 'num') {
+    let qualOpt = undefined;
+    if (isAssayGrade) {
+      const trimmed = v.trim();
+      if (trimmed === '') {
+        v = null;
+        qualOpt = null;
+      } else {
+        const parsedQual = typeof parseLabQualifierToken === 'function' ? parseLabQualifierToken(trimmed, qualDec) : null;
+        if (parsedQual) {
+          v = parsedQual.kind === 'below' ? parsedQual.limit / 2 : parsedQual.limit;
+          qualOpt = parsedQual;
+        } else {
+          v = Number(trimmed);
+          if (isNaN(v)) { toast(t('core.editCell.invalidNumber'), 'bad'); cancel(); return; }
+          qualOpt = null;
+        }
+      }
+    } else if (schema.types[col] === 'num') {
       v = v === '' ? null : Number(v);
       if (v !== null && isNaN(v)) { toast(t('core.editCell.invalidNumber'), 'bad'); cancel(); return; }
     } else if (v === '') v = null;
     const current = isNew ? STATE.newRows[tableName][idx-STATE[tableName].length] : (STATE.edits[tableName].get(idx) || STATE[tableName][idx]);
-    if (current && (current[col] === v || (current[col] == null && v == null))) {
+    const activeQual = isAssayGrade ? _activeLabQualifier(idx, col) : null;
+    const qualSame = !isAssayGrade || ((activeQual == null && qualOpt == null) ||
+      (activeQual && qualOpt && activeQual.token === qualOpt.token && activeQual.kind === qualOpt.kind && activeQual.limit === qualOpt.limit));
+    if (current && (current[col] === v || (current[col] == null && v == null)) && qualSame) {
       cancel(); if (nextDir) requestAnimationFrame(() => focusNextCell(tableName, idx, col, nextDir)); return;
     }
-    setCellValue(tableName, idx, col, v, isNew, nextDir, {deferRender});
+    const opts = isAssayGrade ? { deferRender, labQualifier: qualOpt, hasLabQualifier: true } : { deferRender };
+    setCellValue(tableName, idx, col, v, isNew, nextDir, opts);
   };
   const cancel = () => {
     cell.classList.remove('editing');
@@ -2942,17 +3066,27 @@ function editCell(cell, tableName, idx, col, isNew) {
 
 function setCellValue(tableName, idx, col, v, isNew, nextDir, options = {}) {
   const baseLen = STATE[tableName].length;
+  const isAssayQualCol = tableName === 'assay' && TABLE_SCHEMA.assay.types[col] === 'num' && !['from_m', 'to_m', 'density'].includes(col);
+  let qualUndo = null;
+  if (isAssayQualCol && STATE.labQualifierEdits) {
+    const qKey = _labQualKey(idx, col);
+    qualUndo = { had: STATE.labQualifierEdits.has(qKey), val: STATE.labQualifierEdits.get(qKey) };
+  }
   if (isNew) {
     const newIdx = idx - baseLen;
     // Push undo before mutation
-    pushUndoCellEdit(tableName, idx, col, STATE.newRows[tableName][newIdx][col], isNew);
+    pushUndoCellEdit(tableName, idx, col, STATE.newRows[tableName][newIdx][col], isNew, qualUndo);
     STATE.newRows[tableName][newIdx][col] = v;
   } else {
     const cur = STATE.edits[tableName].get(idx) || {...STATE[tableName][idx]};
     // Push undo before mutation
-    pushUndoCellEdit(tableName, idx, col, cur[col], isNew);
+    pushUndoCellEdit(tableName, idx, col, cur[col], isNew, qualUndo);
     cur[col] = v;
     STATE.edits[tableName].set(idx, cur);
+  }
+  if (isAssayQualCol && STATE.labQualifierEdits) {
+    const qKey = _labQualKey(idx, col);
+    STATE.labQualifierEdits.set(qKey, options.hasLabQualifier ? (options.labQualifier || null) : null);
   }
   if (!options.deferRender) rerenderTable(tableName);
   AutoSave.schedule();  // auto-save after cell edit
@@ -3005,7 +3139,20 @@ function addNewRow(tableName) {
 function deleteRow(tableName, idx, isNew) {
   if (isNew) {
     const newIdx = idx - STATE[tableName].length;
-    pushUndoDeleteRow(tableName, idx, isNew, {...STATE.newRows[tableName][newIdx]});
+    let deletedQuals = null;
+    if (tableName === 'assay' && STATE.labQualifierEdits && STATE.labQualifierEdits.size > 0) {
+      deletedQuals = [];
+      const shifted = new Map();
+      STATE.labQualifierEdits.forEach((val, key) => {
+        const sep = key.indexOf('\0');
+        const r = Number(key.slice(0, sep));
+        const c = key.slice(sep + 1);
+        if (r === idx) deletedQuals.push([c, val]);
+        else shifted.set(_labQualKey(r > idx ? r - 1 : r, c), val);
+      });
+      STATE.labQualifierEdits = shifted;
+    }
+    pushUndoDeleteRow(tableName, idx, isNew, {...STATE.newRows[tableName][newIdx]}, deletedQuals);
     STATE.newRows[tableName].splice(newIdx, 1);
   } else {
     pushUndoDeleteRow(tableName, idx, isNew, {...STATE[tableName][idx]});
@@ -3043,6 +3190,33 @@ function applyChanges(tableName) {
   });
   STATE[tableName].push(...STATE.newRows[tableName]);
   const toDelete = [...STATE.deletedIdx[tableName]].sort((a, b) => b - a);
+  if (tableName === 'assay' && (STATE.labQualifiers != null || (STATE.labQualifierEdits && STATE.labQualifierEdits.size > 0))) {
+    const qMap = new Map();
+    if (STATE.labQualifiers && Array.isArray(STATE.labQualifiers.entries)) {
+      STATE.labQualifiers.entries.forEach(q => qMap.set(_labQualKey(q.row, q.column), { ...q }));
+    }
+    if (STATE.labQualifierEdits) {
+      STATE.labQualifierEdits.forEach((val, key) => {
+        const sep = key.indexOf('\0');
+        const r = Number(key.slice(0, sep));
+        const c = key.slice(sep + 1);
+        if (val == null) qMap.delete(key);
+        else qMap.set(key, { row: r, column: c, token: val.token, kind: val.kind, limit: val.limit });
+      });
+    }
+    const delSet = STATE.deletedIdx.assay;
+    const delSorted = [...delSet].sort((a, b) => a - b);
+    const entries = [];
+    qMap.forEach(q => {
+      if (delSet.has(q.row)) return;
+      let shift = 0;
+      for (let d = 0; d < delSorted.length; d++) if (delSorted[d] < q.row) shift++;
+      entries.push({ row: q.row - shift, column: q.column, token: q.token, kind: q.kind, limit: q.limit });
+    });
+    entries.sort((a, b) => a.row - b.row || (a.column < b.column ? -1 : a.column > b.column ? 1 : 0));
+    STATE.labQualifiers = { version: 1, entries };
+    STATE.labQualifierEdits.clear();
+  }
   toDelete.forEach(idx => STATE[tableName].splice(idx, 1));
 
   STATE.edits[tableName].clear();
@@ -3100,6 +3274,7 @@ function discardChanges(tableName) {
   STATE.edits[tableName].clear();
   STATE.newRows[tableName] = [];
   STATE.deletedIdx[tableName].clear();
+  if (tableName === 'assay' && STATE.labQualifierEdits) STATE.labQualifierEdits.clear();
   UNDO.stack = UNDO.stack.filter(action => action.table !== tableName);
   UNDO._updateBadge();
   toast(t('core.discardChanges.toast'), 'info');
@@ -3276,13 +3451,16 @@ const PENDING_FILES = [];
 // Raw File handles from the last upload, kept so a number-format override can
 // re-parse from source (readCSV's normalizeCell output is lossy once parsed).
 let _lastUploadedFiles = null;
+// Batch refused for its CSV shape. Import options retry it before the active files.
+let _refusedUploadFiles = null;
 
 // Number-format override (Import Options). Re-parses the cached files so a
 // mis-detected decimal/thousands convention can be corrected without re-upload.
 function applyNumberFormat(mode) {
   window._coreNumberFormatMode = (mode === 'dot' || mode === 'comma') ? mode : 'auto';
-  if (_lastUploadedFiles && _lastUploadedFiles.length) {
-    handleUpload({ target: { files: _lastUploadedFiles } });
+  const files = _refusedUploadFiles || _lastUploadedFiles;
+  if (files && files.length) {
+    handleUpload({ target: { files } });
   } else {
     toast(t('core.applyNumberFormat.numberFormatSetUploadCsv'), 'good');
   }
@@ -3302,9 +3480,10 @@ function applyDelimiterOverride(delim) {
   document.querySelectorAll('input[name="csvDelim"]').forEach(input => {
     input.checked = input.value === controlValue;
   });
-  if (_lastUploadedFiles && _lastUploadedFiles.length) {
+  const files = _refusedUploadFiles || _lastUploadedFiles;
+  if (files && files.length) {
     toast(t('core.applyDelimiterOverride.delimiterSetReParsingFiles'), 'info');
-    handleUpload({ target: { files: _lastUploadedFiles } });
+    handleUpload({ target: { files } });
   } else {
     toast(t('core.applyDelimiterOverride.delimiterSetUploadCsvApply'), 'good');
   }
@@ -3398,8 +3577,9 @@ function _coreApplyLengthUnit(cls, mapped, sourceUnit = window._coreLengthUnit) 
 }
 function applyLengthUnit(u) {
   window._coreLengthUnit = (u === 'ft') ? 'ft' : 'm';
-  if (window._coreLengthUnit === 'm') STATE.lengthUnitSource = 'm';
-  if (_lastUploadedFiles && _lastUploadedFiles.length) handleUpload({ target: { files: _lastUploadedFiles } });
+  if (window._coreLengthUnit === 'm' && !_refusedUploadFiles) STATE.lengthUnitSource = 'm';
+  const files = _refusedUploadFiles || _lastUploadedFiles;
+  if (files && files.length) handleUpload({ target: { files } });
 }
 function _lengthTag() {
   return STATE.lengthUnitSource === 'ft'
@@ -3419,7 +3599,11 @@ function _coreLoadTable(cls, mapped, headers, rows, opts = {}) {
   // Undo entries refer to row indices in the replaced source table.
   UNDO.stack = UNDO.stack.filter(action => action.table !== cls && action.type !== 'validation-repair');
   UNDO._updateBadge();
-  if (cls === 'assay') {STATE.units = {}; STATE.unitsLocked = {};}
+  if (cls === 'assay') {
+    STATE.units = {}; STATE.unitsLocked = {};
+    STATE.labQualifiers = _extractCoreAssayQualifiers(rows, mapped, null);
+    if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear();
+  }
   if (cls === 'assay' && !opts.preserveCoordinateMode) setCoreProvidedXYZ(false);
   STATE[cls] = _coreApplyLengthUnit(cls, mapped);
   STATE.rawHeaders[cls] = headers;
@@ -3473,6 +3657,11 @@ function applyCoreGateMapping(pfIdx) {
   if (!Object.keys(renames).length) return;
   const rows2 = pf.rows.map(r => { const o = {}; Object.keys(r).forEach(k => { o[renames[k] || k] = r[k]; }); return o; });
   const headers2 = pf.headers.map(h => renames[h] || h);
+  if (pf.rows && pf.rows._rawTokens && typeof _attachRawTokens === 'function') {
+    const rt = pf.rows._rawTokens;
+    const rtHeaders2 = rt.headers.map(h => renames[h] || h);
+    _attachRawTokens(rows2, rtHeaders2, rt.tokenRows, rt.decimal);
+  }
   const gate = _coreGateTable(cls, remapRows(rows2, cls), pf.rejected);
   window._lastImportReport = gate.report;
   const host = document.getElementById('coreGate-' + pfIdx);
@@ -3505,12 +3694,30 @@ function handleUpload(evt, validatedPractice=null) {
   // from source (readCSV's tryNumber output is lossy once parsed).
   const sameUpload = !evt.type && _lastUploadedFiles && files.length === _lastUploadedFiles.length && files.every((f,i)=>f===_lastUploadedFiles[i]);
   const uploadSeq = ++_coreUploadSeq;
-  _lastUploadedFiles = files;
+  const prevSchemaMeta = window._lastSchemaMeta;
+  const prevDetectedDecimal = window._coreDetectedDecimal;
   const status = document.getElementById('uploadStatus');
   status.innerHTML = `<div class="hint">${ICONS.clock} ${coreMsg('core.upload.reading', {n: files.length})}</div>`;
   const batch=validatedPractice ? Promise.resolve(validatedPractice) : Promise.all(files.map(f => readCSV(f)));
   return batch.then(parsed => {
     if (uploadSeq !== _coreUploadSeq) return;
+    const fatalErrors = [];
+    parsed.forEach(p => {
+      if (p && Array.isArray(p.shapeErrors) && p.shapeErrors.length) {
+        p.shapeErrors.forEach(e => fatalErrors.push(e));
+      }
+    });
+    if (fatalErrors.length) {
+      window._lastSchemaMeta = prevSchemaMeta;
+      window._coreDetectedDecimal = prevDetectedDecimal;
+      window._lastCsvShapeErrors = fatalErrors;
+      _refusedUploadFiles = files;
+      status.innerHTML = csvShapeErrorHtml(fatalErrors, ICONS.error);
+      return false;
+    }
+    window._lastCsvShapeErrors = [];
+    _lastUploadedFiles = files;
+    _refusedUploadFiles = null;
     const results = [];
     const usedTables = new Set();
     const previousCollarIds = new Set(STATE.collar.map(r => r.hole_id).filter(Boolean));
@@ -3576,7 +3783,7 @@ function handleUpload(evt, validatedPractice=null) {
         STATE[table] = []; STATE.rawHeaders[table] = []; STATE.rawRows[table] = [];
         STATE.edits[table].clear(); STATE.newRows[table] = []; STATE.deletedIdx[table].clear();
         delete STATE.manualMap[table]; STATE.isSample[table] = false;
-        if (table === 'assay') { STATE.units = {}; STATE.unitsLocked = {}; _cachedGradeCols = null; }
+        if (table === 'assay') { STATE.units = {}; STATE.unitsLocked = {}; _cachedGradeCols = null; STATE.labQualifiers = null; if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear(); }
       }
       STATE.crs = ''; // A different deposit does not inherit the sample/old EPSG.
       clearTimeout(AutoSave._timer);
@@ -3592,6 +3799,7 @@ function handleUpload(evt, validatedPractice=null) {
         if (!usedTables.has(t) && STATE.isSample[t]) {
           STATE[t] = [];
           STATE.rawHeaders[t] = [];
+          if (t === 'assay') { STATE.labQualifiers = null; if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear(); }
         }
       });
       window.OrebitScreeningReport?.reset?.();
@@ -3648,6 +3856,10 @@ function handleUpload(evt, validatedPractice=null) {
     refreshUnitProfile();
     refreshDemoBanner();
     rerenderAll();
+    if (usedTables.size > 0 && window.OrebitShellBridge) {
+      window.OrebitShellBridge.bumpDatasetRevision?.();
+      window.OrebitShellBridge.emitState?.();
+    }
     const bdlMsg = bdlReport.changed > 0 ? ` · BDL: ${bdlReport.changed} fixed` : '';
     if (_collarLooksGeographic()) {
       setTimeout(() => toast(t('core.handleUpload.collarLatLon'), 'bad'), 900);
@@ -3686,7 +3898,10 @@ function readCSV(file) {
           : (window._coreDelimiterOverride && window._coreDelimiterOverride !== 'auto') ? window._coreDelimiterOverride
           : 'auto';
         const delimOverride = rawDelim === ';' ? 'semicolon' : rawDelim === '\t' ? 'tab' : rawDelim === ',' ? 'comma' : 'auto';
-        const tokenized = parseDrillholeCSVTokens(text, { delimiter: delimOverride });
+        const tokenized = parseDrillholeCSVTokens(text, { delimiter: delimOverride, fileName: file.name });
+        if (tokenized.shapeErrors && tokenized.shapeErrors.length) {
+          return resolve({ name: file.name, rows: [], headers: tokenized.headers, rejected: tokenized.rejected || [], schemaMeta: tokenized.schemaMeta, shapeErrors: tokenized.shapeErrors });
+        }
         if (typeof window !== 'undefined') window._lastSchemaMeta = tokenized.schemaMeta;
         if (!tokenized.headers.length) return reject(new Error('Empty file'));
         const numOverride = (typeof window !== 'undefined' && window._coreNumberFormatMode) || 'auto';
@@ -3700,7 +3915,7 @@ function readCSV(file) {
         const coerced = coerceTokenRows(tokenized, decimal);
         const rows = parseResultToCoreStringRows(coerced);
         // D17: the parser reports every row it refused; Core used to read only tokenRows and drop the list.
-        resolve({ name: file.name, rows, headers: tokenized.headers, rejected: tokenized.rejected || [],schemaMeta:tokenized.schemaMeta });
+        resolve({ name: file.name, rows, headers: tokenized.headers, rejected: tokenized.rejected || [], schemaMeta: tokenized.schemaMeta });
       } catch (err) {
         console.error('[CSV] Read error:', err);
         reject(err);
@@ -3916,6 +4131,7 @@ function assignManual(idx) {
     STATE.rawHeaders[pending.assignedTo] = [];
     STATE.rawRows[pending.assignedTo] = [];
     delete STATE.manualMap[pending.assignedTo];
+    if (pending.assignedTo === 'assay') { STATE.labQualifiers = null; if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear(); }
     STATE.isSample[pending.assignedTo] = true;
   }
 
@@ -3949,6 +4165,17 @@ function remapRows(rows, tableName) {
     console.error(`[remapRows] No schema for table: ${tableName}`);
     return rows;
   }
+  const rt = (rows && rows._rawTokens && Array.isArray(rows._rawTokens.tokenRows) && rows._rawTokens.tokenRows.length === rows.length)
+    ? rows._rawTokens : null;
+  const rtHeaderIdx = rt ? new Map(rt.headers.map((h, i) => [h, i])) : null;
+  const rtRoles = (rt && typeof resolveParseColumnRoles === 'function')
+    ? resolveParseColumnRoles(rt.headers, rt.tokenRows, null, rt.decimal) : null;
+  const rawTokenFor = (rowIdx, key) => {
+    if (!rt || !rtHeaderIdx.has(key)) return { has: false, val: undefined, idx: -1 };
+    const idx = rtHeaderIdx.get(key);
+    return { has: true, val: rt.tokenRows[rowIdx][idx], idx };
+  };
+  const unwrapParsed = (val) => (val !== null && typeof val === 'object') ? val.value : val;
   // Pattern to identify grade-like columns (commodity + optional unit suffix or oxide form)
   const gradePattern = /^(au|cu|pb|zn|ag|as|fe|s|sn|w|mo|co|ni|pt|pd|sb|bi|cr|mn|ti|v|u|th|re|li|be|ta|nb|zr|hf|sc|y|la|ce|nd|pr|sm|eu|gd|tb|dy|ho|er|tm|yb|lu)(_(gpt|ppm|ppb|pct|kg))?$|^(sno2|fe2o3|wo3|moo3|cuo|zno|pbo|al2o3|sio2|tio2|cao|mgo|na2o|k2o|p2o5|mno|cr2o3|nio|coo|reeo)$/i;
   return rows.map((r, rowIdx) => {
@@ -3979,9 +4206,14 @@ function remapRows(rows, tableName) {
         const keys = Object.keys(r).filter(k => !consumed.has(k));
         const key = matchHeader(keys, candidates.filter(c => c !== null && c !== undefined));
         if (key) { v = r[key]; consumed.add(key); }
-        if (v === undefined || v === '' || v === null) {
+        const isNum = (schema.types && schema.types[col]) === 'num';
+        const raw = key ? rawTokenFor(rowIdx, key) : { has: false };
+        if (raw.has && typeof parseCoerceCellForRole === 'function') {
+          const coerced = parseCoerceCellForRole(raw.val, isNum ? 'other_numeric' : 'hole_id', rt.decimal);
+          out[col] = isNum ? unwrapParsed(coerced) : coerced;
+        } else if (v === undefined || v === '' || v === null) {
           out[col] = null;
-        } else if ((schema.types && schema.types[col]) === 'num') {
+        } else if (isNum) {
           const n = Number(v);
           out[col] = isNaN(n) ? null : n;
         } else {
@@ -4007,20 +4239,30 @@ function remapRows(rows, tableName) {
         const canon = canonicalGradeName(norm);
         if (canon && out[canon] === undefined &&
             !Object.keys(r).some(k2 => k2 !== k && k2.trim().toLowerCase() === canon)) {
-          const v = r[k];
-          const n = Number(v);
-          out[canon] = (v === '' || v === null || v === undefined) ? null : (isNaN(n) ? String(v).trim() : n);
+          const raw = rawTokenFor(rowIdx, k);
+          if (raw.has && typeof parseCoerceCellForRole === 'function') {
+            out[canon] = unwrapParsed(parseCoerceCellForRole(raw.val, 'grade', rt.decimal));
+          } else {
+            const v = r[k];
+            const n = Number(v);
+            out[canon] = (v === '' || v === null || v === undefined) ? null : (isNaN(n) ? String(v).trim() : n);
+          }
           consumed.add(k);
           return;
         }
         // Match commodity-like column names
         if (gradePattern.test(norm) || /\b(sno2|fe2o3|wo3|kadar|grade|kg\/m)\b/i.test(norm)) {
-          const v = r[k];
-          if (v === '' || v === null || v === undefined) {
-            out[norm] = null;
+          const raw = rawTokenFor(rowIdx, k);
+          if (raw.has && typeof parseCoerceCellForRole === 'function') {
+            out[norm] = unwrapParsed(parseCoerceCellForRole(raw.val, 'grade', rt.decimal));
           } else {
-            const n = Number(v);
-            out[norm] = isNaN(n) ? String(v).trim() : n;
+            const v = r[k];
+            if (v === '' || v === null || v === undefined) {
+              out[norm] = null;
+            } else {
+              const n = Number(v);
+              out[norm] = isNaN(n) ? String(v).trim() : n;
+            }
           }
         }
       });
@@ -4036,6 +4278,11 @@ function remapRows(rows, tableName) {
       if (consumed.has(k)) return;          // already renamed to a canonical col
       const trimmed = k.trim();
       if (Object.prototype.hasOwnProperty.call(out, trimmed)) return; // already present (schema or grade extra)
+      const raw = rawTokenFor(rowIdx, k);
+      if (raw.has && rtRoles && typeof isLiteralTextRole === 'function' && isLiteralTextRole(rtRoles[raw.idx])) {
+        setOwn(out, trimmed, parseCoerceCellForRole(raw.val, rtRoles[raw.idx], rt.decimal));
+        return;
+      }
       const v = r[k];
       setOwn(out, trimmed, (v === '' || v === null || v === undefined) ? null : v);
     });
@@ -4716,10 +4963,21 @@ function applyColumnMapping(tableName) {
   // that never recorded raw rows. 2026-08-22.
   const sourceRows = (STATE.rawRows[tableName] && STATE.rawRows[tableName].length === rows.length)
     ? STATE.rawRows[tableName] : rows;
+  const rt = (sourceRows && sourceRows._rawTokens && Array.isArray(sourceRows._rawTokens.tokenRows) && sourceRows._rawTokens.tokenRows.length === sourceRows.length)
+    ? sourceRows._rawTokens : null;
+  const rtHeaderIdx = rt ? new Map(rt.headers.map((h, i) => [h, i])) : null;
+  const rtRoles = (rt && typeof resolveParseColumnRoles === 'function')
+    ? resolveParseColumnRoles(rt.headers, rt.tokenRows, null, rt.decimal) : null;
   const numTypes = schema.types || {};
-  const coerce = (target, v) => {
+  const coerce = (target, srcCol, rowIdx, v) => {
+    const isNum = numTypes[target] === 'num';
+    if (rt && srcCol != null && rtHeaderIdx.has(srcCol) && typeof parseCoerceCellForRole === 'function') {
+      const rawVal = rt.tokenRows[rowIdx][rtHeaderIdx.get(srcCol)];
+      const coerced = parseCoerceCellForRole(rawVal, isNum ? 'other_numeric' : 'hole_id', rt.decimal);
+      return isNum ? (coerced !== null && typeof coerced === 'object' ? coerced.value : coerced) : coerced;
+    }
     if (v === undefined || v === null || v === '') return null;
-    if (numTypes[target] === 'num') { const n = Number(v); return Number.isFinite(n) ? n : null; }
+    if (isNum) { const n = Number(v); return Number.isFinite(n) ? n : null; }
     return typeof v === 'string' ? v.trim() : v;
   };
 
@@ -4730,7 +4988,7 @@ function applyColumnMapping(tableName) {
       else o[k] = val;
     });
     // 1) Apply explicit mappings (rename source -> canonical target).
-    Object.keys(mapping).forEach(target => { setOwn(newRow, target, coerce(target, row[mapping[target]])); });
+    Object.keys(mapping).forEach(target => { setOwn(newRow, target, coerce(target, mapping[target], i, row[mapping[target]])); });
     // 2) Canonical columns the user left unmapped still have to exist as keys,
     //    otherwise downstream code that reads r.depth / r.dip sees a missing
     //    property instead of an explicit null.
@@ -4741,7 +4999,11 @@ function applyColumnMapping(tableName) {
     Object.keys(row).forEach(src => {
       if (mappedSources.has(src)) return;        // already renamed
       if (Object.prototype.hasOwnProperty.call(newRow, src) && newRow[src] !== null) return; // mapped target already set
-      if (Object.prototype.hasOwnProperty.call(newRow, src) && schema.cols.includes(src)) { setOwn(newRow, src, coerce(src, row[src])); return; }
+      if (Object.prototype.hasOwnProperty.call(newRow, src) && schema.cols.includes(src)) { setOwn(newRow, src, coerce(src, src, i, row[src])); return; }
+      if (rt && rtHeaderIdx.has(src) && rtRoles && typeof isLiteralTextRole === 'function' && isLiteralTextRole(rtRoles[rtHeaderIdx.get(src)])) {
+        setOwn(newRow, src, parseCoerceCellForRole(rt.tokenRows[i][rtHeaderIdx.get(src)], rtRoles[rtHeaderIdx.get(src)], rt.decimal));
+        return;
+      }
       setOwn(newRow, src, row[src]);
     });
     return newRow;
@@ -4755,7 +5017,11 @@ function applyColumnMapping(tableName) {
   // offering names that no longer exist in STATE.rawRows, so a second Apply
   // could never resolve a source value again.
   STATE.manualMap[tableName] = { ...mapping };
-  if (tableName === 'assay') _cachedGradeCols = null;
+  if (tableName === 'assay') {
+    _cachedGradeCols = null;
+    STATE.labQualifiers = _extractCoreAssayQualifiers(sourceRows, remapped, mapping);
+    if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear();
+  }
   STATE.edits[tableName].clear();
   STATE.newRows[tableName] = [];
   STATE.deletedIdx[tableName].clear();
@@ -7870,7 +8136,9 @@ function computeMerge() {
   const surveyHoles = new Set(source.survey.filter(s => s.hole_id).map(s => s.hole_id));
   let intervalsWithoutXYZ = 0;
   let intervalsWithoutGeology = 0;
-  source.assay.forEach(a => {
+  const assayIndexMap = new Map();
+  STATE.assay.forEach((row, i) => { if (!assayIndexMap.has(row)) assayIndexMap.set(row, i); });
+  source.assay.forEach((a, assayIdx) => {
     if (!a.hole_id || a.from_m == null || a.to_m == null) return;
     assayHoles.add(a.hole_id);
     const f = cellNumber(a.from_m), t = cellNumber(a.to_m);
@@ -7916,6 +8184,8 @@ function computeMerge() {
         if (mergedRow[k] === undefined) mergedRow[k] = geo[k];
       });
     }
+    const origAssayIdx = assayIndexMap.has(a) ? assayIndexMap.get(a) : -1;
+    Object.defineProperty(mergedRow, '_assayRowIdx', { value: origAssayIdx >= 0 ? origAssayIdx : assayIdx, enumerable: false, configurable: true });
     merged.push(mergedRow);
   });
   STATE.merged = merged;
@@ -9107,18 +9377,44 @@ function _coreCropExportReady(rows) {
   return true;
 }
 
+function _coreLabTreatmentSummary(retainedRows) {
+  const assayRows = Array.isArray(STATE.assay) ? STATE.assay : [];
+  if (typeof OrebitScreeningReport !== 'object' || typeof OrebitScreeningReport.summarizeLabQualifiers !== 'function') return null;
+  if (!retainedRows) {
+    return OrebitScreeningReport.summarizeLabQualifiers(STATE.labQualifiers, assayRows.length, 'explicit-source');
+  }
+  const retainedSet = new Set();
+  for (let i = 0; i < retainedRows.length; i++) {
+    const r = retainedRows[i];
+    if (r && Number.isInteger(r._assayRowIdx) && r._assayRowIdx >= 0 && r._assayRowIdx < assayRows.length) {
+      retainedSet.add(r._assayRowIdx);
+    }
+  }
+  const retainedIdx = Array.from(retainedSet).sort((a, b) => a - b);
+  if (!STATE.labQualifiers || !Array.isArray(STATE.labQualifiers.entries)) {
+    return OrebitScreeningReport.summarizeLabQualifiers(null, retainedIdx.length, 'unknown');
+  }
+  const indexMap = new Map(retainedIdx.map((origIdx, newIdx) => [origIdx, newIdx]));
+  const filteredEntries = STATE.labQualifiers.entries
+    .filter(e => indexMap.has(e.row))
+    .map(e => ({ ...e, row: indexMap.get(e.row) }));
+  return OrebitScreeningReport.summarizeLabQualifiers({ version: 1, entries: filteredEntries }, retainedIdx.length, 'explicit-source');
+}
+
 function exportCroppedMaster() {
   const rows = _croppedMerged();
   if (!_coreCropExportReady(rows)) return false;
   if (!rows.length) { toast(t('core.exportCroppedMaster.nothingInsideConstraintExport'), 'warn'); return; }
   const { gradeCols, outCols } = buildMasterExportCols(rows);
   const unitSummary = gradeCols.map(c => `${c}=${_exportUnit(c)}`).join(', ');
+  const lqLine = typeof OrebitScreeningReport === 'object' ? OrebitScreeningReport.labQualifiersCsvLine(_coreLabTreatmentSummary(rows)) : '';
   const header = [
     '# orebit-schema=v1 source=phase1-core',
     '# units: ' + (unitSummary || 'unitless'),
     _lengthTag(),
     _crsTag(),
     _cropTag(),
+    ...(lqLine ? [lqLine] : []),
     '# validation-scope: selected intervals='+rows.length+' holes='+new Set(rows.map(r=>r.hole_id)).size+'; regional findings retained in Core project/PDF',
     '# source-audit: changes='+STATE.CHANGE_LOG.length+'; detailed corrections in Core project/PDF',
     outCols.map(csvHeaderCell).join(',')
@@ -9256,6 +9552,7 @@ function exportMasterCSV() {
   const unitSummary = gradeCols.map(c => `${c}=${_exportUnit(c)}`).join(', ');
 
   // Schema header — comment line, P2 reads this to confirm provenance and units.
+  const lqLine = typeof OrebitScreeningReport === 'object' ? OrebitScreeningReport.labQualifiersCsvLine(_coreLabTreatmentSummary()) : '';
   const header = [
     '# orebit-schema=v1 source=phase1-core',
     '# units: ' + (unitSummary || 'unitless'),
@@ -9263,6 +9560,7 @@ function exportMasterCSV() {
     _crsTag(),
     '# notes: BDL applied per STATE.bdlMode. Grade columns dynamically detected from input.',
     '# coordinates: ' + (STATE.mergeAudit && STATE.mergeAudit.coordinateSource || 'minimum-curvature-survey'),
+    ...(lqLine ? [lqLine] : []),
     window.OrebitCoreScope.csv(),
     outCols.map(csvHeaderCell).join(',')
   ];
@@ -10171,6 +10469,7 @@ if (!STATE.collar.length) { toast(t('core.maybeShowSupportMoment.noDataLoadedCli
       ['Missing merged coordinates',STATE.mergeAudit?STATE.mergeAudit.intervalsWithoutXYZ:'Merge not run'],
       ['Grade statistics population','Finite nonnegative grades including valid zero values; missing and negative BDL placeholders excluded'],
       ['Further evidence needed','Assay certificates, QA/QC controls, survey verification, geological interpretation and measured density require independent project evidence'],
+      ['Laboratory limit treatment',OrebitScreeningReport.formatLabTreatment(_coreLabTreatmentSummary())],
       ['Next step','Export the merged master, inspect coordinate/source notes, then review treatment and compositing in Assay before Resource estimation'],
       ...OrebitDomainReport.rows(await window.__orebitDomainHandoff(),'Core')
     ],{startY:y+15});
@@ -10263,6 +10562,7 @@ document.addEventListener('keydown', (e) => {
       const { gradeCols, outCols } = buildMasterExportCols(STATE.merged);
       console.log('[buildBundle] grade columns detected:', gradeCols.length, gradeCols);
       const unitSummary = gradeCols.map(c => `${c}=${_exportUnit(c)}`).join(', ');
+      const lqLine = typeof OrebitScreeningReport === 'object' ? OrebitScreeningReport.labQualifiersCsvLine(_coreLabTreatmentSummary()) : '';
       const header = [
         '# orebit-schema=v1 source=phase1-core',
         '# units: ' + (unitSummary || 'unitless'),
@@ -10270,6 +10570,7 @@ document.addEventListener('keydown', (e) => {
         _crsTag(),
         '# notes: BDL applied per STATE.bdlMode. Grade columns dynamically detected from input.',
         '# coordinates: ' + (STATE.mergeAudit && STATE.mergeAudit.coordinateSource || 'minimum-curvature-survey'),
+        ...(lqLine ? [lqLine] : []),
     window.OrebitCoreScope.csv(),
         outCols.map(csvHeaderCell).join(',')
       ];
@@ -10322,6 +10623,7 @@ document.addEventListener('keydown', (e) => {
           })(),
           geology_csv:  tableToCSV('geology'),
           merged_csv:   merged_csv,
+          ...(STATE.labQualifiers != null ? { labQualifiers: JSON.parse(JSON.stringify(STATE.labQualifiers)) } : {}),
         },
         geologicalDomain: window.OrebitCoreDomain?.exportState(),
         metadata: {
@@ -10347,9 +10649,18 @@ document.addEventListener('keydown', (e) => {
     };
   });
 
-  /* ---- Parse CSV text into array-of-objects (reuses parseCSVLine) ---- */
+  /* ---- Parse CSV text into array-of-objects via shared role-aware parser ---- */
   function parseCSVText(text) {
     if (!text || !text.trim()) return [];
+    if (typeof parseDrillholeCSVTokens === 'function' &&
+        typeof detectDecimalConvention === 'function' &&
+        typeof coerceTokenRows === 'function' &&
+        typeof parseResultToCoreStringRows === 'function') {
+      const tokenized = parseDrillholeCSVTokens(text, { delimiter: 'auto' });
+      if (!tokenized.headers.length || (tokenized.shapeErrors && tokenized.shapeErrors.length)) return [];
+      const decimal = detectDecimalConvention(tokenized.tokenRows, 'auto');
+      return parseResultToCoreStringRows(coerceTokenRows(tokenized, decimal));
+    }
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
     const lines = text.split(/\r?\n/).filter(l => l.trim());
     if (lines.length < 2) return [];
@@ -10447,7 +10758,9 @@ document.addEventListener('keydown', (e) => {
     const audit = bundle.metadata?.audit;
     STATE.CHANGE_LOG = Array.isArray(audit?.changes) ? audit.changes.filter(e => e && typeof e.summary === 'string' && Array.isArray(e.diffs)).map(e => ({...e,diffs:e.diffs.filter(d => d && typeof d === 'object')})) : [];
     window._pipelineLog = Array.isArray(audit?.pipeline) ? audit.pipeline.filter(e => e && typeof e.action === 'string' && typeof e.detail === 'string').map(e => ({...e})) : [];
-    _lastUploadedFiles = null;
+    _lastUploadedFiles = _refusedUploadFiles = null;
+    STATE.labQualifiers = bundle.phase1.labQualifiers != null ? JSON.parse(JSON.stringify(bundle.phase1.labQualifiers)) : null;
+    if (STATE.labQualifierEdits) STATE.labQualifierEdits.clear();
     setCoreProvidedXYZ(bundle.metadata && bundle.metadata.coordinate_mode === 'supplied-assay-midpoints');
     STATE.lengthUnitSource = 'm'; window._coreLengthUnit = 'm';
     const lengthUnitSelect = document.getElementById('coreLengthUnit'); if (lengthUnitSelect) lengthUnitSelect.value = 'm';
@@ -10506,6 +10819,10 @@ document.addEventListener('keydown', (e) => {
     updateDataTag();
     rerenderAll();
     if (typeof OrebitRevision !== 'undefined') OrebitRevision.touch();
+    if (window.OrebitShellBridge) {
+      window.OrebitShellBridge.bumpDatasetRevision?.();
+      window.OrebitShellBridge.emitState?.();
+    }
 
     const counts = tables.map(t => `${t}:${STATE[t].length}`).join(', ');
     const bdlMsg = bdlReport.changed > 0 ? ` · BDL: ${bdlReport.changed} fixed` : '';
